@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [2.5.1] - 2026-12-06
 ### Added
 - **Editor Console**: with "Replace Native Console" on, clicking the log in the editor's bottom status bar now opens the Debugx Console with that log selected and scrolled into view, like the native Console does. Nothing is selected if the current filters hide it.
 
