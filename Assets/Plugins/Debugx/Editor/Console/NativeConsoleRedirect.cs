@@ -30,6 +30,12 @@ namespace DebugxLog.Console.Editor
         private static readonly FieldInfo InstanceField = NativeConsoleType?.GetField("ms_ConsoleWindow", StaticFlags);
         private static readonly MethodInfo LogEntriesClear = typeof(EditorWindow).Assembly
             .GetType("UnityEditor.LogEntries")?.GetMethod("Clear", StaticFlags, null, Type.EmptyTypes, null);
+        private static readonly MethodInfo LogEntriesGetStatusText = typeof(EditorWindow).Assembly
+            .GetType("UnityEditor.LogEntries")?.GetMethod("GetStatusText", StaticFlags, null, Type.EmptyTypes, null);
+        // The view under the mouse; it is the status bar (AppStatusBar) right after a click on the status-bar log.
+        // 鼠标下方的视图；刚点击状态栏日志时它就是状态栏（AppStatusBar）。
+        private static readonly PropertyInfo MouseOverView = typeof(EditorWindow).Assembly
+            .GetType("UnityEditor.GUIView")?.GetProperty("mouseOverView", StaticFlags);
 
         private static bool _enabled;
 
@@ -73,8 +79,15 @@ namespace DebugxLog.Console.Editor
             // 仅在 Debugx Console 窗口打开时替换：它只在打开期间采集日志，关着时替换会让期间产生的日志都看不到（只剩原生存储里有）。
             if (!EditorWindow.HasOpenInstances<DebugxConsoleWindow>()) return;
 
+            // A status-bar click opens the native Console on that log's row; select the same log in the Debugx Console.
+            // 点击状态栏会让原生 Console 定位到那条日志；在 Debugx Console 中选中同一条。
+            bool fromStatusBar = MouseOverView?.GetValue(null)?.GetType().Name == "AppStatusBar";
+
             native.Close();
             DebugxConsoleWindow.Open();
+
+            if (fromStatusBar && LogEntriesGetStatusText?.Invoke(null, null) is string status && status.Length > 0)
+                EditorWindow.GetWindow<DebugxConsoleWindow>().RevealEntry(status);
         }
     }
 }

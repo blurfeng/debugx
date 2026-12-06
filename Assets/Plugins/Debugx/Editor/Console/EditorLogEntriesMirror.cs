@@ -14,7 +14,8 @@ namespace DebugxLog.Console.Editor
     /// channel); those live copies are NOT dropped — the Console keeps them and reconciles duplicates against this
     /// authoritative set on the main thread (see DebugxConsoleWindow.CompileMirror), matching a live copy to its
     /// authoritative entry via <see cref="LooksLikeCompileMessage"/> + message text. Historical messages (logged before
-    /// the window opened, or already present after a reload) are re-sourced here.
+    /// the window opened, or already present after a reload) are re-sourced here. It also reads the native-only engine
+    /// messages (e.g. a graphics-thread assert) that never reach the live channel at all, see <see cref="ReadNativeEntries"/>.
     ///
     /// All reflection is resolved once and guarded: if any internal member is missing (the API changed across Unity
     /// versions), the mirror disables itself and returns an empty list rather than throwing. Must be used on the main
@@ -24,7 +25,8 @@ namespace DebugxLog.Console.Editor
     /// 警告/错误的权威来源：与原生控制台完全一致、且能跨域重载存活（不同于我们的内存缓冲），故调用方每次窗口启用时重读。
     /// 注意部分编译错误也会经 <c>Application.logMessageReceived(Threaded)</c>（live 通道）到达；这些 live 副本不再被丢弃——
     /// Console 保留它们，并在主线程按此权威集对账去重（见 DebugxConsoleWindow.CompileMirror），用 <see cref="LooksLikeCompileMessage"/>
-    /// + 消息文本把 live 副本匹配到其权威条目。历史消息（窗口打开前打印的、或重载后已存在的）在此重新拉取。
+    /// + 消息文本把 live 副本匹配到其权威条目。历史消息（窗口打开前打印的、或重载后已存在的）在此重新拉取。它也读取根本不经
+    /// live 通道的纯原生引擎消息（如图形线程的断言），见 <see cref="ReadNativeEntries"/>。
     /// 所有反射一次解析并加保护：任一内部成员缺失（跨 Unity 版本 API 变化）时，镜像自禁用、返回空列表而非抛异常。
     /// 必须在主线程使用（会触碰编辑器状态）。
     /// </summary>
@@ -39,6 +41,21 @@ namespace DebugxLog.Console.Editor
         private const int ModeScriptCompileError = 1 << 11;
         private const int ModeScriptCompileWarning = 1 << 12;
         private const int CompileMask = ModeScriptCompileError | ModeScriptCompileWarning;
+
+        // Further Mode bits for the native-only mirror (ReadNativeEntries). Rows carrying a scripting bit were logged
+        // through managed code and always reach Application.logMessageReceived, so they are skipped there.
+        // 供“纯原生”镜像（ReadNativeEntries）使用的其余 Mode 位。带脚本位的行经托管代码打出，必然到达 Application.logMessageReceived，故在那里跳过。
+        private const int ModeError = 1 << 0;
+        private const int ModeAssert = 1 << 1;
+        private const int ModeFatal = 1 << 4;
+        private const int ModeAssetImportError = 1 << 6;
+        private const int ModeAssetImportWarning = 1 << 7;
+        private const int ModeGraphCompileError = 1 << 20;
+        private const int ModeVisualScriptingError = 1 << 22;
+        private const int NativeErrorMask =
+            ModeError | ModeFatal | ModeAssetImportError | ModeGraphCompileError | ModeVisualScriptingError;
+        private const int ScriptingMask =
+            (1 << 8) | (1 << 9) | (1 << 10) | (1 << 17) | (1 << 21); // ScriptingError/Warning/Log/Exception/Assertion
 
         // Matches Unity's C# compile message format: "...(line,col): error CS0103: ..." / "...: warning CS0414: ...".
         // Used by LooksLikeCompileMessage to spot a live-channel copy of a compile message so it can be reconciled
@@ -56,6 +73,7 @@ namespace DebugxLog.Console.Editor
             public string File;
             public int Line;
             public int Mode;
+            public string Stack; // native mirror only; null for compile entries. 仅原生镜像使用；编译条目为 null。
 
             /// <summary>Stable identity used to de-dup across repeated scans. 用于多次扫描去重的稳定标识。</summary>
             public string Key => Mode + "|" + File + "|" + Line + "|" + Message;
@@ -72,13 +90,18 @@ namespace DebugxLog.Console.Editor
         private static FieldInfo _fFile;      // string file
         private static FieldInfo _fLine;      // int line
         private static FieldInfo _fMode;      // int mode
+        private static FieldInfo _fCallstackStart;     // int callstackTextStartUTF16 (where the stack begins in message; optional)
+        private static MethodInfo _getCountsByType;    // void GetCountsByType(ref int, ref int, ref int) (optional)
         private static PropertyInfo _consoleFlags;     // int consoleFlags (native Console filter toggles; optional)
         private static MethodInfo _getFilteringText;   // string GetFilteringText() (native Console search; optional)
         private static MethodInfo _setFilteringText;   // void SetFilteringText(string) (optional)
 
-        // ConsoleWindow.ConsoleFlags LogLevelWarning | LogLevelError: the native Console only lists those rows when set.
-        // ConsoleWindow.ConsoleFlags 的 LogLevelWarning | LogLevelError：原生 Console 仅在置位时才列出这两类行。
-        private const int ShowWarningsAndErrors = (1 << 8) | (1 << 9);
+        // ConsoleWindow.ConsoleFlags LogLevelLog | LogLevelWarning | LogLevelError: the native Console only lists those rows
+        // when set; CollapseEntries merges identical rows into one.
+        // ConsoleWindow.ConsoleFlags 的 LogLevelLog | LogLevelWarning | LogLevelError：原生 Console 仅在置位时才列出这些行；
+        // CollapseEntries 会把相同的行合并为一行。
+        private const int ShowAllLevels = (1 << 7) | (1 << 8) | (1 << 9);
+        private const int CollapseFlag = 1 << 0;
 
         private static void Resolve()
         {
@@ -103,6 +126,9 @@ namespace DebugxLog.Console.Editor
                 _fFile = _logEntryType.GetField("file", IFlags);
                 _fLine = _logEntryType.GetField("line", IFlags);
                 _fMode = _logEntryType.GetField("mode", IFlags);
+                _fCallstackStart = _logEntryType.GetField("callstackTextStartUTF16", IFlags);
+                _getCountsByType = logEntries.GetMethod("GetCountsByType", SFlags, null,
+                    new[] { typeof(int).MakeByRefType(), typeof(int).MakeByRefType(), typeof(int).MakeByRefType() }, null);
 
                 _consoleFlags = logEntries.GetProperty("consoleFlags", SFlags);
                 _getFilteringText = logEntries.GetMethod("GetFilteringText", SFlags, null, Type.EmptyTypes, null);
@@ -135,14 +161,130 @@ namespace DebugxLog.Console.Editor
 
         /// <summary>
         /// Read all current script-compile entries from the editor console. Returns an empty list when the internal API
-        /// is unavailable. Balances Start/EndGettingEntries even on error. Main thread only.
-        /// 从编辑器控制台读取当前全部 脚本编译 条目。内部 API 不可用时返回空列表。即使出错也保证 Start/EndGettingEntries 配平。仅主线程。
+        /// is unavailable. Main thread only.
+        /// 从编辑器控制台读取当前全部 脚本编译 条目。内部 API 不可用时返回空列表。仅主线程。
         /// </summary>
         internal static List<Entry> ReadCompileEntries()
         {
             var result = new List<Entry>();
+            ReadAllRows((count, row) =>
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    object logEntry = row(i);
+                    int mode = Convert.ToInt32(_fMode.GetValue(logEntry));
+                    if ((mode & CompileMask) == 0) continue;
+
+                    result.Add(new Entry
+                    {
+                        Mode = mode,
+                        Message = _fMessage.GetValue(logEntry) as string ?? string.Empty,
+                        File = _fFile != null ? _fFile.GetValue(logEntry) as string : null,
+                        Line = _fLine != null ? Convert.ToInt32(_fLine.GetValue(logEntry)) : 0,
+                        Type = (mode & ModeScriptCompileError) != 0 ? LogType.Error : LogType.Warning,
+                    });
+                }
+            });
+            return result;
+        }
+
+        /// <summary>
+        /// Total entry count of the editor console (errors + warnings + logs), ignoring its filters; a cheap change probe.
+        /// -1 when unavailable. Main thread only.
+        /// 编辑器控制台的条目总数（错误 + 警告 + 日志），不受其过滤影响；用作廉价的变化探测。不可用时返回 -1。仅主线程。
+        /// </summary>
+        internal static int GetTotalCount()
+        {
             Resolve();
-            if (!_available) return result;
+            if (!_available || _getCountsByType == null) return -1;
+            try
+            {
+                var counts = new object[] { 0, 0, 0 };
+                _getCountsByType.Invoke(null, counts);
+                return (int)counts[0] + (int)counts[1] + (int)counts[2];
+            }
+            catch { return -1; }
+        }
+
+        /// <summary>
+        /// Read the native-only entries appended since a cursor: engine messages (e.g. a graphics-thread assert) that Unity
+        /// writes only into the editor console and never raises on <c>Application.logMessageReceived(Threaded)</c>.
+        /// Scripting and compile rows are skipped (they reach the Console another way). <paramref name="rowsSeen"/> +
+        /// <paramref name="anchor"/> (message of the last row read) form the cursor and are advanced to the end; a cursor
+        /// that no longer fits (the native store was cleared since) restarts from row 0. With <paramref name="collect"/>
+        /// false only the cursor moves. Returns null when the internal API is unavailable. Main thread only.
+        /// 读取自游标以来新增的“纯原生”条目：Unity 只写进编辑器控制台、从不经 <c>Application.logMessageReceived(Threaded)</c>
+        /// 发出的引擎消息（如图形线程的断言）。脚本与编译行被跳过（它们另有途径到达 Console）。<paramref name="rowsSeen"/> +
+        /// <paramref name="anchor"/>（最后读到那行的消息）构成游标，并前移到末尾；游标对不上（其后原生存储被清空过）时从第 0 行重来。
+        /// <paramref name="collect"/> 为 false 时只移动游标。内部 API 不可用时返回 null。仅主线程。
+        /// </summary>
+        internal static List<Entry> ReadNativeEntries(ref int rowsSeen, ref string anchor, bool collect)
+        {
+            var result = new List<Entry>();
+            int seen = rowsSeen;
+            string anc = anchor;
+            bool ok = ReadAllRows((count, row) =>
+            {
+                // shortcut: a clear followed by an identical message landing on the same row index goes unnoticed; a
+                // native-side clear id would be exact, but LogEntries exposes none.
+                // 捷径：若清空后恰有相同消息落在同一行号，则察觉不到；原生侧若有清空序号可精确判断，但 LogEntries 未提供。
+                if (seen > count || (seen > 0 && MessageOf(row(seen - 1)) != anc)) seen = 0;
+
+                for (int i = seen; collect && i < count; i++)
+                {
+                    object logEntry = row(i);
+                    int mode = Convert.ToInt32(_fMode.GetValue(logEntry));
+                    if (mode == 0 || (mode & (ScriptingMask | CompileMask)) != 0) continue;
+
+                    // The stored message is condition + stack; split where Unity says the stack starts.
+                    // 存储的消息是 condition + 堆栈；按 Unity 给出的堆栈起点切开。
+                    string msg = MessageOf(logEntry);
+                    int split = _fCallstackStart != null ? Convert.ToInt32(_fCallstackStart.GetValue(logEntry)) : -1;
+                    bool hasSplit = split > 0 && split < msg.Length;
+                    string stack = hasSplit ? msg.Substring(split).Trim() : null;
+                    result.Add(new Entry
+                    {
+                        Mode = mode,
+                        Message = (hasSplit ? msg.Substring(0, split) : msg).TrimEnd('\r', '\n'),
+                        Stack = string.IsNullOrEmpty(stack) ? null : stack,
+                        File = _fFile != null ? _fFile.GetValue(logEntry) as string : null,
+                        Line = _fLine != null ? Convert.ToInt32(_fLine.GetValue(logEntry)) : 0,
+                        Type = NativeTypeOf(mode),
+                    });
+                }
+
+                seen = count;
+                anc = count > 0 ? MessageOf(row(count - 1)) : null;
+            });
+            if (!ok) return null;
+
+            rowsSeen = seen;
+            anchor = anc;
+            return result;
+        }
+
+        private static string MessageOf(object logEntry) => _fMessage.GetValue(logEntry) as string ?? string.Empty;
+
+        // Same severity mapping as the native Console's row icon. 与原生 Console 行图标相同的严重级别映射。
+        private static LogType NativeTypeOf(int mode)
+        {
+            if ((mode & ModeAssert) != 0) return LogType.Assert;
+            if ((mode & NativeErrorMask) != 0) return LogType.Error;
+            if ((mode & ModeAssetImportWarning) != 0) return LogType.Warning;
+            return LogType.Log;
+        }
+
+        // Run read(rowCount, row) over the editor console's rows with its own filters lifted (every level shown, collapse
+        // off, no search text), so row indices cover every entry in arrival order; the filters are restored afterwards
+        // and Start/EndGettingEntries stay balanced even on error. row(i) loads row i into one shared LogEntry and
+        // returns it. Returns false when the internal API is unavailable or the read failed.
+        // 在解除原生控制台自身过滤（显示全部级别、关闭折叠、无搜索文字）的情况下对其各行执行 read(行数, row)，使行号覆盖按到达
+        // 顺序的全部条目；之后恢复过滤，且即使出错也保证 Start/EndGettingEntries 配平。row(i) 把第 i 行读进同一个共享 LogEntry
+        // 并返回它。内部 API 不可用或读取失败时返回 false。
+        private static bool ReadAllRows(Action<int, Func<int, object>> read)
+        {
+            Resolve();
+            if (!_available) return false;
 
             bool started = false;
             int? savedFlags = null;
@@ -151,17 +293,18 @@ namespace DebugxLog.Console.Editor
             {
                 object logEntry = Activator.CreateInstance(_logEntryType, nonPublic: true);
 
-                // StartGettingEntries returns the native Console's FILTERED rows: its Warning/Error toggles and search text
-                // (both persist while that window is closed) would hide compile messages. Unfilter for the scan; restored below.
-                // StartGettingEntries 返回原生 Console 过滤后的行：它的 Warning/Error 开关与搜索文字（原生窗口关着也持续生效）
-                // 会把编译消息藏起来。扫描时去掉过滤，下方 finally 中恢复。
+                // StartGettingEntries returns the native Console's FILTERED rows: its level toggles, collapse and search
+                // text (all persist while that window is closed) would hide or merge rows. Unfilter for the read; restored below.
+                // StartGettingEntries 返回原生 Console 过滤后的行：它的级别开关、折叠与搜索文字（原生窗口关着也持续生效）
+                // 会隐藏或合并行。读取时去掉过滤，下方 finally 中恢复。
                 if (_consoleFlags != null)
                 {
                     int flags = Convert.ToInt32(_consoleFlags.GetValue(null));
-                    if ((flags & ShowWarningsAndErrors) != ShowWarningsAndErrors)
+                    int wanted = (flags | ShowAllLevels) & ~CollapseFlag;
+                    if (wanted != flags)
                     {
                         savedFlags = flags;
-                        _consoleFlags.SetValue(null, flags | ShowWarningsAndErrors);
+                        _consoleFlags.SetValue(null, wanted);
                     }
                 }
                 if (_getFilteringText != null && _setFilteringText != null)
@@ -178,29 +321,20 @@ namespace DebugxLog.Console.Editor
                 started = true;
 
                 var args = new object[2];
-                for (int i = 0; i < count; i++)
+                read(count, i =>
                 {
                     args[0] = i;
                     args[1] = logEntry;
                     _getEntry.Invoke(null, args);
-
-                    int mode = Convert.ToInt32(_fMode.GetValue(logEntry));
-                    if ((mode & CompileMask) == 0) continue;
-
-                    result.Add(new Entry
-                    {
-                        Mode = mode,
-                        Message = _fMessage.GetValue(logEntry) as string ?? string.Empty,
-                        File = _fFile != null ? _fFile.GetValue(logEntry) as string : null,
-                        Line = _fLine != null ? Convert.ToInt32(_fLine.GetValue(logEntry)) : 0,
-                        Type = (mode & ModeScriptCompileError) != 0 ? LogType.Error : LogType.Warning,
-                    });
-                }
+                    return logEntry;
+                });
+                return true;
             }
             catch (Exception ex)
             {
                 _available = false;
-                Debug.LogWarning("[Debugx] Console compile-log mirror disabled (read failed): " + ex.Message);
+                Debug.LogWarning("[Debugx] Console log mirror disabled (read failed): " + ex.Message);
+                return false;
             }
             finally
             {
@@ -218,8 +352,6 @@ namespace DebugxLog.Console.Editor
                 }
                 catch { /* best-effort restore. 尽力恢复。 */ }
             }
-
-            return result;
         }
     }
 }

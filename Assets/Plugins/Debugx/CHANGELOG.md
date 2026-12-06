@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+### Added
+- **Editor Console**: with "Replace Native Console" on, clicking the log in the editor's bottom status bar now opens the Debugx Console with that log selected and scrolled into view, like the native Console does. Nothing is selected if the current filters hide it.
+
+### Fixed
+- **Editor Console** missed some engine messages that the native Console shows, such as `d3d12: failed to wait for fence (258).` (an assert raised on the graphics thread). Unity writes these only into its own console store and never raises `Application.logMessageReceived(Threaded)` for them. The Console now reads the messages added to that store (checking about twice a second whether it changed) and shows the ones the log callback didn't deliver as uncategorized logs, at every level. Messages logged while the window was closed or during a domain reload are picked up too, and a message that also came through the log callback is not shown twice. The in-game runtime Console can't do this: a player has no such store.
+- `DebugxLogCollector.InjectExternal` now returns the new entry's `SequenceId`.
+
 ## [2.5.0] - 2026-11-21
 ### Changed
 - **Project files moved out of the plugin folder.** The settings asset is now created at `Assets/DebugxSettings/Resources/DebugxProjectSettings.asset`, and the generated `DebugxLogger.cs` at `Assets/DebugxSettings/`, next to a `Debugx.asmref` that still compiles it into the `Debugx` assembly. The package no longer ships either file. As a result, a `.unitypackage` upgrade can no longer overwrite your members and generated methods, a UPM install no longer ends up with two `DebugxProjectSettings` assets in Resources (builds could load the wrong one), and asmdef code can call `DebugxLogger` under UPM too. Existing projects keep working: a settings asset created by an older version is still used where it is, and an old generated `Assets/Plugins/Debugx/Runtime/DebugxLogger.cs` is removed and regenerated at the new location when the editor loads. The `DEBUGX_IN_UPM` define is no longer needed and has been removed. A warning is shown if the project contains more than one `DebugxProjectSettings` asset.

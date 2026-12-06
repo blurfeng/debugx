@@ -128,8 +128,9 @@ namespace DebugxLog.Console
         /// 注入一条外部来源、非 Debugx 的条目（如从编辑器控制台镜像来的脚本编译消息，它们从不经日志通道到达）进入
         /// 同一管线，使其与其它条目一样被缓冲/过滤/折叠/显示。于下次 <see cref="Pump"/> 交付。面向主线程的编辑器用途，
         /// 但经同一条背压受限队列而线程安全。
+        /// Returns the entry's <see cref="DebugxLogEntry.SequenceId"/>. 返回该条目的 <see cref="DebugxLogEntry.SequenceId"/>。
         /// </summary>
-        public void InjectExternal(LogType type, string message, string stackTrace,
+        public long InjectExternal(LogType type, string message, string stackTrace,
             LogEntryCategory category = LogEntryCategory.Uncategorized, int memberKey = DebugxLogEntry.UncategorizedKey)
         {
             string msg = message ?? string.Empty;
@@ -140,6 +141,7 @@ namespace DebugxLog.Console
                 NetTag.None, false, category,
                 DateTime.Now, _cachedFrame, NextSequence());
             EnqueueIncoming(entry);
+            return entry.SequenceId;
         }
 
         // Channel A: Debugx structured event. Just stash the metadata for the immediately-following channel B.

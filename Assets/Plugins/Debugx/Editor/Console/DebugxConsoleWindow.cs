@@ -116,6 +116,7 @@ namespace DebugxLog.Console.Editor
             _store.Collector.EntryProduced += OnEntryForErrorPause;
             _store.Start();
             RestorePersistedLogs(); // repopulate the fresh buffer with logs kept across the domain reload. 用跨域重载留存的日志重新填充新缓冲。
+            EnableNativeMirror();   // after the restore: restored entries are already paired. 在恢复之后：恢复的条目已配对过。
 
             EditorApplication.update += OnEditorUpdate;
             EditorApplication.playModeStateChanged += OnPlayModeChanged;
@@ -129,7 +130,7 @@ namespace DebugxLog.Console.Editor
             // Stash logs so they survive the coming domain reload / window close. Guarded: if it threw (e.g. out of memory),
             // the unsubscribes below would be skipped and the closed window would keep collecting.
             // 转存日志以熬过即将到来的域重载/关窗。加保护：若它抛异常（如内存不足），下面的取消订阅会被跳过，关掉的窗口会一直采集。
-            try { SavePersistedLogs(); }
+            try { FlushNativeMirror(); SavePersistedLogs(); }
             catch (Exception ex) { Debug.LogError("[Debugx] Console could not keep its logs across the reload: " + ex.Message); }
             if (_store != null)
             {
@@ -789,7 +790,9 @@ namespace DebugxLog.Console.Editor
             if (_store == null) return;
             PumpCompileMirror();           // may inject compiler/import entries into the collector queue. 可能向采集队列注入编译器/导入条目。
             _store.Pump();                 // drains them (and live-channel entries) into the buffer. 将它们（及 live 通道条目）排空进缓冲。
+            PumpNativeMirror();            // native-only rows, matched against the live entries just drained. 纯原生行，与刚排空的 live 条目配对。
             if (_listView == null) return; // UI not built yet (OnEnable runs before CreateGUI). UI 尚未构建。
+            if (_revealText != null) TryReveal();
 
             // Throttled, and skipped while hidden: user actions still refresh at once through ForceRefresh.
             // 限频，且隐藏时跳过：用户操作仍经 ForceRefresh 立即刷新。
@@ -822,6 +825,72 @@ namespace DebugxLog.Console.Editor
             _store.MarkViewDirty();
             _store.TryRebuildView();
             RefreshView();
+        }
+
+        // ---------- Reveal (status-bar click) ----------
+
+        // First line (rich text stripped) of the log to select, set by RevealEntry; null when nothing is pending.
+        // 待选中日志的首行（已去富文本），由 RevealEntry 设置；无待处理时为 null。
+        private string _revealText;
+        private double _revealUntil;
+        // The log may still be on its way: queued, or a native-only row waiting for the mirror's next poll.
+        // 日志可能还在路上：仍在队列中，或是等待镜像下次轮询的纯原生行。
+        private const double RevealWaitSeconds = 2;
+        // shortcut: only the newest entries are searched, since the status bar shows the latest log; raise it if a burst
+        // of logs right after the click can push the clicked one further back.
+        // 捷径：只搜最新的若干条，因为状态栏显示的是最新日志；若点击后紧跟的大量日志会把它挤得更靠前，再调大。
+        private const int RevealSearchDepth = 500;
+
+        /// <summary>
+        /// Select (and scroll to) the newest log whose first line matches <paramref name="text"/>, e.g. the status-bar
+        /// message the user clicked. Waits briefly if that log hasn't reached the buffer yet; does nothing if the current
+        /// filters hide it.
+        /// 选中（并滚动到）首行与 <paramref name="text"/> 匹配的最新日志，例如用户点击的状态栏消息。若该日志尚未进入缓冲则稍等；
+        /// 被当前过滤隐藏时不做任何事。
+        /// </summary>
+        internal void RevealEntry(string text)
+        {
+            _revealText = FirstLine(ConsoleTextUtil.StripRichText(text));
+            _revealUntil = EditorApplication.timeSinceStartup + RevealWaitSeconds;
+        }
+
+        private void TryReveal()
+        {
+            if (_revealText.Length == 0 || EditorApplication.timeSinceStartup > _revealUntil)
+            {
+                _revealText = null;
+                return;
+            }
+
+            LogRingBuffer buf = _store.Buffer;
+            DebugxLogEntry target = null;
+            for (int i = buf.Count - 1; i >= 0 && i >= buf.Count - RevealSearchDepth && target == null; i--)
+            {
+                // RichText is what Unity logged (Debugx logs included), so it matches the status bar's text.
+                // RichText 即 Unity 收到的日志串（Debugx 日志也是），故与状态栏文字一致。
+                if (FirstLine(ConsoleTextUtil.StripRichText(buf[i].RichText)).StartsWith(_revealText, StringComparison.Ordinal))
+                    target = buf[i];
+            }
+            if (target == null) return; // not arrived yet: retry next tick. 尚未到达：下一帧重试。
+            _revealText = null;
+
+            ForceRefresh();
+            LogCollapser.Mode mode = _store.CollapseMode;
+            object id = LogCollapser.RowIdentity(target, mode);
+            for (int i = 0; i < _rows.Count; i++)
+            {
+                if (_rows[i].Entry == null || !Equals(LogCollapser.RowIdentity(_rows[i].Entry, mode), id)) continue;
+                _stickToBottom = false; // keep the selected row in view instead of tailing. 让选中行留在视野内，而不是尾随最新。
+                _listView.SetSelection(i);
+                _listView.ScrollToItem(i);
+                return;
+            }
+        }
+
+        private static string FirstLine(string s)
+        {
+            int nl = s.IndexOf('\n');
+            return (nl >= 0 ? s.Substring(0, nl) : s).Trim();
         }
 
         // Reused across refreshes to avoid per-refresh allocation while preserving the FULL multi-selection.
@@ -1288,6 +1357,7 @@ namespace DebugxLog.Console.Editor
             _store.Clear();
             NativeConsoleRedirect.ClearNativeIfEnabled(); // also resets the editor status-bar message. 同时重置编辑器状态栏文字。
             ResetCompileMirrorTracking(); // so a later scan can re-mirror compile messages still in the console. 便于之后重扫再镜像仍在控制台里的编译消息。
+            ResetNativeMirrorCursor();    // after the native clear above, so its remaining rows aren't mirrored again. 在上面的原生清空之后，使其剩余行不被再次镜像。
             _selectedIndex = -1;
             _listView?.ClearSelection();
             if (_detailImgui != null) UpdateDetail(null);
