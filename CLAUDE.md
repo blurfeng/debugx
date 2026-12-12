@@ -64,7 +64,7 @@ cp DebugxDll~/Debugx/bin/Release/DebugxLog.dll DebugxDll~/Debugx/bin/Release/Deb
 
 ## 代码生成
 
-`DebugxLoggerCodeGenerator`（Editor）生成 `Assets/DebugxSettings/DebugxLogger.cs` —— 一个静态类，含各成员的便捷方法（`LogNormal`、`LogBlur`、`LogWarningMaster`……），转发到 `Debugx.Log(key, …)`。这是**生成文件，不要手改**；通过菜单 **Tools > Debugx > Regenerate DebugxLogger Class** 重新生成（成员配置变化时也会自动运行）。方法后缀由成员 signature 转 PascalCase 并做碰撞后缀处理。
+`DebugxLoggerCodeGenerator`（Editor）生成 `Assets/DebugxSettings/DebugxLogger.cs` —— 一个静态类，含各成员的便捷方法（`LogNormal`、`LogBlur`、`LogWarningMaster`……），转发到 `Debugx.Log(key, …)`。这是**生成文件，不要手改**；通过菜单 **Tools > Debugx > Regenerate DebugxLogger Class** 重新生成（成员配置变化时、以及每次编辑器加载脚本时也会自动运行；内容没变就不写文件，进入 Play 或成员 key 重复时跳过）。方法后缀由成员 signature 转 PascalCase 并做碰撞后缀处理。
 
 生成文件放在插件目录之外，是为了让插件升级（`.unitypackage` 覆盖导入、UPM 只读缓存）永远碰不到它。同目录的 `Debugx.asmref`（生成器缺失时自动补写）把它编进 `Debugx` 程序集，因此无论以 UPM 还是 `.unitypackage` 安装，引用 `Debugx` 的 asmdef 代码都能调用它。2.5.0 之前生成在 `Assets/Plugins/Debugx/Runtime/DebugxLogger.cs`：编辑器加载时若发现旧文件（带自动生成标记），会在同一次刷新里删掉旧文件、在新位置重新生成，避免 `Debugx` 程序集里出现重复类。
 

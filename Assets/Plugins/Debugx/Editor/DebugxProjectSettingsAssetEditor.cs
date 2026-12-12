@@ -41,13 +41,23 @@ namespace DebugxLog.Editor
         {
             //项目启动时确认配置资源是否存在
             CheckDebugxProjectSettingsAsset();
-            DebugxLoggerCodeGenerator.MigrateLegacyLocation();
 
             // Duplicate keys typically arrive through a merge, without anyone opening the settings page, so report on load.
             // 重复 key 通常来自合并分支，没人会去打开设置页，故在加载时报告。
             string duplicateKeys = DescribeDuplicateMemberKeys(DebugxProjectSettingsAsset.Instance);
             if (duplicateKeys != null)
+            {
                 Debug.LogWarning($"[Debugx] Duplicate member keys: {duplicateKeys}. Give each member its own key in Project Settings > Debugx. 成员 Key 重复，请在 Project Settings > Debugx 中为每个成员设置不同的 Key。");
+                return; // The generator would refuse with an error of its own. 生成器会拒绝并另报错误。
+            }
+
+            // Keep DebugxLogger up to date: a plugin upgrade can change the generated code (or leave the pre-2.5.0 copy) and a
+            // merge can change the members without it. The file is only rewritten when its content changes. Entering Play
+            // also reloads scripts; skip it then.
+            // 让 DebugxLogger 保持最新：插件升级可能改了生成的代码（或留下 2.5.0 之前的副本），合并分支也可能只改了成员。内容变化时才重写文件。
+            // 进入 Play 也会重载脚本，此时跳过。
+            if (!EditorApplication.isPlayingOrWillChangePlaymode)
+                DebugxLoggerCodeGenerator.GenerateDebugxLoggerClass();
         }
 
         /// <summary>

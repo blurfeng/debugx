@@ -18,7 +18,7 @@ public static class DebugxLogger
     /// 成员 [Normal] 的 Log 方法 (Key: -1)。
     /// </summary>
     [Conditional("DEBUG_X"), HideInCallstack]
-    public static void LogNormal(object message, bool showTime = false, bool showNetTag = false)
+    public static void LogNormal(object message, bool showTime = false, bool showNetTag = true)
     {
         Debugx.Log(-1, message, showTime, showNetTag);
     }
@@ -28,7 +28,7 @@ public static class DebugxLogger
     /// 成员 [Normal] 的 LogWarning 方法 (Key: -1)。
     /// </summary>
     [Conditional("DEBUG_X"), HideInCallstack]
-    public static void LogWarningNormal(object message, bool showTime = false, bool showNetTag = false)
+    public static void LogWarningNormal(object message, bool showTime = false, bool showNetTag = true)
     {
         Debugx.LogWarning(-1, message, showTime, showNetTag);
     }
@@ -38,7 +38,7 @@ public static class DebugxLogger
     /// 成员 [Normal] 的 LogError 方法 (Key: -1)。
     /// </summary>
     [Conditional("DEBUG_X"), HideInCallstack]
-    public static void LogErrorNormal(object message, bool showTime = false, bool showNetTag = false)
+    public static void LogErrorNormal(object message, bool showTime = false, bool showNetTag = true)
     {
         Debugx.LogError(-1, message, showTime, showNetTag);
     }
@@ -48,7 +48,7 @@ public static class DebugxLogger
     /// 成员 [Master] 的 Log 方法 (Key: -2)。
     /// </summary>
     [Conditional("DEBUG_X"), HideInCallstack]
-    public static void LogMaster(object message, bool showTime = false, bool showNetTag = false)
+    public static void LogMaster(object message, bool showTime = false, bool showNetTag = true)
     {
         Debugx.Log(-2, message, showTime, showNetTag);
     }
@@ -58,7 +58,7 @@ public static class DebugxLogger
     /// 成员 [Master] 的 LogWarning 方法 (Key: -2)。
     /// </summary>
     [Conditional("DEBUG_X"), HideInCallstack]
-    public static void LogWarningMaster(object message, bool showTime = false, bool showNetTag = false)
+    public static void LogWarningMaster(object message, bool showTime = false, bool showNetTag = true)
     {
         Debugx.LogWarning(-2, message, showTime, showNetTag);
     }
@@ -68,7 +68,7 @@ public static class DebugxLogger
     /// 成员 [Master] 的 LogError 方法 (Key: -2)。
     /// </summary>
     [Conditional("DEBUG_X"), HideInCallstack]
-    public static void LogErrorMaster(object message, bool showTime = false, bool showNetTag = false)
+    public static void LogErrorMaster(object message, bool showTime = false, bool showNetTag = true)
     {
         Debugx.LogError(-2, message, showTime, showNetTag);
     }
@@ -78,7 +78,7 @@ public static class DebugxLogger
     /// 成员 [Blur] 的 Log 方法 (Key: 1)。
     /// </summary>
     [Conditional("DEBUG_X"), HideInCallstack]
-    public static void LogBlur(object message, bool showTime = false, bool showNetTag = false)
+    public static void LogBlur(object message, bool showTime = false, bool showNetTag = true)
     {
         Debugx.Log(1, message, showTime, showNetTag);
     }
@@ -88,7 +88,7 @@ public static class DebugxLogger
     /// 成员 [Blur] 的 LogWarning 方法 (Key: 1)。
     /// </summary>
     [Conditional("DEBUG_X"), HideInCallstack]
-    public static void LogWarningBlur(object message, bool showTime = false, bool showNetTag = false)
+    public static void LogWarningBlur(object message, bool showTime = false, bool showNetTag = true)
     {
         Debugx.LogWarning(1, message, showTime, showNetTag);
     }
@@ -98,7 +98,7 @@ public static class DebugxLogger
     /// 成员 [Blur] 的 LogError 方法 (Key: 1)。
     /// </summary>
     [Conditional("DEBUG_X"), HideInCallstack]
-    public static void LogErrorBlur(object message, bool showTime = false, bool showNetTag = false)
+    public static void LogErrorBlur(object message, bool showTime = false, bool showNetTag = true)
     {
         Debugx.LogError(1, message, showTime, showNetTag);
     }

@@ -193,7 +193,7 @@ The most generic method; takes the member `Key` and the content to print. The `K
 
 Common parameters:
 - `showTime`: whether to show a timestamp in the log.
-- `showNetTag`: whether to show the network tag (Server / Client). This depends on the project side and only takes effect after you set a "is this a server" check via `Debugx.SetServerCheck(Func<bool>)`.
+- `showNetTag`: whether to show the network tag (Server / Client); defaults to `true`, for both `DebugxLogger` and `Debugx` methods. This depends on the project side and only takes effect after you set a "is this a server" check via `Debugx.SetServerCheck(Func<bool>)`.
 
 **`Debugx.LogAdm(message)`**  
 The `LogAdm` family is **for Debugx plugin developers only** and should not be used by others. Logs printed through it are not controlled by `DebugxManager`'s member switches, but are still affected by the `DEBUG_X` macro.

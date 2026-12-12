@@ -170,17 +170,6 @@ namespace DebugxLog.Editor
         }
 
         /// <summary>
-        /// Regenerate the class if a copy is still at the pre-2.5.0 location (called on editor load), so upgraded
-        /// projects move to the new location without waiting for a settings change.
-        /// 若 2.5.0 之前位置仍有副本则重新生成（编辑器加载时调用），使升级后的项目无需等到改设置就迁移到新位置。
-        /// </summary>
-        public static void MigrateLegacyLocation()
-        {
-            if (File.Exists(Path.Combine(Path.GetDirectoryName(Application.dataPath), LegacyClassPath)))
-                GenerateDebugxLoggerClass();
-        }
-
-        /// <summary>
         /// Generate Log, LogWarning, LogError methods for a member.
         /// 为成员生成 Log、LogWarning、LogError 方法。
         /// </summary>
@@ -196,13 +185,16 @@ namespace DebugxLog.Editor
             string methodSuffix = GetUniqueMethodSuffix(methodSuffixBase, member.signature, usedMethodNames);
             int key = member.key;
 
+            // The defaults below must match Debugx.Log / LogWarning / LogError in the DLL, so both ways of logging print the same.
+            // 下面的默认值须与 DLL 中 Debugx.Log / LogWarning / LogError 一致，使两种写法打印效果相同。
+
             // Log method
             sb.AppendLine($"    /// <summary>");
             sb.AppendLine($"    /// Log for member [{member.signature}] (Key: {key}).");
             sb.AppendLine($"    /// 成员 [{member.signature}] 的 Log 方法 (Key: {key})。");
             sb.AppendLine($"    /// </summary>");
             sb.AppendLine($"    [Conditional(\"DEBUG_X\"), HideInCallstack]");
-            sb.AppendLine($"    public static void Log{methodSuffix}(object message, bool showTime = false, bool showNetTag = false)");
+            sb.AppendLine($"    public static void Log{methodSuffix}(object message, bool showTime = false, bool showNetTag = true)");
             sb.AppendLine($"    {{");
             sb.AppendLine($"        Debugx.Log({key}, message, showTime, showNetTag);");
             sb.AppendLine($"    }}");
@@ -214,7 +206,7 @@ namespace DebugxLog.Editor
             sb.AppendLine($"    /// 成员 [{member.signature}] 的 LogWarning 方法 (Key: {key})。");
             sb.AppendLine($"    /// </summary>");
             sb.AppendLine($"    [Conditional(\"DEBUG_X\"), HideInCallstack]");
-            sb.AppendLine($"    public static void LogWarning{methodSuffix}(object message, bool showTime = false, bool showNetTag = false)");
+            sb.AppendLine($"    public static void LogWarning{methodSuffix}(object message, bool showTime = false, bool showNetTag = true)");
             sb.AppendLine($"    {{");
             sb.AppendLine($"        Debugx.LogWarning({key}, message, showTime, showNetTag);");
             sb.AppendLine($"    }}");
@@ -226,7 +218,7 @@ namespace DebugxLog.Editor
             sb.AppendLine($"    /// 成员 [{member.signature}] 的 LogError 方法 (Key: {key})。");
             sb.AppendLine($"    /// </summary>");
             sb.AppendLine($"    [Conditional(\"DEBUG_X\"), HideInCallstack]");
-            sb.AppendLine($"    public static void LogError{methodSuffix}(object message, bool showTime = false, bool showNetTag = false)");
+            sb.AppendLine($"    public static void LogError{methodSuffix}(object message, bool showTime = false, bool showNetTag = true)");
             sb.AppendLine($"    {{");
             sb.AppendLine($"        Debugx.LogError({key}, message, showTime, showNetTag);");
             sb.AppendLine($"    }}");

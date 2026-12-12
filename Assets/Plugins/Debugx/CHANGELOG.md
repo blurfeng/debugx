@@ -6,6 +6,11 @@
 
 ### Changed
 - **Editor Console**: Error Pause now reads and sets the native Console's own Error Pause flag instead of a separate Debugx setting. The two could disagree: an Error Pause turned on in the native Console kept pausing play with the Debugx toggle off, and could not be reached while "Replace Native Console" closed the native window. Messages mirrored in from Unity's own console store (compile and engine messages) no longer pause play a second time. A Debugx Error Pause that was on is carried over to the native flag once.
+- **DebugxLogger**: the generated `LogXxx` / `LogWarningXxx` / `LogErrorXxx` methods now default `showNetTag` to `true`, the same as `Debugx.Log` / `LogWarning` / `LogError`. They defaulted to `false`, so once a project called `Debugx.SetServerCheck`, `DebugxLogger.LogBlur("…")` printed no `Server:` / `Client:` tag while `Debugx.Log(1, "…")` did, and the runtime Console's Net filter (Server / Client) hid every `DebugxLogger` log. Projects that call `SetServerCheck` now see the tag on `DebugxLogger` logs too; pass `showNetTag: false` to leave it out. An existing `DebugxLogger.cs` is updated the next time the editor loads.
+- **DebugxLogger generation**: `DebugxLogger.cs` is now brought up to date every time the editor loads scripts (at startup and after each compile), not only when the members are edited. Changes a plugin upgrade makes to the generated code (such as the `showNetTag` default above), and member changes merged without the regenerated file, now reach the project without a manual regenerate. The file is still only rewritten when its content changes, and it is left alone while entering Play Mode or while two members share a key. Hand edits to the generated file are overwritten, as its header warns.
+
+### Removed
+- `DebugxLoggerCodeGenerator.MigrateLegacyLocation()`. The load-time update above also moves a copy left at the pre-2.5.0 location; call `GenerateDebugxLoggerClass()` instead.
 
 ### Fixed
 - **DebugxManager**: a `DebugxManager` subclass placed in the first scene gets its `Create()` called again. Since 2.5.0 the manager registered itself in `Awake`, which runs before the after-scene-load check, so the check found a manager and skipped `Create()`: the documented extension point never ran.
