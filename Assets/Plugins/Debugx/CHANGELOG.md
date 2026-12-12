@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [3.0.0] - 2026-12-13
 ### Added
 - `LogOutput.Flush()` writes the buffered log lines to the file right away. `DebugxManager` calls it when the app is paused, so a mobile app killed in the background keeps its last plain logs (only warnings and errors were flushed at once). (`DebugxLog.dll` 2.4.0.3)
 - `DebugxRawLog.MessageText`: the message as text, already computed by Debugx (an empty string for a `null` message), so `Debugx.OnRawLog` subscribers don't call `RawMessage.ToString()` a second time. The existing constructor is kept and fills it from `rawMessage`. (`DebugxLog.dll` 2.4.0.3)
