@@ -1,4 +1,4 @@
-﻿using DebugxLog.Tools;
+﻿using System;
 using UnityEditor;
 
 namespace DebugxLog.Editor
@@ -16,7 +16,8 @@ namespace DebugxLog.Editor
             set => DebugxStaticData.PlayerPrefsSetBool("DebugxStaticData.FAMemberConfigSettingOpen", value);
         }
 
-        public static readonly ActionHandler<bool> OnAutoSaveChange = new ActionHandler<bool>();
+        /// <summary>Raised when <see cref="AutoSave"/> changes, with its new value. <see cref="AutoSave"/> 改变时触发，参数为新值。</summary>
+        public static event Action<bool> OnAutoSaveChange;
         // 0 = Not set 1 = Automatic saving 2 = Do not automatically save.
         // 0=未设置 1=自动保存 2=不自动保存。
         private static byte _autoSaveByte;
@@ -39,7 +40,7 @@ namespace DebugxLog.Editor
                     DebugxStaticData.PlayerPrefsSetBool("DebugxStaticData.AutoSave", value);
                     _autoSaveByte = (byte)(value ? 1 : 2);
 
-                    OnAutoSaveChange.Invoke(AutoSave);
+                    OnAutoSaveChange?.Invoke(AutoSave);
                 }
             }
         }

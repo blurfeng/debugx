@@ -188,7 +188,7 @@ namespace DebugxLog.Tools
                 // Rename the printed file so a later session can't overwrite it.
                 // 将打印的文件重命名，避免之后的会话覆盖它。
                 string archivedPath = ArchiveLogFile(savePath, DateTime.Now);
-                if (archivedPath != null)
+                if (archivedPath != null && Debugx.enableLog) // quiet while logging is switched off. 关掉日志时不提示。
                     Debugx.LogAdm($"logOutput over, file path : {archivedPath}");
             }
             catch (Exception ex)
@@ -261,10 +261,12 @@ namespace DebugxLog.Tools
             if (string.IsNullOrEmpty(_savePath)) return;
 
             message = message ?? string.Empty;
-            // tag 由文档保证不含正则特殊字符，用 Ordinal 子串查找替代正则，省掉每条非 Debugx 日志的正则开销并明确文化无关。
-            // The tag is documented to contain no regex metacharacters; an Ordinal substring check replaces the regex,
-            // avoiding per-line regex cost for non-Debugx logs and making the comparison culture-invariant.
+            // Non-Debugx errors, exceptions and failed asserts are always written: they are what a log file is read for.
+            // Other non-Debugx logs only with recordAllNonDebugxLogs. An Ordinal substring check spots a Debugx log.
+            // 非 Debugx 的错误、异常和断言失败总是写入：查日志文件主要就是为了它们。其他非 Debugx 日志只在开启
+            // recordAllNonDebugxLogs 时写入。用 Ordinal 子串查找识别 Debugx 日志。
             if (!RecordAllNonDebugxLogs
+                && type != LogType.Error && type != LogType.Exception && type != LogType.Assert
                 && message.IndexOf(DebugxProjectSettings.DebugxTag, StringComparison.Ordinal) < 0) return;
 
             string writeError = null;
@@ -290,7 +292,9 @@ namespace DebugxLog.Tools
                 {
                     // The stack starts on its own line instead of running on from the end of the message.
                     // 堆栈另起一行，而不是接在消息末尾。
-                    _logBuilder.Append('\n').Append(stackTrace).Append('\n');
+                    // Unity's stack ends with a line break, so WriteLine below leaves one blank line after it, as before.
+                    // Unity 给的堆栈以换行结尾，下面的 WriteLine 再换一行，堆栈后照旧空一行。
+                    _logBuilder.Append('\n').Append(stackTrace);
                 }
 
                 if (_logBuilder.Length > 0)

@@ -9,8 +9,8 @@ namespace DebugxLog.Tests
     public class LogRingBufferTests
     {
         private static DebugxLogEntry Entry(long id) => new DebugxLogEntry(
-            LogType.Log, "m" + id, "m" + id, "", DebugxLogEntry.UncategorizedKey, null, null, null, false,
-            NetTag.None, false, LogEntryCategory.Uncategorized, DateTime.Now, 0, id);
+            LogType.Log, "m" + id, "m" + id, "", DebugxLogEntry.UncategorizedKey, null, null, null,
+            NetTag.None, false, LogEntryCategory.Uncategorized, DateTime.Now, id);
 
         private static LogRingBuffer Filled(int capacity, int from, int to)
         {

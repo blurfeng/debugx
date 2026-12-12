@@ -36,7 +36,7 @@ namespace DebugxLog.Tests
         {
             // Remove the manager auto-created at Play start, so the probe plays the one placed in the first scene.
             // 移除 Play 开始时自动创建的管理器，让探针扮演放在首个场景里的那一个。
-            var existing = Object.FindObjectOfType<DebugxManager>();
+            var existing = Object.FindAnyObjectByType<DebugxManager>();
             if (existing) Object.Destroy(existing.gameObject);
             yield return null;
 
@@ -50,6 +50,26 @@ namespace DebugxLog.Tests
             Assert.AreEqual(1, ProbeDebugxManager.CreateCalls, "Create() of the scene's manager subclass was not called");
 
             Object.Destroy(go);
+            yield return null;
+        }
+
+        // A manager on a child GameObject is destroyed with its scene (DontDestroyOnLoad keeps roots only): Awake says so.
+        // 挂在子物体上的管理器会随场景销毁（DontDestroyOnLoad 只对根物体生效）：Awake 会给出警告。
+        [UnityTest]
+        public IEnumerator ManagerOnChild_Warns()
+        {
+            var existing = Object.FindAnyObjectByType<DebugxManager>();
+            if (existing) Object.Destroy(existing.gameObject);
+            yield return null;
+
+            var root = new GameObject("ManagerParent");
+            var child = new GameObject(nameof(ProbeDebugxManager));
+            child.transform.SetParent(root.transform);
+            LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex(@"\[Debugx\] DebugxManager is on a child GameObject"));
+            var probe = child.AddComponent<ProbeDebugxManager>();
+            Assert.AreSame(probe, DebugxManager.Instance);
+
+            Object.Destroy(root);
             yield return null;
         }
     }

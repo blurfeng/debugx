@@ -23,7 +23,7 @@ namespace DebugxLog
             {
                 if (!_instance)
                 {
-                    _instance = FindObjectOfType<DebugxManager>();
+                    _instance = FindAnyObjectByType<DebugxManager>();
 
                     // 仅在运行时创建管理器，避免编辑期（非 Play）访问 Instance 时在场景里留下常驻 GameObject。
                     // Only create the manager at runtime, so accessing Instance in edit mode doesn't leave a stray GameObject in the scene.
@@ -81,13 +81,18 @@ namespace DebugxLog
             }
 
             _instance = this;
+            // DontDestroyOnLoad keeps root objects only: a manager on a child is destroyed with its scene, which stops the log
+            // file and resets the runtime switches. Unity's own warning doesn't say that.
+            // DontDestroyOnLoad 只对根物体生效：挂在子物体上的管理器会随场景销毁，文件录制随之停止、运行时开关被重置。Unity 自带的警告不会说明这些。
+            if (transform.parent != null)
+                UnityEngine.Debug.LogWarning("[Debugx] DebugxManager is on a child GameObject, so it is destroyed when its scene unloads: the log file stops and the runtime switches reset. Put it on a root GameObject. DebugxManager 挂在子物体上，切场景时会被销毁：文件录制会停止，运行时开关会被重置。请把它放在根物体上。");
             DontDestroyOnLoad(this);
             StartLogging();
 
-            Debugx.LogAdm("DebugxManager --- Awake");
-
-            // 在 菜单>Edit>Preferences>Debugx 界面的 LogOutput>EnableLogOutput 开关是否输出本地log。
-            if (DebugxProjectSettings.Instance.logOutput)
+            // Where the log file goes, when file output is on (Preferences > Debugx > LogOutput) and logging isn't switched off
+            // with Debugx.enableLog.
+            // 开启了文件输出（Preferences > Debugx > LogOutput）且没有用 Debugx.enableLog 关掉日志时，提示日志文件的位置。
+            if (DebugxProjectSettings.Instance.logOutput && Debugx.enableLog)
                 Debugx.LogAdm($"DebugxManager --- Log output to {LogOutput.DirectoryPath}");
 
 #if UNITY_EDITOR
@@ -122,7 +127,10 @@ namespace DebugxLog
             string projectRoot = Directory.GetParent(Application.dataPath).FullName;
             LogOutput.DirectoryPath = Path.Combine(projectRoot, "Logs");
 #elif UNITY_STANDALONE_WIN
-            LogOutput.DirectoryPath = Application.dataPath;
+            // Next to the game, unless it is installed where it can't write (e.g. under Program Files): file logging would
+            // fail there, so use persistentDataPath instead.
+            // 默认写在游戏旁边；装在不可写的目录时（如 Program Files 下）文件日志会失效，改用 persistentDataPath。
+            LogOutput.DirectoryPath = CanWriteTo(Application.dataPath) ? Application.dataPath : Application.persistentDataPath;
 #elif UNITY_ANDROID
             LogOutput.DirectoryPath = $"{Application.persistentDataPath}/Log";
 #else
@@ -133,6 +141,24 @@ namespace DebugxLog
 
             LogOutput.RecordStart();
         }
+
+#if !UNITY_EDITOR && UNITY_STANDALONE_WIN
+        // Whether a file can be created in directory. 能否在该目录里创建文件。
+        private static bool CanWriteTo(string directory)
+        {
+            try
+            {
+                string probe = Path.Combine(directory, ".debugx_write_probe");
+                File.WriteAllText(probe, string.Empty);
+                File.Delete(probe);
+                return true;
+            }
+            catch (System.Exception)
+            {
+                return false;
+            }
+        }
+#endif
 
         private void Start()
         {
@@ -178,8 +204,10 @@ namespace DebugxLog
         {
             if (_instance != this) return; // a duplicate removed in Awake. 在 Awake 中被移除的重复实例。
 
-            Debugx.OnDestroy();
+            // Before Debugx.OnDestroy resets the switches, so RecordOver's closing notice follows this run's Debugx.enableLog.
+            // 先于 Debugx.OnDestroy 重置开关，使 RecordOver 的结束提示按本次运行的 Debugx.enableLog 决定是否打印。
             LogOutput.RecordOver();
+            Debugx.OnDestroy();
             _loggingStarted = false;
         }
 

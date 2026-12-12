@@ -211,6 +211,20 @@ namespace DebugxLog.Tests
             Assert.AreEqual("Loading failed", _entries[0].PlainText);
         }
 
+        // A nested log filtered out by filterLogType leaves a newer orphan whose text lies inside the outer log's text: the
+        // outer log still pairs with its own metadata (an exact match wins over a containing one), and the orphan stays
+        // pending for a later log with exactly its text.
+        // 被 filterLogType 滤掉的嵌套日志留下一条更新的孤儿，其文本恰好落在外层日志文本之内：外层日志仍配回自己的元数据
+        //（完全相等优先于包含），孤儿继续等待，之后与文本完全相同的日志配对。
+        [Test]
+        public void ExactMatch_WinsOverNewerContainedOrphan()
+        {
+            A("inner (retry)"); A("inner"); B("inner (retry)");
+            CollectionAssert.AreEqual(new[] { "D:inner (retry)" }, Produced());
+            B("inner");
+            CollectionAssert.AreEqual(new[] { "D:inner (retry)", "D:inner" }, Produced());
+        }
+
         [Test]
         public void ForeignTaggedLog_LeavesPendingMetadataInPlace()
         {

@@ -49,12 +49,10 @@ namespace DebugxLog.Console.Editor
             public string memberSignature;
             public string colorHex;
             public string header;
-            public bool logSignatureShown;
             public int netTag;
             public bool isDebugx;
             public int category;
             public long timestampTicks;
-            public int frameCount;
             public long sequenceId;
         }
 
@@ -89,10 +87,19 @@ namespace DebugxLog.Console.Editor
             SessionState.SetString(PersistKey, JsonUtility.ToJson(payload));
         }
 
-        // Restore persisted entries into the (fresh) buffer. Called from OnEnable after the store is started.
-        // 将持久化条目恢复进（全新）缓冲。在 OnEnable、store 启动后调用。
-        private void RestorePersistedLogs()
+        // The kept logs: read in OnEnable before the store starts collecting (SeedPersistedSequence), put into the buffer
+        // right after it starts (RestorePersistedLogs).
+        // 留存的日志：在 OnEnable 里、store 开始采集之前读出（SeedPersistedSequence），开始采集后立即放进缓冲（RestorePersistedLogs）。
+        private PersistPayload _keptLogs;
+
+        // Before the store starts collecting: read the kept logs and push the fresh collector's sequence (which restarts at
+        // 0) past their ids, so a log captured while they are restored can't reuse one (SequenceId must stay globally unique
+        // for selection tracking across eviction).
+        // 在 store 开始采集之前：读出留存的日志，并把全新采集器的序号（从 0 起）推过它们的 id，使恢复期间捕获的日志不会重用
+        // （SequenceId 须保持全局唯一，供跨淘汰的选中跟踪）。
+        private void SeedPersistedSequence()
         {
+            _keptLogs = null;
             if (_store == null) return;
             string json = SessionState.GetString(PersistKey, string.Empty);
             if (string.IsNullOrEmpty(json)) return;
@@ -104,17 +111,18 @@ namespace DebugxLog.Console.Editor
 
             long maxSeq = 0;
             foreach (PersistedEntry p in payload.entries)
-            {
-                DebugxLogEntry entry = FromPersisted(p);
-                if (entry.SequenceId > maxSeq) maxSeq = entry.SequenceId;
-                _store.Buffer.Add(entry);
-            }
-
-            // The fresh collector restarts its sequence at 0; push it past the restored ids so newly-captured entries
-            // don't collide with them (SequenceId must stay globally unique for selection tracking across eviction).
-            // 全新采集器的序号从 0 起；将其推过已恢复的 id，避免新捕获条目与之碰撞（SequenceId 须保持全局唯一，供跨淘汰的选中跟踪）。
+                if (p.sequenceId > maxSeq) maxSeq = p.sequenceId;
             _store.Collector.SeedSequence(maxSeq);
+            _keptLogs = payload;
+        }
 
+        // Put the kept logs into the (fresh) buffer. Called from OnEnable after the store is started.
+        // 将留存的日志放进（全新）缓冲。在 OnEnable、store 启动后调用。
+        private void RestorePersistedLogs()
+        {
+            if (_store == null || _keptLogs == null) return;
+            foreach (PersistedEntry p in _keptLogs.entries) _store.Buffer.Add(FromPersisted(p));
+            _keptLogs = null;
             _store.MarkViewDirty();
         }
 
@@ -128,19 +136,17 @@ namespace DebugxLog.Console.Editor
             memberSignature = e.MemberSignature,
             colorHex = e.ColorHex,
             header = e.Header,
-            logSignatureShown = e.LogSignatureShown,
             netTag = (int)e.NetTag,
             isDebugx = e.IsDebugx,
             category = (int)e.Category,
             timestampTicks = e.Timestamp.Ticks,
-            frameCount = e.FrameCount,
             sequenceId = e.SequenceId,
         };
 
         private static DebugxLogEntry FromPersisted(PersistedEntry p) => new DebugxLogEntry(
             (LogType)p.logType, p.richText, p.plainText, p.stackTrace,
-            p.memberKey, p.memberSignature, p.colorHex, p.header, p.logSignatureShown,
+            p.memberKey, p.memberSignature, p.colorHex, p.header,
             (NetTag)p.netTag, p.isDebugx, (LogEntryCategory)p.category,
-            new DateTime(p.timestampTicks), p.frameCount, p.sequenceId);
+            new DateTime(p.timestampTicks), p.sequenceId);
     }
 }

@@ -36,8 +36,6 @@ namespace DebugxLog.Console
         public int WarningCount { get; private set; }
         /// <summary>Count of Error-severity entries (Error + Assert + Exception). Error 级别条目数（Error + Assert + Exception）。</summary>
         public int ErrorCount { get; private set; }
-        /// <summary>Total entry count. 条目总数。</summary>
-        public int Total { get; private set; }
 
         /// <summary>Count per member key (key = <see cref="DebugxLogEntry.MemberKey"/>). 按成员 key 计数。</summary>
         public IReadOnlyDictionary<int, int> MemberCounts => _memberCounts;
@@ -67,7 +65,6 @@ namespace DebugxLog.Console
             LogCount = 0;
             WarningCount = 0;
             ErrorCount = 0;
-            Total = 0;
             _memberCounts.Clear();
 
             if (buffer == null) return;
@@ -78,7 +75,6 @@ namespace DebugxLog.Console
                 DebugxLogEntry e = buffer[i];
                 if (e == null) continue;
 
-                Total++;
                 switch (SeverityOf(e.LogType))
                 {
                     case LogSeverity.Warning: WarningCount++; break;

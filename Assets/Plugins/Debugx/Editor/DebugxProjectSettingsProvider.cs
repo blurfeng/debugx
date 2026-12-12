@@ -58,14 +58,15 @@ namespace DebugxLog.Editor
         {
             DebugxProjectSettingsAssetEditor.CheckDebugxProjectSettingsAsset();
 
-            DebugxStaticDataEditor.OnAutoSaveChange.Bind(OnAutoSaveChange);
+            DebugxStaticDataEditor.OnAutoSaveChange -= OnAutoSaveChange; // activated twice: still one subscription. 重复激活时仍只订阅一次。
+            DebugxStaticDataEditor.OnAutoSaveChange += OnAutoSaveChange;
         }
 
         private static void Disable()
         {
             Apply();
 
-            DebugxStaticDataEditor.OnAutoSaveChange.Unbind(OnAutoSaveChange);
+            DebugxStaticDataEditor.OnAutoSaveChange -= OnAutoSaveChange;
         }
 
         private static void Draw(string searchContext)

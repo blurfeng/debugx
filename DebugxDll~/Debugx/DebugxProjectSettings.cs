@@ -65,12 +65,9 @@ namespace DebugxLog
 
         #region Static Data
         /// <summary>
-        /// Debugx printed content tag.
-        /// No special symbols with regex meanings are allowed.
-        /// When modifying, also update the regex in LogOutput.
-        /// Debugx打印的内容标识。
-        /// 不允许带有任何正则表达式的特殊含义符号。
-        /// 修改时需要同事修改LogOutput的正则表达式。
+        /// Debugx printed content tag. LogOutput builds its pattern with Regex.Escape(DebugxTag), so the tag may contain
+        /// regex special characters and changing it needs no change in LogOutput.
+        /// Debugx 打印内容的标识。LogOutput 用 Regex.Escape(DebugxTag) 构造匹配，故标签可以含正则特殊字符，修改时无需同步改 LogOutput。
         /// </summary>
         public const string DebugxTag = "[Debugx]";
 
@@ -221,8 +218,8 @@ namespace DebugxLog
         public bool enableErrorStackTrace = true;
 
         /// <summary>
-        /// Record all logs not printed by Debugx.
-        /// 记录所有非Debugx打印的Log。
+        /// Record all logs not printed by Debugx. Non-Debugx errors, exceptions and failed asserts are recorded either way.
+        /// 记录所有非 Debugx 打印的日志。非 Debugx 的错误、异常和断言失败无论此开关如何都会记录。
         /// </summary>
         public bool recordAllNonDebugxLogs = false;
 

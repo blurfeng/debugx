@@ -53,7 +53,6 @@ namespace DebugxLog.Console
         private long _sequence;
         private int _incomingCount;   // approximate size of _incoming, for backpressure. 近似队列长度，用于背压。
         private long _droppedByBackpressure;
-        private int _cachedFrame;     // last main-thread Time.frameCount, used for best-effort frame stamping.
         private bool _started;
 
         /// <summary>
@@ -72,9 +71,6 @@ namespace DebugxLog.Console
 
         /// <summary>Total entries dropped due to backpressure. 因背压丢弃的条目总数。</summary>
         public long DroppedByBackpressure => Interlocked.Read(ref _droppedByBackpressure);
-
-        /// <summary>Whether the collector is currently subscribed to the log channels. 采集器当前是否已订阅日志通道。</summary>
-        public bool IsRunning => _started;
 
         /// <summary>
         /// Subscribe to both channels. Idempotent.
@@ -107,8 +103,6 @@ namespace DebugxLog.Console
         /// </summary>
         public void Pump()
         {
-            _cachedFrame = Time.frameCount; // main-thread read; reused for best-effort frame stamping of new captures.
-
             // Bounded drain so a producer flood during Pump cannot spin here forever.
             // 有界排空，避免 Pump 期间的生产者洪泛在此死循环。
             int budget = MaxPendingEntries + 1;
@@ -141,9 +135,9 @@ namespace DebugxLog.Console
             string plain = ConsoleTextUtil.StripRichText(msg);
             var entry = new DebugxLogEntry(
                 type, msg, plain, stackTrace ?? string.Empty,
-                memberKey, null, null, null, false,
+                memberKey, null, null, null,
                 NetTag.None, false, category,
-                DateTime.Now, _cachedFrame, NextSequence());
+                DateTime.Now, NextSequence());
             EnqueueIncoming(entry);
             return entry.SequenceId;
         }
@@ -172,26 +166,35 @@ namespace DebugxLog.Console
 
                 if (q.Count > 0 && Debugx.IsDebugxTagged(condition))
                 {
-                    // Pair with the NEWEST pending metadata whose final text this condition contains in full (Ordinal).
-                    // Equal text is the normal case; containment also covers a custom logHandler that adds a prefix/suffix
-                    // (time, frame number). Requiring the whole final text, not just "[Debugx]", keeps a foreign log that merely
-                    // contains the tag from stealing metadata. Newest-first matches nested logs (LIFO) and never pairs an old
-                    // orphan (e.g. a Log filtered out by filterLogType) with a later log that starts with the same text. Only the
-                    // match is removed: older entries may still be waiting (nested) or are orphans the cap will drop.
-                    // 与「最终显示串被此 condition 完整包含（Ordinal）」的最新待配对元数据配对。正常情况两者相等；包含还覆盖了
-                    // 自定义 logHandler 加前后缀（时间、帧号）的情况。要求包含整段最终显示串而非仅 "[Debugx]"，使只是碰巧含标签的
-                    // 外部日志无法窃取元数据。从最新往旧找，既符合嵌套日志的后进先出，也不会把旧孤儿（如被 filterLogType 过滤的
-                    // Log）配给之后以相同文本开头的日志。只移除命中项：更旧的可能仍在等待（嵌套），或是交给上限清理的孤儿。
-                    for (int i = q.Count - 1; i >= 0; i--)
+                    // Pair with the NEWEST pending metadata whose final text equals this condition; failing that, the newest
+                    // whose final text this condition contains in full (Ordinal). Containment covers a custom logHandler that
+                    // adds a prefix/suffix (time, frame number); trying equality first keeps a newer orphan whose text happens to
+                    // lie inside this one (a nested log filtered out by filterLogType) from taking its place. Requiring the whole
+                    // final text, not just "[Debugx]", keeps a foreign log that merely contains the tag from stealing metadata.
+                    // Newest-first matches nested logs (LIFO) and never pairs an old orphan with a later log that starts with the
+                    // same text. Only the match is removed: older entries may still be waiting (nested) or are orphans the cap
+                    // will drop.
+                    // 先找最终显示串与此 condition 完全相等的最新待配对元数据；找不到，再找最终显示串被它完整包含（Ordinal）的最新一条。
+                    // 包含覆盖了自定义 logHandler 加前后缀（时间、帧号）的情况；先找相等，可避免文本恰好落在本条之内的更新孤儿
+                    // （被 filterLogType 滤掉的嵌套日志）抢走配对。要求包含整段最终显示串而非仅 "[Debugx]"，使只是碰巧含标签的外部日志
+                    // 无法窃取元数据。从最新往旧找，既符合嵌套日志的后进先出，也不会把旧孤儿配给之后以相同文本开头的日志。只移除命中项：
+                    // 更旧的可能仍在等待（嵌套），或是交给上限清理的孤儿。
+                    int match = -1;
+                    for (int i = q.Count - 1; i >= 0 && match < 0; i--)
+                        if (string.Equals(q[i].FinalText, condition, StringComparison.Ordinal)) match = i;
+                    for (int i = q.Count - 1; i >= 0 && match < 0; i--)
                     {
                         string finalText = q[i].FinalText;
-                        if (string.IsNullOrEmpty(finalText) || condition.IndexOf(finalText, StringComparison.Ordinal) < 0)
-                            continue;
+                        if (!string.IsNullOrEmpty(finalText) && condition.IndexOf(finalText, StringComparison.Ordinal) >= 0)
+                            match = i;
+                    }
+
+                    if (match >= 0)
+                    {
                         // Paired: Debugx log. Metadata from channel A; text (as Unity received it) and stack trace from channel B.
                         // 已配对：Debugx 日志。元数据取自通道 A；文本（Unity 实际收到的）与堆栈取自通道 B。
-                        entry = BuildDebugxEntry(q[i], condition, stackTrace);
-                        q.RemoveAt(i);
-                        break;
+                        entry = BuildDebugxEntry(q[match], condition, stackTrace);
+                        q.RemoveAt(match);
                     }
                 }
 
@@ -233,9 +236,9 @@ namespace DebugxLog.Console
 
             return new DebugxLogEntry(
                 raw.LogType, condition, plain, stackTrace,
-                raw.Key, raw.Signature, raw.ColorHex, raw.Header, raw.LogSignatureShown,
+                raw.Key, raw.Signature, raw.ColorHex, raw.Header,
                 netTag, true, category,
-                raw.Timestamp, _cachedFrame, NextSequence());
+                raw.Timestamp, NextSequence());
         }
 
         private DebugxLogEntry BuildUncategorizedEntry(string condition, string stackTrace, LogType type)
@@ -243,9 +246,9 @@ namespace DebugxLog.Console
             string plain = ConsoleTextUtil.StripRichText(condition);
             return new DebugxLogEntry(
                 type, condition, plain, stackTrace,
-                DebugxLogEntry.UncategorizedKey, null, null, null, false,
+                DebugxLogEntry.UncategorizedKey, null, null, null,
                 NetTag.None, false, LogEntryCategory.Uncategorized,
-                DateTime.Now, _cachedFrame, NextSequence());
+                DateTime.Now, NextSequence());
         }
 
         private void EnqueueIncoming(DebugxLogEntry entry)

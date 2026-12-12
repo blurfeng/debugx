@@ -3,7 +3,9 @@
     "rootNamespace": "DebugxLog.Tests",
     "references": [
         "UnityEngine.TestRunner",
-        "Debugx"
+        "Debugx",
+        "DebugxLog.Console",
+        "DebugxLog.Console.Runtime.UI"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

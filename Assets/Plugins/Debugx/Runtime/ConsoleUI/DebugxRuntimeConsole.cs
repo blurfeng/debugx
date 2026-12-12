@@ -31,6 +31,7 @@ namespace DebugxLog.Console.Runtime
     /// 桌面端反引号键开合。
     /// </summary>
     [DisallowMultipleComponent]
+    [AddComponentMenu("")] // created by Bootstrap; see OnEnable for a copy added by hand. 由 Bootstrap 创建；手动添加的副本见 OnEnable。
     public partial class DebugxRuntimeConsole : MonoBehaviour
     {
         // The PanelSettings asset, loaded from Resources. The package ships it under a "Debugx" subfolder so a game's own
@@ -185,6 +186,16 @@ namespace DebugxLog.Console.Runtime
 
         private void OnEnable()
         {
+            // Only Bootstrap supplies the UIDocument. A copy added by hand (Add Component, a prefab) could never show a panel
+            // and would only collect every log a second time, so it switches itself off.
+            // 只有 Bootstrap 会配好 UIDocument。手动挂上的副本（Add Component、预制体）永远显示不了面板，只会把每条日志再采集一遍，故自行禁用。
+            if (_document == null)
+            {
+                Debug.LogWarning($"[Debugx] DebugxRuntimeConsole is created automatically; remove the one added to '{name}'. 游戏内 Console 会自动创建，请移除手动添加在 '{name}' 上的这个组件。");
+                enabled = false;
+                return;
+            }
+
             // Reuse the early-capture store (subscribed at BeforeSceneLoad) so logs from before this GameObject existed —
             // e.g. DebugxManager.Awake — are not lost. Fall back to a fresh store if early capture didn't run (e.g. the
             // console was enabled after BeforeSceneLoad). Start() is idempotent, so reusing an already-started store is safe.
@@ -204,6 +215,8 @@ namespace DebugxLog.Console.Runtime
 
         private void OnDisable()
         {
+            if (_store == null) return; // never started: a copy added by hand (see OnEnable). 从未启动：手动添加的副本（见 OnEnable）。
+
             SaveViewPrefs(); // persist toolbar state on teardown (play exit / GameObject destroy). 拆卸时（退出 Play/销毁）持久化工具栏状态。
             _store?.Stop();
 
@@ -214,6 +227,8 @@ namespace DebugxLog.Console.Runtime
             _listScroll = null;
             _memberPopupOpen = false;
             _sourcePopupOpen = false;
+            _selectedIndex = -1; // the rebuilt list starts with nothing selected. 重建的列表起始无选中。
+            _stickToBottom = true; // and at the bottom, following new logs. 并且在底部、追随新日志。
         }
 
         // Also persist when the app is paused, so a backgrounded-then-killed mobile app keeps its toolbar state (OnDisable

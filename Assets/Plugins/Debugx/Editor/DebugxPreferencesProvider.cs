@@ -212,9 +212,12 @@ namespace DebugxLog.Editor
             const float interval = 5f;
 
             var info = Settings.members[index];
+            // This list edits the default, so a member without one falls back to its configured default, not to the runtime
+            // switch (which differs during Play).
+            // 此列表编辑的是默认值，没有记录的成员回退到其配置的默认值，而非运行时开关（Play 期间两者可能不同）。
             bool enable = MemberEnableDefaultDic.ContainsKey(info.key)
                 ? MemberEnableDefaultDic[info.key]
-                : Debugx.MemberIsEnable(info.key);
+                : info.enableDefault;
 
             Rect idRect = rect;
             idRect.width = idWidth;
@@ -261,10 +264,6 @@ namespace DebugxLog.Editor
 
         private static void Apply()
         {
-            // 显式落盘用户偏好，避免编辑器异常退出丢失（PlayerPrefs 默认仅在正常退出时写入）。
-            // Persist user prefs so they survive an abnormal editor exit (PlayerPrefs otherwise only writes on graceful quit).
-            PlayerPrefs.Save();
-
             // In ApplyTo, it checks if running in the Editor to use user preferences instead of DebugxProjectSettingsAsset configuration.
             // ApplyTo中会判断如果在Editor就使用用户偏好设置，而不是使用DebugxProjectSettingsAsset配置。
             if (SettingsAsset != null)

@@ -117,10 +117,13 @@
 // Version: 2.4.0.3
 // 1.SetServerCheck 设置的判断方法抛异常时不再从 Debugx.Log 抛进调用方：该条日志按无网络标记打印，并经 Unity 原生日志只警告一次。
 // 2.SetServerCheck(null) 改为清除判断方法；Debugx.OnDestroy（运行结束）时也会清除，关闭域重载时不再带进下一次运行。
-// 3.LogOutput 写入 Exception / Assert 时也按 Error 的设置附带堆栈；堆栈另起一行，不再接在消息末尾；堆栈为空时不再多写空行。
+// 3.LogOutput 写入 Exception / Assert 时也按 Error 的设置附带堆栈；堆栈另起一行，不再接在消息末尾，堆栈后照旧只空一行；堆栈为空时不再多写空行。
 // 4.LogOutput 写文件失败（如磁盘已满）时每次录制只报告一次，且在锁外报告：此前每写一条日志都多一条报错，而这条报错本身带 [Debugx] 标签，又会回到同一个回调。RecordOver 刷盘失败时也会关闭文件并报告，不再把异常抛进 DebugxManager.OnDestroy。
 // 5.新增 LogOutput.Flush()，立即把缓冲中的日志行写入文件；DebugxManager 在应用暂停（如移动端切到后台）时调用，避免后台被杀时丢失最后一段普通日志。
 // 6.DebugxRawLog 新增 MessageText（LogCreator 已算好的 message.ToString()，null 消息为空串），并新增带该参数的构造函数，原构造函数保留。Console 采集器改用它，不再对 message 二次调用 ToString()。
+// 7.LogOutput 录制结束的 "logOutput over" 提示在 Debugx.enableLog 关闭时不再打印。
+// 8.注释改正（不影响代码）：DebugxBurst 写清调用处被 Burst 编译时不输出，去掉已过时的 Entities.ForEach 说法；DebugxProjectSettings.DebugxTag 写明 LogOutput 用 Regex.Escape 构造匹配，改标签无需同步改 LogOutput。
+// 9.LogOutput 无论 recordAllNonDebugxLogs 是否开启，都写入非 Debugx 的 Error、Exception、Assert；该开关只决定是否另外写入非 Debugx 的普通日志和警告。
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 #endregion

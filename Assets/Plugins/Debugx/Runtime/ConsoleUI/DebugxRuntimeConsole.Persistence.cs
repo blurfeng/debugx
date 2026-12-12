@@ -5,25 +5,29 @@ namespace DebugxLog.Console.Runtime
     /// <summary>
     /// Debugx runtime Console — view-option persistence. The runtime Console lives on a play-only GameObject rebuilt from
     /// scratch every launch, so (unlike the Editor Console, which persists via EditorPrefs) its toolbar state would
-    /// otherwise reset each run. This partial mirrors the Editor Console's LoadPrefs/SavePrefs using PlayerPrefs
-    /// (available in builds), keeping the same scope: severity filters, Debugx-Only, the timestamp column, collapse, plus
+    /// otherwise reset each run. This partial mirrors the Editor Console's LoadPrefs/SavePrefs through DebugxStaticData's
+    /// prefs (EditorPrefs in the editor, PlayerPrefs in builds), keeping the same scope: severity filters, Debugx-Only, the timestamp column, collapse, plus
     /// the runtime-only net-tag filter. Search text and the member filter are deliberately NOT persisted, matching the
     /// Editor Console. Loaded in OnEnable (before the toolbar is built) and saved on teardown (OnDisable) and when the app
     /// is paused (OnApplicationPause, so a backgrounded-then-killed mobile app still keeps changes).
     /// Debugx 运行时 Console —— 视图选项持久化。运行时 Console 挂在仅 Play 的 GameObject 上、每次启动从零重建，故（不同于用
-    /// EditorPrefs 持久化的 Editor 版）其工具栏状态本会每次运行重置。本 partial 用 PlayerPrefs（构建可用）对齐 Editor 版的
+    /// EditorPrefs 持久化的 Editor 版）其工具栏状态本会每次运行重置。本 partial 经 DebugxStaticData 的偏好存储（编辑器中为 EditorPrefs，打包后为 PlayerPrefs）对齐 Editor 版的
     /// LoadPrefs/SavePrefs，范围一致：严重级别过滤、仅 Debugx、时间戳列、折叠，以及运行时特有的网络标签过滤。搜索文本与成员
     /// 过滤刻意不持久化，与 Editor 版一致。于 OnEnable 加载（早于工具栏构建），于拆卸（OnDisable）及应用暂停（OnApplicationPause，
     /// 使移动端“后台被杀”也能保留改动）时保存。
     /// </summary>
     public partial class DebugxRuntimeConsole
     {
-        // PlayerPrefs key prefix; distinctive so it never collides with the game's own prefs. PlayerPrefs 键前缀；足够独特，避免与游戏自身偏好冲突。
+        // Key prefix; distinctive so it never collides with the game's own prefs. 键前缀；足够独特，避免与游戏自身偏好冲突。
         private const string PrefPrefix = "Debugx.RuntimeConsole.";
 
-        // PlayerPrefs has no bool accessor; store as int 0/1. PlayerPrefs 无 bool 存取，用 int 0/1 存。
-        private static bool PrefGetBool(string key, bool defaultValue) => PlayerPrefs.GetInt(key, defaultValue ? 1 : 0) == 1;
-        private static void PrefSetBool(string key, bool value) => PlayerPrefs.SetInt(key, value ? 1 : 0);
+        // Stored through DebugxStaticData: EditorPrefs in the editor, where a game calling PlayerPrefs.DeleteAll() would
+        // otherwise wipe them; PlayerPrefs in a build. Values older versions kept in the editor's PlayerPrefs (bools as 0/1)
+        // are still read until overwritten.
+        // 经 DebugxStaticData 存储：编辑器中为 EditorPrefs，否则游戏调用 PlayerPrefs.DeleteAll() 会把它们一起清掉；打包后为 PlayerPrefs。
+        // 旧版本存在编辑器 PlayerPrefs 里的值（布尔存为 0/1）在被覆盖前仍会读取。
+        private static bool PrefGetBool(string key, bool defaultValue) => DebugxStaticData.PlayerPrefsGetBool(key, defaultValue);
+        private static void PrefSetBool(string key, bool value) => DebugxStaticData.PlayerPrefsSetBool(key, value);
 
         // Load persisted toolbar state into the criteria / fields BEFORE the toolbar is built, so each control can sync its
         // initial value. Each default falls back to the current field/criteria initializer, so changing those changes the
@@ -37,7 +41,7 @@ namespace DebugxLog.Console.Runtime
             _criteria.ShowError = PrefGetBool(PrefPrefix + "ShowError", _criteria.ShowError);
             _criteria.OnlyDebugx = PrefGetBool(PrefPrefix + "OnlyDebugx", _criteria.OnlyDebugx);
             _showTimestamp = PrefGetBool(PrefPrefix + "ShowTimestamp", _showTimestamp);
-            _criteria.NetTagMode = (NetTagFilterMode)PlayerPrefs.GetInt(PrefPrefix + "NetTagMode", (int)_criteria.NetTagMode);
+            _criteria.NetTagMode = (NetTagFilterMode)DebugxStaticData.PrefsGetInt(PrefPrefix + "NetTagMode", (int)_criteria.NetTagMode);
 
             if (_store != null)
                 _store.CollapseMode = PrefGetBool(PrefPrefix + "Collapse", _store.CollapseMode != LogCollapser.Mode.Off)
@@ -54,7 +58,7 @@ namespace DebugxLog.Console.Runtime
             PrefSetBool(PrefPrefix + "ShowError", _criteria.ShowError);
             PrefSetBool(PrefPrefix + "OnlyDebugx", _criteria.OnlyDebugx);
             PrefSetBool(PrefPrefix + "ShowTimestamp", _showTimestamp);
-            PlayerPrefs.SetInt(PrefPrefix + "NetTagMode", (int)_criteria.NetTagMode);
+            DebugxStaticData.PrefsSetInt(PrefPrefix + "NetTagMode", (int)_criteria.NetTagMode);
             if (_store != null)
                 PrefSetBool(PrefPrefix + "Collapse", _store.CollapseMode != LogCollapser.Mode.Off);
             PlayerPrefs.Save();

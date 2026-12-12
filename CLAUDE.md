@@ -30,7 +30,7 @@ Debugx 是一个通过 UPM 分发的 Unity 调试日志插件（`com.blurfeng.de
 - `Assets/Source/DebugxTest.cs` —— 手动的 MonoBehaviour 冒烟测试；不属于包。
 - `DebugxDll~/Debugx/` —— **独立的 C# 类库工程**，唯一产物是 `DebugxLog.dll`。这是核心日志类的真源（source of truth）。见下文“DLL 工作流”——这是编辑核心逻辑前最需要理解的一点。
 - 根目录的 `Assembly-CSharp*.csproj`、`Unity.*.csproj`、`Debugx.sln`、`Library/`、`obj/` —— Unity 生成，绝不手改。`DebugxDll~/` 文件夹以 `~` 结尾命名，故 Unity 会忽略它。
-- `Documents/` —— 用户手册（cn/en/ja）。`README*.md` 是同一内容的翻译。
+- `Documents/` —— 用户手册（cn/en/ja）。`README*.md` 是同一内容的翻译。`Documents/开发计划书.md` 是当前进度与后续计划，开工先读它的 §1。
 
 ## DLL 工作流（关键）
 
@@ -71,7 +71,7 @@ cp DebugxDll~/Debugx/bin/Release/DebugxLog.dll DebugxDll~/Debugx/bin/Release/Deb
 ## 约定
 
 - **务必**为新增的公开日志侧 API 加 `[Conditional("DEBUG_X")]` 门控。
-- 修改 `DebugxProjectSettings.DebugxTag` 时必须同步更新 `LogOutput` 中匹配的正则（两者必须保持一致；tag 不得包含正则特殊字符）。
+- `LogOutput` 用 `Regex.Escape(DebugxProjectSettings.DebugxTag)` 动态构造匹配，修改 `DebugxTag` 无需同步改 `LogOutput`，标签里也可以有正则特殊字符。
 - 注释与 XML doc 全程双语（先英文后中文）——向核心文件添加内容时保持这一风格。
 - **版本号升级**：
   - **包版本**（`package.json` 的 `version` 与 `CHANGELOG.md`）每次发布都更新。
@@ -115,4 +115,6 @@ cp DebugxDll~/Debugx/bin/Release/DebugxLog.dll DebugxDll~/Debugx/bin/Release/Deb
 
 ## 测试 / 运行
 
-没有自动化测试套件。验证靠手动：在 Unity 中打开工程（2022.3+，包目标 `unity: 2022.3`），确保 `DEBUG_X` 在工程的 scripting-define 符号中，进入 Play 模式，使用 `Assets/Source/DebugxTest.cs` 与 **DebugxConsole > Test** 开关（`EnableAwakeTestLog`、`EnableUpdateTestLog`）确认输出。编辑器中日志文件落在工程根目录的 `Logs/` 文件夹。
+自动化测试在 `Assets/Tests/`（开发工程专用，不随包发布）：`Editor/` 是 EditMode 测试（程序集 `Debugx.Tests.Editor`），`PlayMode/` 是 PlayMode 测试（只在定义了 `DEBUG_X` 时编译）。在 Unity 的 **Window > General > Test Runner** 里运行；命令行用 `-runTests -testPlatform EditMode|PlayMode -testResults <xml>`，不要加 `-quit`，结果看 xml（退出码 2 表示有失败）。
+
+界面行为仍靠手动验证：在 Unity 中打开工程（2022.3+，包目标 `unity: 2022.3`），确保 `DEBUG_X` 在工程的 scripting-define 符号中，进入 Play 模式，使用 `Assets/Source/DebugxTest.cs` 与 **DebugxConsole > Test** 开关（`EnableAwakeTestLog`、`EnableStartTestLog`、`EnableUpdateTestLog`）确认输出。编辑器中日志文件落在工程根目录的 `Logs/` 文件夹。

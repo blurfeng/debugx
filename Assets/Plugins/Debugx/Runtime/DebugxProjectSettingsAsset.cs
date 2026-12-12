@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
 using UnityEngine;
-using DebugxLog.Tools;
 
 namespace DebugxLog
 {
@@ -47,7 +46,11 @@ namespace DebugxLog
 
         #endregion
 
-        public static readonly ActionHandler OnApplyTo = new ActionHandler();
+        /// <summary>
+        /// Raised after <see cref="ApplyTo"/> has copied this asset's settings into the runtime settings.
+        /// <see cref="ApplyTo"/> 把本资源的设置拷入运行时设置之后触发。
+        /// </summary>
+        public static event Action OnApplyTo;
 
         [Tooltip(DebugxStaticData.ToolTipEnableLogDefault)]
         public bool enableLogDefault = true;
@@ -134,7 +137,7 @@ namespace DebugxLog
         [Tooltip("输出Error类型的堆栈跟踪")]
         public bool enableErrorStackTrace = DebugxStaticData.EnableErrorStackTraceSet;
 
-        [Tooltip("记录所有非Debugx打印的Log")]
+        [Tooltip("记录所有非Debugx打印的Log。关闭时也会记录非Debugx的Error、Exception和Assert")]
         public bool recordAllNonDebugxLogs = DebugxStaticData.RecordAllNonDebugxLogsSet;
 
         #endregion
@@ -231,7 +234,7 @@ namespace DebugxLog
                     if (Debugx.ContainsMemberKey(pair.Key)) Debugx.SetMemberEnable(pair.Key, pair.Value);
             }
 
-            OnApplyTo.Invoke();
+            OnApplyTo?.Invoke();
         }
     }
 }

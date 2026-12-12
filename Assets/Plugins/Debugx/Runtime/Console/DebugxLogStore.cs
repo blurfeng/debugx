@@ -39,9 +39,6 @@ namespace DebugxLog.Console
         /// <summary>The underlying collector (for lifecycle / backpressure inspection). 底层采集器（用于生命周期/背压检查）。</summary>
         public DebugxLogCollector Collector => _collector;
 
-        /// <summary>Whether the collector is subscribed to the log channels. 采集器是否已订阅日志通道。</summary>
-        public bool IsRunning => _collector.IsRunning;
-
         /// <summary>Total entries dropped by backpressure (for a "N dropped" hint). 因背压丢弃的条目总数（用于“已丢弃 N 条”提示）。</summary>
         public long DroppedByBackpressure => _collector.DroppedByBackpressure;
 

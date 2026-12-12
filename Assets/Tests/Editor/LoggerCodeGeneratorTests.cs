@@ -77,5 +77,53 @@ namespace DebugxLog.Tests
             LogAssert.Expect(LogType.Warning, new Regex("Renamed to 'Foo_2'"));
             Assert.AreEqual("Foo_2", Unique("Foo", used));
         }
+
+        // The run on every editor load (GenerateOnEditorLoad) keeps the name warnings quiet; an explicit run still shows them.
+        // 每次编辑器加载时的那次生成（GenerateOnEditorLoad）不输出名称警告；手动生成时照常输出。
+        [Test]
+        public void QuietWarnings_SilencesNameWarnings()
+        {
+            FieldInfo quiet = typeof(DebugxLoggerCodeGenerator).GetField("_quietWarnings", BindingFlags.NonPublic | BindingFlags.Static);
+            Assert.IsNotNull(quiet, "DebugxLoggerCodeGenerator._quietWarnings not found; update this test after renaming it.");
+
+            var warnings = new List<string>();
+            Application.LogCallback collect = (m, s, t) => { if (t == LogType.Warning) warnings.Add(m); };
+            Application.logMessageReceived += collect;
+            quiet.SetValue(null, true);
+            try
+            {
+                Assert.IsNull(Sanitize("!!!"));
+                var used = new HashSet<string>();
+                Assert.AreEqual("Foo", Unique("Foo", used));
+                Assert.AreEqual("Foo_2", Unique("Foo", used));
+            }
+            finally
+            {
+                quiet.SetValue(null, false);
+                Application.logMessageReceived -= collect;
+            }
+
+            CollectionAssert.IsEmpty(warnings);
+        }
+
+        // Audit item 14: the generated methods default showNetTag to true, like Debugx.Log / LogWarning / LogError.
+        // 审查第 14 条：生成的方法 showNetTag 默认为 true，与 Debugx.Log / LogWarning / LogError 一致。
+        [Test]
+        public void GeneratedMethods_DefaultsMatchDebugx()
+        {
+            var sb = new System.Text.StringBuilder();
+            var member = new DebugxMemberInfoAsset(5) { signature = "Probe" };
+            Call("GenerateMemberMethods", sb, member, new HashSet<string>());
+            string code = sb.ToString();
+
+            foreach (string name in new[] { "Log", "LogWarning", "LogError" })
+            {
+                ParameterInfo p = typeof(Debugx).GetMethod(name, new[] { typeof(int), typeof(object), typeof(bool), typeof(bool) })
+                    .GetParameters()[3];
+                Assert.AreEqual("showNetTag", p.Name);
+                string expected = $"public static void {name}Probe(object message, bool showTime = false, bool showNetTag = {p.DefaultValue.ToString().ToLowerInvariant()})";
+                StringAssert.Contains(expected, code);
+            }
+        }
     }
 }

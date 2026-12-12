@@ -1,0 +1,107 @@
+using System.Collections;
+using System.Reflection;
+using System.Text.RegularExpressions;
+using DebugxLog.Console;
+using DebugxLog.Console.Runtime;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
+
+namespace DebugxLog.Tests
+{
+    // The in-game Console's static state: a copy added by hand (appendix A6) and Bootstrap when switched off (audit item 5).
+    // The real console is created only when the runtime Console is enabled in the machine-wide EditorPrefs, so these tests
+    // drive the private fields by reflection instead of relying on it.
+    // 游戏内 Console 的静态状态：手动添加的副本（附录 A6）、关闭时的 Bootstrap（审查第 5 条）。真正的 Console 只在整台机器共用的
+    // EditorPrefs 里开启了运行时 Console 时才创建，故这些测试经反射驱动私有字段，而不依赖它。
+    public class DebugxRuntimeConsoleTests
+    {
+        private const BindingFlags StaticFlags = BindingFlags.NonPublic | BindingFlags.Static;
+        private const BindingFlags InstanceFlags = BindingFlags.NonPublic | BindingFlags.Instance;
+
+        private static FieldInfo Field(string name, BindingFlags flags)
+        {
+            FieldInfo f = typeof(DebugxRuntimeConsole).GetField(name, flags);
+            Assert.IsNotNull(f, $"DebugxRuntimeConsole.{name} not found; update this test after renaming it.");
+            return f;
+        }
+
+        [UnityTest]
+        public IEnumerator HandAddedCopy_DisablesItself_AndLeavesTheAutoConsoleAlone()
+        {
+            FieldInfo instanceField = Field("_instance", StaticFlags);
+            FieldInfo earlyField = Field("_earlyStore", StaticFlags);
+            FieldInfo storeField = Field("_store", InstanceFlags);
+
+            object autoConsole = instanceField.GetValue(null);
+            object early = earlyField.GetValue(null);
+            // Stand in for a pending early capture, so the test also shows the copy doesn't take it over. Never started.
+            // 充当一份待交接的提前采集，以便同时验证副本不会接管它。不启动。
+            bool placedProbe = early == null;
+            if (placedProbe)
+            {
+                early = new DebugxLogStore(16);
+                earlyField.SetValue(null, early);
+            }
+
+            var go = new GameObject("HandAddedRuntimeConsole");
+            try
+            {
+                LogAssert.Expect(LogType.Warning, new Regex("DebugxRuntimeConsole is created automatically"));
+                var copy = go.AddComponent<DebugxRuntimeConsole>();
+                yield return null;
+
+                Assert.IsFalse(copy.enabled, "the hand-added copy must switch itself off");
+                Assert.IsNull(storeField.GetValue(copy), "the hand-added copy must not start collecting");
+                Assert.AreSame(autoConsole, instanceField.GetValue(null), "the auto-created console must stay the instance");
+                Assert.AreSame(early, earlyField.GetValue(null), "the copy must not take over the early-capture store");
+
+                var auto = autoConsole as DebugxRuntimeConsole;
+                if (auto != null)
+                {
+                    Assert.IsTrue(auto.enabled, "the auto-created console must stay enabled");
+                    Assert.IsNotNull(storeField.GetValue(auto), "the auto-created console must keep its store");
+                }
+            }
+            finally
+            {
+                Object.Destroy(go);
+                if (placedProbe) earlyField.SetValue(null, null);
+            }
+
+            yield return null;
+        }
+
+        // Item 5: switched off after the early capture started, Bootstrap releases that capture.
+        // 第 5 条：提前采集开始后被关掉时，Bootstrap 会释放这份采集。
+        [Test]
+        public void Bootstrap_SwitchedOff_ReleasesEarlyCapture()
+        {
+            Assume.That(!DebugxStaticData.RuntimeConsoleEnabled,
+                "the runtime Console is switched on in this machine's EditorPrefs, so Bootstrap would create a console");
+            FieldInfo instanceField = Field("_instance", StaticFlags);
+            FieldInfo earlyField = Field("_earlyStore", StaticFlags);
+            Assume.That(instanceField.GetValue(null), Is.Null, "a runtime console already exists");
+            MethodInfo bootstrap = typeof(DebugxRuntimeConsole).GetMethod("Bootstrap", StaticFlags);
+            Assert.IsNotNull(bootstrap, "DebugxRuntimeConsole.Bootstrap not found; update this test after renaming it.");
+
+            var store = new DebugxLogStore(16);
+            store.Start();
+            earlyField.SetValue(null, store);
+            try
+            {
+                bootstrap.Invoke(null, null);
+
+                Assert.IsNull(earlyField.GetValue(null), "the early-capture store must be released");
+                Debug.Log("probe-after-release");
+                store.Pump();
+                Assert.AreEqual(0, store.Buffer.Count, "the released store must no longer collect");
+            }
+            finally
+            {
+                store.Stop();
+                earlyField.SetValue(null, null);
+            }
+        }
+    }
+}

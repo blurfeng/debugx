@@ -4,30 +4,30 @@ using Unity.Burst;
 namespace DebugxLog
 {
     /// <summary>
-    /// 用于Burst多线程代码中的Debug工具类。
-    /// Debug utility class for Burst multithreaded code.
+    /// Member logging that can be called from code Burst compiles (a job, a system's OnUpdate). Where Burst compiled the
+    /// calling code the calls are skipped ([BurstDiscard]) and print nothing; they print only when that code runs as plain
+    /// C#, e.g. with Burst switched off (Jobs > Burst > Enable Compilation). To see a message from Burst-compiled code, use
+    /// UnityEngine.Debug.Log, which Burst supports (with limited argument types).
+    /// 可在 Burst 编译的代码（Job、System 的 OnUpdate 等）里调用的成员日志。调用处被 Burst 编译时，这些调用会被跳过
+    /// （[BurstDiscard]），不输出任何内容；只有那段代码以普通 C# 运行时才会输出，例如关闭 Burst（Jobs > Burst > Enable Compilation）时。
+    /// 要在 Burst 编译的代码里看到输出，请用 Burst 支持的 UnityEngine.Debug.Log（参数类型有限制）。
     /// </summary>
     public static class DebugxBurst
     {
-        //在DOTS的Burst中的限制问题：
-        //一些受到限制的代码，一些功能不支持，在编译时会直接报红。
-        //在DOTS的Burst多线程中，不能使用任何引用类型，string只能直接传递，使用String.Format时不能传入string类型。
-        //UnityEngine.Debug.unityLogger()不能使用。只能直接使用UnityEngine.Debug.Log等方法，这类方法应该是由引擎开封这做过特殊处理，从而能够直接传参object类型。
-        //使用外部的值时，值必须是只读的
-        //in ref out 都不支持
-        //所以使用[BurstDiscard]特性用于在多线程时直接排除此方法，添加此宏能够使一些被限制的代码在编译时不报错，但必须在Entities.ForEach().WithoutBurst().Run()才能工作;,因为所有[BurstDiscard]特性的方法在多线程中都不工作。
-
-        //在Burst多线程中打印可以直接使用UnityEngine.Debug.Log()，就算调用只传递string的自定义Log方法，运行时不报错但是打包编译时会报错
-        //UnityEngine.Debug.Log()应该是Unity经过处理，所以不会打包编译报错
+        // Why [BurstDiscard]: Burst rejects managed code (reference types such as object and string, Debug.unityLogger), so
+        // calling Debugx directly would not compile under Burst. [BurstDiscard] drops the call from the Burst-compiled code
+        // instead, which is also why it prints nothing there.
+        // 为什么用 [BurstDiscard]：Burst 不接受托管代码（object、string 等引用类型，Debug.unityLogger），直接调用 Debugx 在 Burst 下
+        // 编译不过。[BurstDiscard] 让 Burst 编译的代码去掉这次调用，这也是它在那里不输出的原因。
 
         /// <summary>
-        /// 成员打印Log。
-        /// 必须在Entities.ForEach().WithoutBurst().Run()时才能工作。
+        /// Member Log. Prints nothing where Burst compiled the calling code; see <see cref="DebugxBurst"/>.
+        /// 成员打印 Log。调用处被 Burst 编译时不输出，见 <see cref="DebugxBurst"/>。
         /// </summary>
-        /// <param name="key">DebugxMemberInfo中配置的key</param>
-        /// <param name="message">打印内容</param>
-        /// <param name="showTime">显示时间</param>
-        /// <param name="showNetTag">显示网络标记，Server或者Client。此功能依赖项目，需要项目通过SetServerCheck方法来设置</param>
+        /// <param name="key">The member key configured in DebugxMemberInfo. DebugxMemberInfo 中配置的 key。</param>
+        /// <param name="message">The content to log. 打印内容。</param>
+        /// <param name="showTime">Whether to show the time. 显示时间。</param>
+        /// <param name="showNetTag">Whether to show the network tag (Server or Client); needs Debugx.SetServerCheck. 显示网络标记（Server 或 Client），需先用 Debugx.SetServerCheck 设置判断方法。</param>
         [Conditional("DEBUG_X"), BurstDiscard]
         public static void Log(int key, object message, bool showTime = false, bool showNetTag = true)
         {
@@ -35,13 +35,13 @@ namespace DebugxLog
         }
 
         /// <summary>
-        /// 成员打印LogWarning。
-        /// 必须在Entities.ForEach().WithoutBurst().Run()时才能工作。
+        /// Member LogWarning. Prints nothing where Burst compiled the calling code; see <see cref="DebugxBurst"/>.
+        /// 成员打印 LogWarning。调用处被 Burst 编译时不输出，见 <see cref="DebugxBurst"/>。
         /// </summary>
-        /// <param name="key">DebugxMemberInfo中配置的key</param>
-        /// <param name="message">打印内容</param>
-        /// <param name="showTime">显示时间</param>
-        /// <param name="showNetTag">显示网络标记，Server或者Client。此功能依赖项目，需要项目通过SetServerCheck方法来设置</param>
+        /// <param name="key">The member key configured in DebugxMemberInfo. DebugxMemberInfo 中配置的 key。</param>
+        /// <param name="message">The content to log. 打印内容。</param>
+        /// <param name="showTime">Whether to show the time. 显示时间。</param>
+        /// <param name="showNetTag">Whether to show the network tag (Server or Client); needs Debugx.SetServerCheck. 显示网络标记（Server 或 Client），需先用 Debugx.SetServerCheck 设置判断方法。</param>
         [Conditional("DEBUG_X"), BurstDiscard]
         public static void LogWarning(int key, object message, bool showTime = false, bool showNetTag = true)
         {
@@ -49,13 +49,13 @@ namespace DebugxLog
         }
 
         /// <summary>
-        /// 成员打印LogError。
-        /// 必须在Entities.ForEach().WithoutBurst().Run()时才能工作。
+        /// Member LogError. Prints nothing where Burst compiled the calling code; see <see cref="DebugxBurst"/>.
+        /// 成员打印 LogError。调用处被 Burst 编译时不输出，见 <see cref="DebugxBurst"/>。
         /// </summary>
-        /// <param name="key">DebugxMemberInfo中配置的key</param>
-        /// <param name="message">打印内容</param>
-        /// <param name="showTime">显示时间</param>
-        /// <param name="showNetTag">显示网络标记，Server或者Client。此功能依赖项目，需要项目通过SetServerCheck方法来设置</param>
+        /// <param name="key">The member key configured in DebugxMemberInfo. DebugxMemberInfo 中配置的 key。</param>
+        /// <param name="message">The content to log. 打印内容。</param>
+        /// <param name="showTime">Whether to show the time. 显示时间。</param>
+        /// <param name="showNetTag">Whether to show the network tag (Server or Client); needs Debugx.SetServerCheck. 显示网络标记（Server 或 Client），需先用 Debugx.SetServerCheck 设置判断方法。</param>
         [Conditional("DEBUG_X"), BurstDiscard]
         public static void LogError(int key, object message, bool showTime = false, bool showNetTag = true)
         {

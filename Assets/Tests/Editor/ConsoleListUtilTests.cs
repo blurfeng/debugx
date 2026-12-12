@@ -80,8 +80,8 @@ namespace DebugxLog.Tests
     public class ListSelectionKeeperTests
     {
         private static DebugxLogEntry Entry(long id, string text = null, int member = 1) => new DebugxLogEntry(
-            LogType.Log, text ?? "m" + id, text ?? "m" + id, "", member, null, null, null, false,
-            NetTag.None, true, LogEntryCategory.Member, DateTime.Now, 0, id);
+            LogType.Log, text ?? "m" + id, text ?? "m" + id, "", member, null, null, null,
+            NetTag.None, true, LogEntryCategory.Member, DateTime.Now, id);
 
         private static List<DebugxLogEntry> Range(int from, int to) =>
             Enumerable.Range(from, to - from + 1).Select(i => Entry(i)).ToList();

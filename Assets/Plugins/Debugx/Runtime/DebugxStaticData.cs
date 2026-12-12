@@ -60,7 +60,12 @@ namespace DebugxLog
         }
 #endif
 
-        private static int PrefsGetInt(string key, int defaultValue)
+        /// <summary>
+        /// Read a per-user int setting: EditorPrefs scoped to this project in the editor (a value an older version kept in
+        /// PlayerPrefs is read until overwritten), PlayerPrefs in a build.
+        /// 读取一个按用户存储的整数设置：编辑器中为按项目区分的 EditorPrefs（旧版本存在 PlayerPrefs 里的值在被覆盖前仍会读取），打包后为 PlayerPrefs。
+        /// </summary>
+        public static int PrefsGetInt(string key, int defaultValue)
         {
 #if UNITY_EDITOR
             if (_editorIntCache.TryGetValue(key, out int cached)) return cached;
@@ -75,7 +80,11 @@ namespace DebugxLog
 #endif
         }
 
-        private static void PrefsSetInt(string key, int value)
+        /// <summary>
+        /// Write a per-user int setting; see <see cref="PrefsGetInt"/>. A build must still call PlayerPrefs.Save() to keep it.
+        /// 写入一个按用户存储的整数设置，见 <see cref="PrefsGetInt"/>。打包后仍需调用 PlayerPrefs.Save() 才会落盘。
+        /// </summary>
+        public static void PrefsSetInt(string key, int value)
         {
 #if UNITY_EDITOR
             if (_editorIntCache.TryGetValue(key, out int cached) && cached == value) return;
@@ -132,16 +141,16 @@ namespace DebugxLog
             set => PlayerPrefsSetBool("DebugxStaticData.EnableAwakeTestLog", value);
         }
 
-        // Start runs once, so a plain PlayerPrefs read (like Awake) is enough — no per-frame cache needed.
-        // Start 只跑一次，故与 Awake 一样直接读 PlayerPrefs 即可——无需 Update 那样的逐帧缓存。
+        // Start runs once, so a plain prefs read (like Awake) is enough — no per-frame cache needed.
+        // Start 只跑一次，故与 Awake 一样直接读偏好即可——无需 Update 那样的逐帧缓存。
         public static bool EnableStartTestLog
         {
             get => PlayerPrefsGetBool("DebugxStaticData.EnableStartTestLog", false);
             set => PlayerPrefsSetBool("DebugxStaticData.EnableStartTestLog", value);
         }
 
-        // 0=未读取 1=true 2=false。缓存避免 DebugxManager.Update 每帧读取 PlayerPrefs；setter 同步缓存，保证运行时切换即时生效。
-        // 0=unread 1=true 2=false. Cached to avoid a per-frame PlayerPrefs read in DebugxManager.Update; the setter keeps the cache in sync.
+        // 0=unread 1=true 2=false. Cached to avoid a per-frame prefs read in DebugxManager.Update; the setter keeps the cache in sync.
+        // 0=未读取 1=true 2=false。缓存避免 DebugxManager.Update 每帧读取偏好；setter 同步缓存，保证运行时切换即时生效。
         private static byte _enableUpdateTestLog;
         public static bool EnableUpdateTestLog
         {
@@ -175,13 +184,14 @@ namespace DebugxLog
 
         // Ring-buffer capacity of the in-game runtime overlay Console (DebugxRuntimeConsole). Read once when the buffer is
         // created (EarlyCapture / OnEnable). The Console's Settings popup exposes a "Capacity" field that live-resizes the
-        // active buffer AND writes this value, so the chosen size also persists to the next Play. Editor-only PlayerPrefs
-        // like RuntimeConsoleEnabled — a player build keeps its own store and falls back to the default below (the Editor
-        // value does NOT carry into a build). §8 rule of thumb: 500–1000 mobile / 2000–5000 desktop.
+        // active buffer AND writes this value, so the chosen size also persists to the next Play. Stored per user like
+        // RuntimeConsoleEnabled (EditorPrefs in the editor) — a player build keeps its own store and falls back to the
+        // default below (the Editor value does NOT carry into a build). The default 4000 suits desktop; on a mobile device
+        // short of memory, 500–1000 is enough.
         // 游戏内运行时覆盖层 Console（DebugxRuntimeConsole）的环形缓冲容量。在缓冲创建时读取一次（EarlyCapture / OnEnable）。
         // Console 的 Settings 弹层有一个 “Capacity” 输入框，会即时改变当前缓冲大小并写入此值，故所选尺寸也会沿用到下次 Play。
-        // 与 RuntimeConsoleEnabled 一样是编辑器 PlayerPrefs——实机构建用自身存储并回退到下方默认值（编辑器里的值不会带进构建）。
-        // §8 经验值：移动 500–1000 / 桌面 2000–5000。
+        // 与 RuntimeConsoleEnabled 一样按用户存储（编辑器中为 EditorPrefs）——实机构建用自身存储并回退到下方默认值（编辑器里的值不会带进构建）。
+        // 默认 4000 面向桌面；内存紧张的移动设备上 500–1000 即可。
         public const int RuntimeConsoleBufferCapacityDefault = 4000;
         public static int RuntimeConsoleBufferCapacity
         {
@@ -202,7 +212,7 @@ namespace DebugxLog
         public const string ToolTipEnableLogStackTrace = "输出Log类型的堆栈跟踪";
         public const string ToolTipEnableWarningStackTrace = "输出Warning类型的堆栈跟踪";
         public const string ToolTipEnableErrorStackTrace = "输出Error类型的堆栈跟踪";
-        public const string ToolTipRecordAllNonDebugxLogs = "记录所有非Debugx打印的Log";
+        public const string ToolTipRecordAllNonDebugxLogs = "记录所有非Debugx打印的Log。关闭时也会记录非Debugx的Error、Exception和Assert";
 
         #endregion
 

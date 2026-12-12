@@ -33,6 +33,7 @@ namespace DebugxLog.Console.Editor
         // 每次重建都要遍历整个缓冲，故新日志触发的刷新最短间隔为此值（秒）。
         private const double RebuildInterval = 0.1;
         private double _lastRebuildTime;
+        private int _countedBufferVersion = -1; // buffer version the counts were last recomputed for. 上次重算计数时的缓冲版本。
         private bool _isVisible = true; // false while the tab is hidden; the view catches up when shown. 标签页隐藏时为 false；显示时补刷。
 
         private static int BufferCapacityPref
@@ -112,6 +113,7 @@ namespace DebugxLog.Console.Editor
         {
             _store = new DebugxLogStore(BufferCapacityPref);
             LoadPrefs();
+            SeedPersistedSequence(); // before Start: logs captured from then on get ids past the kept ones. 先于 Start：之后捕获的日志序号排在留存日志之后。
             _store.Start();
             RestorePersistedLogs(); // repopulate the fresh buffer with logs kept across the domain reload. 用跨域重载留存的日志重新填充新缓冲。
             EnableNativeMirror();   // after the restore: restored entries are already paired. 在恢复之后：恢复的条目已配对过。
@@ -119,7 +121,7 @@ namespace DebugxLog.Console.Editor
             EditorApplication.update += OnEditorUpdate;
             EditorApplication.playModeStateChanged += OnPlayModeChanged;
             CompilationPipeline.compilationStarted += OnCompilationStarted;
-            DebugxProjectSettingsAsset.OnApplyTo.Bind(OnSettingsApplied);
+            DebugxProjectSettingsAsset.OnApplyTo += OnSettingsApplied;
             EnableCompileMirror();
         }
 
@@ -134,7 +136,7 @@ namespace DebugxLog.Console.Editor
             EditorApplication.update -= OnEditorUpdate;
             EditorApplication.playModeStateChanged -= OnPlayModeChanged;
             CompilationPipeline.compilationStarted -= OnCompilationStarted;
-            DebugxProjectSettingsAsset.OnApplyTo.Unbind(OnSettingsApplied);
+            DebugxProjectSettingsAsset.OnApplyTo -= OnSettingsApplied;
             DisableCompileMirror();
             SavePrefs();
         }
@@ -810,8 +812,13 @@ namespace DebugxLog.Console.Editor
             if (!_stickToBottom && ListCanScroll() && _store.Buffer.Count >= _store.Capacity)
             {
                 _lastRebuildTime = now;
-                _store.Statistics.Recompute(_store.Buffer);
-                UpdateCounts();
+                // Only when logs came in: a recount walks the whole buffer. 仅在有新日志时：重算要遍历整个缓冲。
+                if (_store.Buffer.Version != _countedBufferVersion)
+                {
+                    _countedBufferVersion = _store.Buffer.Version;
+                    _store.Statistics.Recompute(_store.Buffer);
+                    UpdateCounts();
+                }
                 return;
             }
 
@@ -990,6 +997,10 @@ namespace DebugxLog.Console.Editor
         // 不会再次触发本回调——无反馈环。
         private void OnListContentGeometryChanged(GeometryChangedEvent evt)
         {
+            // A list that fits is at its bottom: follow new rows again once it overflows, or a filter that left a few rows
+            // after scrolling up would leave the list stuck at the top.
+            // 放得下的列表就算在底部：之后行数超出一屏时要继续追新，否则上翻后过滤到只剩几行，列表会停在顶部。
+            if (!ListCanScroll()) _stickToBottom = true;
             if (!_stickToBottom || _rows.Count == 0) return;
             _listView.ScrollToItem(_rows.Count - 1);
         }
@@ -1340,8 +1351,8 @@ namespace DebugxLog.Console.Editor
         {
             if (_store == null) return;
             _store.Clear();
-            NativeConsoleRedirect.ClearNativeIfEnabled(); // also resets the editor status-bar message. 同时重置编辑器状态栏文字。
-            ResetCompileMirrorTracking(); // re-adds the compile messages mirrored last; a Clear doesn't change them. 重新加入上次镜像的编译消息；Clear 不会改变它们。
+            bool nativeCleared = NativeConsoleRedirect.ClearNativeIfEnabled(); // also resets the editor status-bar message. 同时重置编辑器状态栏文字。
+            ResetCompileMirrorTracking(nativeCleared); // puts back the compile messages still in the console. 放回仍在控制台里的编译消息。
             ResetNativeMirrorCursor();    // after the native clear above, so its remaining rows aren't mirrored again. 在上面的原生清空之后，使其剩余行不被再次镜像。
             _selectedIndex = -1;
             _listView?.ClearSelection();

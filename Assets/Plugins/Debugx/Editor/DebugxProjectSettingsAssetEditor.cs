@@ -57,7 +57,7 @@ namespace DebugxLog.Editor
             // 让 DebugxLogger 保持最新：插件升级可能改了生成的代码（或留下 2.5.0 之前的副本），合并分支也可能只改了成员。内容变化时才重写文件。
             // 进入 Play 也会重载脚本，此时跳过。
             if (!EditorApplication.isPlayingOrWillChangePlaymode)
-                DebugxLoggerCodeGenerator.GenerateDebugxLoggerClass();
+                DebugxLoggerCodeGenerator.GenerateOnEditorLoad();
         }
 
         /// <summary>

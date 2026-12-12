@@ -205,9 +205,11 @@ namespace DebugxLog.Console.Editor
         }
 
         /// <summary>
-        /// Total entry count of the editor console (errors + warnings + logs), ignoring its filters; a cheap change probe.
-        /// -1 when unavailable. Main thread only.
-        /// 编辑器控制台的条目总数（错误 + 警告 + 日志），不受其过滤影响；用作廉价的变化探测。不可用时返回 -1。仅主线程。
+        /// Total entry count of the editor console (errors + warnings + logs), ignoring its search text; a cheap change probe.
+        /// -1 when unavailable, or while the native Console collapses rows (its counts then miss a repeated message, so the
+        /// caller should scan anyway). Main thread only.
+        /// 编辑器控制台的条目总数（错误 + 警告 + 日志），不受其搜索词影响；用作廉价的变化探测。不可用时，或原生 Console 开着折叠时
+        /// （此时计数是折叠后的行数，漏掉重复的消息，调用方应照常扫描）返回 -1。仅主线程。
         /// </summary>
         internal static int GetTotalCount()
         {
@@ -215,6 +217,8 @@ namespace DebugxLog.Console.Editor
             if (!_available || _getCountsByType == null) return -1;
             try
             {
+                if (_consoleFlags != null && (Convert.ToInt32(_consoleFlags.GetValue(null)) & CollapseFlag) != 0) return -1;
+
                 var counts = new object[] { 0, 0, 0 };
                 _getCountsByType.Invoke(null, counts);
                 return (int)counts[0] + (int)counts[1] + (int)counts[2];

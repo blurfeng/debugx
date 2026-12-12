@@ -28,6 +28,7 @@ namespace DebugxLog.Console.Runtime
         private Label _detailMessage;
         private VisualElement _stackContainer;
         private TextField _searchField;
+        private Button _copyButton; // shows how many rows a capped Copy-all took (see CopySelected). 显示有上限的“复制全部”复制了多少行（见 CopySelected）。
         // Centered "No results for …" overlay shown over the list when an active search matches nothing.
         // 搜索有内容但无匹配时，覆盖在列表上居中显示的 “No results for …” 提示。
         private Label _noResultsLabel;
@@ -185,11 +186,12 @@ namespace DebugxLog.Console.Runtime
 
             bar.Add(BuildClearButton());
 
-            // Copy the selected entry (message + stack) to the system clipboard. GUIUtility.systemCopyBuffer works at runtime.
-            // 复制选中条目（消息 + 堆栈）到系统剪贴板。GUIUtility.systemCopyBuffer 在运行时可用。
-            var copy = new Button(CopySelected) { text = "Copy" };
-            StyleToolbarButton(copy);
-            bar.Add(copy);
+            // Copy the selected entries (message + stack) to the system clipboard (see CopySelected). GUIUtility.systemCopyBuffer
+            // works at runtime.
+            // 复制选中条目（消息 + 堆栈）到系统剪贴板（见 CopySelected）。GUIUtility.systemCopyBuffer 在运行时可用。
+            _copyButton = new Button(CopySelected) { text = "Copy" };
+            StyleToolbarButton(_copyButton);
+            bar.Add(_copyButton);
 
             // Capture the toggle to sync its initial checkbox to the persisted/default state (see LoadViewPrefs); without
             // this, BuildCheckToggle starts unchecked regardless of _store.CollapseMode. 捕获 Toggle 以把初始勾选同步到
@@ -282,6 +284,9 @@ namespace DebugxLog.Console.Runtime
             container.Add(label);
 
             _searchField = new TextField();
+            // A panel rebuilt after the GameObject was re-enabled (see OnDisable) shows the search still in effect.
+            // GameObject 重新启用后重建的面板（见 OnDisable）要显示仍在生效的搜索词。
+            _searchField.SetValueWithoutNotify(_criteria.Search.Text ?? string.Empty);
             _searchField.style.flexGrow = 1;
             _searchField.style.flexShrink = 1;
             _searchField.style.minWidth = 40; // shrink instead of overflowing on narrow panels. 窄面板时收缩而非溢出。
@@ -647,6 +652,10 @@ namespace DebugxLog.Console.Runtime
         // 不会再次触发本回调——无反馈环。
         private void OnListContentGeometryChanged(GeometryChangedEvent evt)
         {
+            // A list that fits is at its bottom: follow new rows again once it overflows, or a filter that left a few rows
+            // after scrolling up would leave the list stuck at the top (and Update would stop refreshing it).
+            // 放得下的列表就算在底部：之后行数超出一屏时要继续追新，否则上翻后过滤到只剩几行，列表会停在顶部（Update 也不再刷新它）。
+            if (!ListCanScroll()) _stickToBottom = true;
             if (!_stickToBottom || _rows.Count == 0) return;
             _listView.ScrollToItem(_rows.Count - 1);
         }
@@ -820,13 +829,33 @@ namespace DebugxLog.Console.Runtime
             }
         }
 
-        // Copy button: the selected entries (with stacks), or — when nothing is selected — ALL currently visible rows.
-        // Copy 按钮：选中条目（含堆栈）；未选中时复制当前全部可见行。
+        // Copy-all (nothing selected) takes at most this many of the newest rows: formatting thousands of entries (each
+        // stack parsed) stalls a device, and Android's clipboard takes about 1 MB at most.
+        // “复制全部”（未选中时）最多取最新的这么多行：格式化上千条（逐条解析堆栈）会让真机卡顿，Android 剪贴板单次也只能放约 1 MB。
+        private const int CopyAllMaxRows = 200;
+
+        // Copy button: the selected entries (with stacks), or — when nothing is selected — the newest visible rows, up to
+        // CopyAllMaxRows; when that leaves rows out, the button shows how many it took.
+        // Copy 按钮：选中条目（含堆栈）；未选中时复制最新的可见行，最多 CopyAllMaxRows 行，没复制全时按钮上显示复制了多少行。
         private void CopySelected()
         {
             List<DebugxLogEntry> targets = GetSelectedEntries();
-            if (targets.Count == 0) targets = GetAllVisibleEntries();
+            if (targets.Count == 0)
+            {
+                int start = Math.Max(0, _rows.Count - CopyAllMaxRows);
+                for (int i = start; i < _rows.Count; i++) targets.Add(_rows[i].Entry);
+                if (start > 0) FlashCopyButton($"Copied {targets.Count}/{_rows.Count}");
+            }
             CopyEntries(targets, withStack: true);
+        }
+
+        // Show text on the Copy button for a moment. 在 Copy 按钮上短暂显示一段文字。
+        private void FlashCopyButton(string text)
+        {
+            Button button = _copyButton;
+            if (button == null) return;
+            button.text = text;
+            button.schedule.Execute(() => button.text = "Copy").ExecuteLater(1500);
         }
 
         private List<DebugxLogEntry> GetSelectedEntries()
@@ -837,13 +866,6 @@ namespace DebugxLog.Console.Runtime
             indices.Sort(); // copy in visible order regardless of click order. 无论点击顺序，按可见顺序复制。
             foreach (int i in indices)
                 if (i >= 0 && i < _rows.Count) list.Add(_rows[i].Entry);
-            return list;
-        }
-
-        private List<DebugxLogEntry> GetAllVisibleEntries()
-        {
-            var list = new List<DebugxLogEntry>(_rows.Count);
-            for (int i = 0; i < _rows.Count; i++) list.Add(_rows[i].Entry);
             return list;
         }
 

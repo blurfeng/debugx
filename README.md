@@ -164,7 +164,7 @@ Debugx 的配置分为两处：`ProjectSettings`（影响整个项目）和 `Pre
 日志输出功能会在项目开始运行时启动记录，在项目停止运行时结束记录并输出到本地文件。主要选项：
 - `logOutput`：是否输出日志到本地文件。
 - `enableLogStackTrace` / `enableWarningStackTrace` / `enableErrorStackTrace`：分别控制 Log / Warning / Error 类型是否记录堆栈跟踪。
-- `recordAllNonDebugxLogs`：是否记录所有非 Debugx 打印的日志。
+- `recordAllNonDebugxLogs`：是否记录所有非 Debugx 打印的日志。关闭时（默认）只记录其中的 Error、Exception 和 Assert。
 
 日志文件的输出位置：
 - **编辑器**：项目根目录的 `Logs` 文件夹。
@@ -197,6 +197,9 @@ Debugx 的配置分为两处：`ProjectSettings`（影响整个项目）和 `Pre
 
 **`Debugx.LogAdm(message)`**  
 `LogAdm` 系列为 **Debugx 插件开发者专用**，其他人不应使用。通过它打印的日志不受 `DebugxManager` 的成员开关控制，但仍受宏 `DEBUG_X` 影响。
+
+**`DebugxBurst.Log(key, message)`**  
+可在 Burst 编译的代码（Job、System 的 `OnUpdate` 等）里调用的成员日志，同样提供 `LogWarning` / `LogError`。调用处被 Burst 编译时，这些调用会被跳过、不输出任何内容；只有那段代码以普通 C# 运行（例如关闭 Burst）时才会输出。要在 Burst 编译的代码里看到输出，请用 Burst 支持的 `UnityEngine.Debug.Log`。
 
 ### 预设成员与 Key
 Debugx 内置了几个固定的预设成员，它们的 Key 已保留，请勿用于自定义成员：
@@ -244,7 +247,7 @@ Debugx 内置了几个固定的预设成员，它们的 Key 已保留，请勿�
 ### 列表与详情面板
 - 每行显示：类型图标、时间戳（可选）、消息、折叠计数。
 - **单击**选中并在下方详情面板查看完整消息与堆栈；**双击**（或回车）跳转到堆栈中第一个业务脚本帧对应的源码位置。
-- 详情面板中，带源码信息的堆栈帧显示为**可点击**（悬停加粗），点击可用外部编辑器打开对应文件与行号。
+- 详情面板中，带源码信息的堆栈帧末尾的 `路径:行号` 显示为**超链接**，点击可用外部编辑器打开对应文件与行号。
 - 支持**多选复制**：`Ctrl/Cmd + C` 复制选中项（含堆栈），`Ctrl/Cmd + Shift + C` 仅复制消息；右键菜单同样提供这两项。
 - 列表**贴底时自动滚动**到最新；向上滚动会暂停自动滚动，滚回底部时恢复。
 - 日志会**跨重编译 / 域重载持久保留**（编辑器重启后清空）；编译报错会自动镜像进来，连续编译失败时只保留最新一批（对标原生 Console）。
@@ -254,7 +257,7 @@ Debugx 内置了几个固定的预设成员，它们的 Key 已保留，请勿�
 - **视图选项**（始终可用）：`仅Debugx`（只显示带 `[Debugx]` 标签的日志，隐藏 Uncategorized）、`显示时间戳`（每行时间列）、`堆栈：仅脚本`（详情堆栈仅显示业务脚本帧，隐藏引擎与插件内部帧）。
 - **启用游戏内 Console**：是否在下次进入 Play 时自建[游戏内运行时叠层](#游戏内运行时叠层)（默认关闭，仅影响**编辑器 Play 模式**；真机需在代码中启用，详见该节）。
 - **运行时开关**（仅 Play 模式可用）：`EnableLog`（日志总开关）、`EnableLogMember`（成员日志总开关）、`仅打印此 Key`（仅打印指定 Key 成员，`0` 为关闭）。这些会实时改写 `Debugx` 的运行时状态。（逐成员开关请在 `Preferences -> Debugx` 或游戏代码中设置。）
-- **测试开关**：`Awake 测试打印` / `Update 测试打印`，用于快速确认 Debugx 是否正常工作。
+- **测试开关**：`Awake 测试打印` / `Start 测试打印` / `Update 测试打印`，用于快速确认 Debugx 是否正常工作。
 - **界面语言**：中 / EN 切换。
 
 ![](Documents/console_editor_2.png)
@@ -281,7 +284,7 @@ Debugx 内置了几个固定的预设成员，它们的 Key 已保留，请勿�
 > [!NOTE]
 > 反引号键与三指手势在旧版 **Input Manager** 与新 **Input System** 下都可用。若项目只启用了新 Input System，场景里需要有一个 `EventSystem`（带 Input System UI Input Module），否则叠层上的按钮收不到点击。
 
-叠层功能与编辑器版基本一致（触屏适配）：`Clear`、`Copy`、`Collapse`、`Debugx Only`、`Members` 成员过滤、`Time` 时间戳、`Net` 网络标记（All / Server / Client 循环）、`Log / Warning / Error` 类型过滤与计数，以及搜索（命中子串高亮）。列表支持**多选复制**（对齐编辑器版）：桌面端 `Ctrl+点击` 切换选中、`Shift+点击` 范围选中，`Ctrl/Cmd+C` 复制选中项（含堆栈，加 `Shift` 仅复制消息），点击空白处取消选中并回到「复制全部」；触屏仍为单击选中单行。工具栏控件已改用图标呈现，观感与编辑器版一致。`Clear` 需要按住 1 秒才会清空（防误触）。此外 **Settings** 弹层提供运行时开关（`EnableLog` / `EnableLogMember` / `Only Key` 及各成员开关，直接改写真实打印行为）和缓冲容量设置。选中某条日志可在下方查看消息与堆栈文本（运行时不支持源码跳转）。  
+叠层功能与编辑器版基本一致（触屏适配）：`Clear`、`Copy`、`Collapse`、`Debugx Only`、`Members` 成员过滤、`Time` 时间戳、`Net` 网络标记（All / Server / Client 循环）、`Log / Warning / Error` 类型过滤与计数，以及搜索（命中子串高亮）。列表支持**多选复制**（对齐编辑器版）：桌面端 `Ctrl+点击` 切换选中、`Shift+点击` 范围选中，`Ctrl/Cmd+C` 复制选中项（含堆栈，加 `Shift` 仅复制消息），点击空白处取消选中，此时 `Copy` 复制最新的 200 行（行数更多时，按钮上会短暂显示实际复制了几行）；触屏仍为单击选中单行。工具栏控件已改用图标呈现，观感与编辑器版一致。`Clear` 需要按住 1 秒才会清空（防误触）。此外 **Settings** 弹层提供运行时开关（`EnableLog` / `EnableLogMember` / `Only Key` 及各成员开关，直接改写真实打印行为）和缓冲容量设置。选中某条日志可在下方查看消息与堆栈文本（运行时不支持源码跳转）。  
 ![](Documents/console_ingame_1.png)
 <!-- 截图占位：真机 / Play 模式下的游戏内运行时叠层（工具栏 + 日志列表 + 详情） -->
 

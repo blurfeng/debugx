@@ -88,9 +88,6 @@ namespace DebugxLog.Console
         /// <summary>Member header; null/empty when none. 成员 header；无时为空。</summary>
         public string Header { get; }
 
-        /// <summary>Whether the signature prefix was shown in <see cref="RichText"/>. 签名前缀是否已出现在 <see cref="RichText"/> 中。</summary>
-        public bool LogSignatureShown { get; }
-
         /// <summary>Network tag. 网络标签。</summary>
         public NetTag NetTag { get; }
 
@@ -103,9 +100,6 @@ namespace DebugxLog.Console
         /// <summary>Local time when produced. 产生时的本地时间。</summary>
         public DateTime Timestamp { get; }
 
-        /// <summary>Frame number when produced (best-effort; may be 0 for background-thread logs). 产生时的帧号（尽力而为；后台线程日志可能为 0）。</summary>
-        public int FrameCount { get; }
-
         /// <summary>Global monotonic sequence id, for stable ordering. 全局单调递增序号，用于稳定排序。</summary>
         public long SequenceId { get; }
 
@@ -117,9 +111,9 @@ namespace DebugxLog.Console
 
         public DebugxLogEntry(
             LogType logType, string richText, string plainText, string stackTrace,
-            int memberKey, string memberSignature, string colorHex, string header, bool logSignatureShown,
+            int memberKey, string memberSignature, string colorHex, string header,
             NetTag netTag, bool isDebugx, LogEntryCategory category,
-            DateTime timestamp, int frameCount, long sequenceId)
+            DateTime timestamp, long sequenceId)
         {
             LogType = logType;
             RichText = richText;
@@ -129,12 +123,10 @@ namespace DebugxLog.Console
             MemberSignature = memberSignature;
             ColorHex = colorHex;
             Header = header;
-            LogSignatureShown = logSignatureShown;
             NetTag = netTag;
             IsDebugx = isDebugx;
             Category = category;
             Timestamp = timestamp;
-            FrameCount = frameCount;
             SequenceId = sequenceId;
         }
     }

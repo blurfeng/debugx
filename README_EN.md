@@ -164,7 +164,7 @@ Main properties per member:
 Log output starts recording when the project starts running, and stops and writes to a local file when the project stops. Main options:
 - `logOutput`: whether to output logs to a local file.
 - `enableLogStackTrace` / `enableWarningStackTrace` / `enableErrorStackTrace`: whether to record stack traces for the Log / Warning / Error types respectively.
-- `recordAllNonDebugxLogs`: whether to record all logs not printed by Debugx.
+- `recordAllNonDebugxLogs`: whether to record all logs not printed by Debugx. When off (the default), only their errors, exceptions and asserts are recorded.
 
 Where log files are written:
 - **Editor**: the `Logs` folder in the project root.
@@ -197,6 +197,9 @@ Common parameters:
 
 **`Debugx.LogAdm(message)`**  
 The `LogAdm` family is **for Debugx plugin developers only** and should not be used by others. Logs printed through it are not controlled by `DebugxManager`'s member switches, but are still affected by the `DEBUG_X` macro.
+
+**`DebugxBurst.Log(key, message)`**  
+Member logging you can call from code Burst compiles (a job, a system's `OnUpdate`); `LogWarning` / `LogError` are provided too. Where Burst compiled the calling code, these calls are skipped and print nothing; they print only when that code runs as plain C# (e.g. with Burst switched off). To see a message from Burst-compiled code, use `UnityEngine.Debug.Log`, which Burst supports.
 
 ### Preset Members & Keys
 Debugx ships with a few fixed preset members whose Keys are reserved — do not use them for custom members:
@@ -244,7 +247,7 @@ From left to right the toolbar provides the following controls (secondary contro
 ### List & Detail Panel
 - Each row shows: type icon, timestamp (optional), message, collapse count.
 - **Single-click** selects and shows the full message and stack in the detail pane below; **double-click** (or Enter) jumps to the source location of the first business script frame in the stack.
-- In the detail pane, stack frames that carry source info are shown as **clickable** (bold on hover), and clicking opens the corresponding file and line in an external editor.
+- In the detail pane, the `path:line` at the end of a stack frame that carries source info is shown as a **hyperlink**; clicking it opens that file and line in an external editor.
 - **Multi-select copy** is supported: `Ctrl/Cmd + C` copies the selected items (with stack), `Ctrl/Cmd + Shift + C` copies only the message; the right-click menu offers both as well.
 - The list **auto-scrolls to the newest when pinned to the bottom**; scrolling up pauses auto-scroll, and scrolling back to the bottom resumes it.
 - Logs are **persisted across recompiles / domain reloads** (cleared after an editor restart); compile errors are mirrored in automatically, and on consecutive compile failures only the latest batch is kept (matching the native Console).
@@ -254,7 +257,7 @@ Click **Editor** in the toolbar to expand it. This panel gathers the view option
 - **View options** (always available): `Debugx Only` (show only logs tagged `[Debugx]`, hiding Uncategorized), `Show Timestamp` (per-row time column), `Stack: Script Only` (show only business script frames in the detail stack, hiding engine and plugin-internal frames).
 - **Enable in-game Console**: whether to auto-create the [In-Game Runtime Overlay](#in-game-runtime-overlay) on the next entry into Play (off by default; affects **editor Play mode only** — on device you must enable it in code, see that section).
 - **Runtime switches** (Play mode only): `EnableLog` (master log switch), `EnableLogMember` (member-log master switch), `Only this key` (print only the member with the given Key, `0` = off). These rewrite `Debugx`'s runtime state live. (Set per-member switches in `Preferences -> Debugx` or in game code.)
-- **Test toggles**: `Awake test log` / `Update test log`, to quickly confirm Debugx is working.
+- **Test toggles**: `Awake test log` / `Start test log` / `Update test log`, to quickly confirm Debugx is working.
 - **UI Language**: switch between 中 / EN.
 
 ![](Documents/console_editor_2.png)
@@ -281,7 +284,7 @@ Once the conditions are met, the overlay auto-creates after the first scene load
 > [!NOTE]
 > The backquote key and three-finger gesture work with both the legacy **Input Manager** and the new **Input System**. If your project only enables the new Input System, the scene needs an `EventSystem` (with an Input System UI Input Module); otherwise the overlay's buttons don't receive clicks.
 
-The overlay's features are largely the same as the editor version (adapted for touch): `Clear`, `Copy`, `Collapse`, `Debugx Only`, `Members` member filtering, `Time` timestamps, `Net` network tag (cycles All / Server / Client), `Log / Warning / Error` type filtering with counts, and search (matched substrings highlighted). `Clear` has to be held for one second (guards against accidental clears). In addition, the **Settings** popup provides runtime switches (`EnableLog` / `EnableLogMember` / `Only Key` plus per-member switches, directly rewriting real print behavior) and the buffer capacity. Selecting a log shows its message and stack text below (source navigation is not supported at runtime).  
+The overlay's features are largely the same as the editor version (adapted for touch): `Clear`, `Copy`, `Collapse`, `Debugx Only`, `Members` member filtering, `Time` timestamps, `Net` network tag (cycles All / Server / Client), `Log / Warning / Error` type filtering with counts, and search (matched substrings highlighted). With nothing selected, `Copy` copies the newest 200 rows; when there are more, the button briefly shows how many it copied. `Clear` has to be held for one second (guards against accidental clears). In addition, the **Settings** popup provides runtime switches (`EnableLog` / `EnableLogMember` / `Only Key` plus per-member switches, directly rewriting real print behavior) and the buffer capacity. Selecting a log shows its message and stack text below (source navigation is not supported at runtime).  
 ![](Documents/console_ingame_1.png)
 <!-- Screenshot placeholder: the in-game runtime overlay on device / in Play mode (toolbar + log list + detail) -->
 

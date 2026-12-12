@@ -27,9 +27,6 @@ namespace DebugxLog.Console
         /// <summary>The active criteria. 当前生效的条件。</summary>
         public LogFilterCriteria Criteria => _criteria;
 
-        /// <summary>True when the search text is a regex that failed to compile (matching falls back to substring). 搜索文本为无法编译的正则时为 true（匹配回退为子串）。</summary>
-        public bool SearchRegexError { get; private set; }
-
         /// <summary>
         /// Set the active criteria and refresh the cached search state.
         /// 设置生效条件并刷新缓存的搜索状态。
@@ -48,7 +45,6 @@ namespace DebugxLog.Console
             _searchStack = q.SearchStackTrace;
             _searchEmpty = q.IsEmpty;
             _searchRegex = null;
-            SearchRegexError = false;
 
             if (!_searchEmpty && _searchUseRegex)
             {
@@ -59,10 +55,9 @@ namespace DebugxLog.Console
                 }
                 catch (ArgumentException)
                 {
-                    // Invalid regex: remember the error and fall back to substring matching.
-                    // 非法正则：记录错误并回退为子串匹配。
+                    // Invalid regex: fall back to substring matching.
+                    // 非法正则：回退为子串匹配。
                     _searchRegex = null;
-                    SearchRegexError = true;
                 }
             }
         }
@@ -107,6 +102,7 @@ namespace DebugxLog.Console
         {
             if (MatchesText(e.PlainText)) return true;
             if (!string.IsNullOrEmpty(e.MemberSignature) && MatchesText(e.MemberSignature)) return true;
+            if (MatchesText(e.Header)) return true; // the row shows the member's header too. 行里也显示成员的 header。
             if (_searchStack && MatchesText(e.StackTrace)) return true;
             return false;
         }

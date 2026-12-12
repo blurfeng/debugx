@@ -82,9 +82,11 @@ namespace DebugxLog.Console.Editor
         /// status-bar message. Compile errors stay, as with the native Clear.
         /// 开启时清空 Unity 原生日志存储（等同原生 Console 的 Clear），从而同时清掉状态栏文字。编译错误会保留，与原生 Clear 一致。
         /// </summary>
-        public static void ClearNativeIfEnabled()
+        public static bool ClearNativeIfEnabled()
         {
-            if (_enabled) LogEntriesClear?.Invoke(null, null);
+            if (!_enabled || LogEntriesClear == null) return false;
+            LogEntriesClear.Invoke(null, null);
+            return true; // the native console was cleared. 原生控制台已清空。
         }
 
         private static void OnUpdate()

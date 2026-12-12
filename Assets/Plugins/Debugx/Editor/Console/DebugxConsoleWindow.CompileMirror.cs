@@ -173,15 +173,29 @@ namespace DebugxLog.Console.Editor
         private static string NormalizeCompileText(string s) => s == null ? string.Empty : s.Trim();
 
         // Called from ClearConsole. Compile errors don't clear themselves (they still exist in LogEntries until fixed), so
-        // after a manual/play/build Clear we must re-mirror them. A Clear leaves the compile messages in LogEntries as they
-        // are (the native Clear keeps them too), so re-inject the set mirrored last: re-reading the whole store took seconds
+        // after a manual/play/build Clear we must re-mirror them. Clearing only the Debugx buffer leaves the compile messages
+        // in LogEntries as they are, so re-inject the set mirrored last: re-reading the whole store took seconds
         // once it held a few hundred thousand rows. They are drained into the buffer at once: a pass still pending (or one a
         // compile finishing before the next tick arms) replaces the Compile entries in the buffer, and can't reach queued ones.
+        // When the Clear also cleared the native console ("Replace Native Console"), that dropped the compile warnings, so
+        // the store is read again instead (see below).
         // 由 ClearConsole 调用。编译错误不会自行消失（修复前仍存在于 LogEntries），故 手动/进Play/构建 Clear 之后必须重新镜像它们。
-        // Clear 不会改变 LogEntries 里的编译消息（原生 Clear 也保留它们），故直接重新注入上次镜像的集合：原生存储到了几十万行时，
+        // 只清空 Debugx 自己的缓冲时，LogEntries 里的编译消息不变，故直接重新注入上次镜像的集合：原生存储到了几十万行时，
         // 整库重读要好几秒。注入后立即排空进缓冲：仍待执行的对账（或下一帧之前编译完成所安排的对账）替换的是缓冲里的 Compile 条目，够不着还在队列里的。
-        private void ResetCompileMirrorTracking()
+        // 若这次 Clear 同时清空了原生控制台（“替代原生 Console”），编译警告已被删掉，改为重读原生存储（见下）。
+        private void ResetCompileMirrorTracking(bool nativeCleared)
         {
+            if (nativeCleared)
+            {
+                // The native Clear just dropped the compile warnings (it keeps the errors), so the cached set is stale; the
+                // store now holds little more than those errors, so reading it again is cheap.
+                // 原生 Clear 刚删掉编译警告（保留编译错误），缓存的集合已过时；此时原生存储里差不多只剩这些错误，重读一遍开销很小。
+                _mirroredCompileKeys.Clear();
+                _mirroredCompileEntries = new List<EditorLogEntriesMirror.Entry>();
+                RequestCompileRescan();
+                return;
+            }
+
             InjectMirroredCompileEntries();
             _store.Pump();
         }

@@ -6,39 +6,44 @@
     <members>
         <member name="T:DebugxLog.DebugxBurst">
             <summary>
-            用于Burst多线程代码中的Debug工具类。
-            Debug utility class for Burst multithreaded code.
+            Member logging that can be called from code Burst compiles (a job, a system's OnUpdate). Where Burst compiled the
+            calling code the calls are skipped ([BurstDiscard]) and print nothing; they print only when that code runs as plain
+            C#, e.g. with Burst switched off (Jobs > Burst > Enable Compilation). To see a message from Burst-compiled code, use
+            UnityEngine.Debug.Log, which Burst supports (with limited argument types).
+            可在 Burst 编译的代码（Job、System 的 OnUpdate 等）里调用的成员日志。调用处被 Burst 编译时，这些调用会被跳过
+            （[BurstDiscard]），不输出任何内容；只有那段代码以普通 C# 运行时才会输出，例如关闭 Burst（Jobs > Burst > Enable Compilation）时。
+            要在 Burst 编译的代码里看到输出，请用 Burst 支持的 UnityEngine.Debug.Log（参数类型有限制）。
             </summary>
         </member>
         <member name="M:DebugxLog.DebugxBurst.Log(System.Int32,System.Object,System.Boolean,System.Boolean)">
             <summary>
-            成员打印Log。
-            必须在Entities.ForEach().WithoutBurst().Run()时才能工作。
+            Member Log. Prints nothing where Burst compiled the calling code; see <see cref="T:DebugxLog.DebugxBurst"/>.
+            成员打印 Log。调用处被 Burst 编译时不输出，见 <see cref="T:DebugxLog.DebugxBurst"/>。
             </summary>
-            <param name="key">DebugxMemberInfo中配置的key</param>
-            <param name="message">打印内容</param>
-            <param name="showTime">显示时间</param>
-            <param name="showNetTag">显示网络标记，Server或者Client。此功能依赖项目，需要项目通过SetServerCheck方法来设置</param>
+            <param name="key">The member key configured in DebugxMemberInfo. DebugxMemberInfo 中配置的 key。</param>
+            <param name="message">The content to log. 打印内容。</param>
+            <param name="showTime">Whether to show the time. 显示时间。</param>
+            <param name="showNetTag">Whether to show the network tag (Server or Client); needs Debugx.SetServerCheck. 显示网络标记（Server 或 Client），需先用 Debugx.SetServerCheck 设置判断方法。</param>
         </member>
         <member name="M:DebugxLog.DebugxBurst.LogWarning(System.Int32,System.Object,System.Boolean,System.Boolean)">
             <summary>
-            成员打印LogWarning。
-            必须在Entities.ForEach().WithoutBurst().Run()时才能工作。
+            Member LogWarning. Prints nothing where Burst compiled the calling code; see <see cref="T:DebugxLog.DebugxBurst"/>.
+            成员打印 LogWarning。调用处被 Burst 编译时不输出，见 <see cref="T:DebugxLog.DebugxBurst"/>。
             </summary>
-            <param name="key">DebugxMemberInfo中配置的key</param>
-            <param name="message">打印内容</param>
-            <param name="showTime">显示时间</param>
-            <param name="showNetTag">显示网络标记，Server或者Client。此功能依赖项目，需要项目通过SetServerCheck方法来设置</param>
+            <param name="key">The member key configured in DebugxMemberInfo. DebugxMemberInfo 中配置的 key。</param>
+            <param name="message">The content to log. 打印内容。</param>
+            <param name="showTime">Whether to show the time. 显示时间。</param>
+            <param name="showNetTag">Whether to show the network tag (Server or Client); needs Debugx.SetServerCheck. 显示网络标记（Server 或 Client），需先用 Debugx.SetServerCheck 设置判断方法。</param>
         </member>
         <member name="M:DebugxLog.DebugxBurst.LogError(System.Int32,System.Object,System.Boolean,System.Boolean)">
             <summary>
-            成员打印LogError。
-            必须在Entities.ForEach().WithoutBurst().Run()时才能工作。
+            Member LogError. Prints nothing where Burst compiled the calling code; see <see cref="T:DebugxLog.DebugxBurst"/>.
+            成员打印 LogError。调用处被 Burst 编译时不输出，见 <see cref="T:DebugxLog.DebugxBurst"/>。
             </summary>
-            <param name="key">DebugxMemberInfo中配置的key</param>
-            <param name="message">打印内容</param>
-            <param name="showTime">显示时间</param>
-            <param name="showNetTag">显示网络标记，Server或者Client。此功能依赖项目，需要项目通过SetServerCheck方法来设置</param>
+            <param name="key">The member key configured in DebugxMemberInfo. DebugxMemberInfo 中配置的 key。</param>
+            <param name="message">The content to log. 打印内容。</param>
+            <param name="showTime">Whether to show the time. 显示时间。</param>
+            <param name="showNetTag">Whether to show the network tag (Server or Client); needs Debugx.SetServerCheck. 显示网络标记（Server 或 Client），需先用 Debugx.SetServerCheck 设置判断方法。</param>
         </member>
         <member name="T:DebugxLog.Debugx">
             <summary>
@@ -437,12 +442,9 @@
         </member>
         <member name="F:DebugxLog.DebugxProjectSettings.DebugxTag">
             <summary>
-            Debugx printed content tag.
-            No special symbols with regex meanings are allowed.
-            When modifying, also update the regex in LogOutput.
-            Debugx打印的内容标识。
-            不允许带有任何正则表达式的特殊含义符号。
-            修改时需要同事修改LogOutput的正则表达式。
+            Debugx printed content tag. LogOutput builds its pattern with Regex.Escape(DebugxTag), so the tag may contain
+            regex special characters and changing it needs no change in LogOutput.
+            Debugx 打印内容的标识。LogOutput 用 Regex.Escape(DebugxTag) 构造匹配，故标签可以含正则特殊字符，修改时无需同步改 LogOutput。
             </summary>
         </member>
         <member name="F:DebugxLog.DebugxProjectSettings.NormalInfoSignature">
@@ -552,8 +554,8 @@
         </member>
         <member name="F:DebugxLog.DebugxProjectSettings.recordAllNonDebugxLogs">
             <summary>
-            Record all logs not printed by Debugx.
-            记录所有非Debugx打印的Log。
+            Record all logs not printed by Debugx. Non-Debugx errors, exceptions and failed asserts are recorded either way.
+            记录所有非 Debugx 打印的日志。非 Debugx 的错误、异常和断言失败无论此开关如何都会记录。
             </summary>
         </member>
         <member name="T:DebugxLog.DebugxLogCategory">
