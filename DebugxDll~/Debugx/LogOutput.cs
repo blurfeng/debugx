@@ -269,14 +269,17 @@ namespace DebugxLog.Tools
                 else _logBuilder.Append('-');
                 _logBuilder.Append(']').Append(message);
 
-                // Whether to log battle tracking.
-                // 是否记录对战跟踪。
-                if (type == LogType.Log && LogStackTrace
-                    || type == LogType.Warning && WarningStackTrace
-                    || type == LogType.Error && ErrorStackTrace)
+                // Whether to write the stack trace. Exceptions and asserts are errors too, so they follow the Error setting.
+                // 是否写入堆栈跟踪。异常与断言也属于错误，跟随 Error 的设置。
+                bool isError = type == LogType.Error || type == LogType.Exception || type == LogType.Assert;
+                if (!string.IsNullOrEmpty(stackTrace)
+                    && (type == LogType.Log && LogStackTrace
+                        || type == LogType.Warning && WarningStackTrace
+                        || isError && ErrorStackTrace))
                 {
-                    _logBuilder.Append(stackTrace);
-                    _logBuilder.Append("\n");
+                    // The stack starts on its own line instead of running on from the end of the message.
+                    // 堆栈另起一行，而不是接在消息末尾。
+                    _logBuilder.Append('\n').Append(stackTrace).Append('\n');
                 }
 
                 if (_logBuilder.Length > 0)

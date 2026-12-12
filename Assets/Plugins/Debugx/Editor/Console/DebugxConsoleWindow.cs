@@ -145,6 +145,11 @@ namespace DebugxLog.Console.Editor
             SavePrefs();
         }
 
+        // Called when the window is closed, not on a domain reload (which only disables it). Logs from while it stays
+        // closed are not picked up when it opens again, so drop the reload mark FlushNativeMirror just set.
+        // 关窗时调用；域重载只会停用窗口，不会走到这里。窗口关着期间的日志在重新打开时不补抓，故去掉 FlushNativeMirror 刚设下的重载标记。
+        private void OnDestroy() => SessionState.EraseBool(NativeReloadPendingKey);
+
         public void CreateGUI()
         {
             // Severity icons now come from the plugin's Resources (shared with the runtime Console); fall back to Unity's

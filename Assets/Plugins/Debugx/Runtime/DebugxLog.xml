@@ -143,9 +143,13 @@
             This should be called by the project. Only after this is set,
             can the Logx series methods print network tags when showNetTag is true.
             由项目调用设置，那么Logx系列方法的showNetTag参数设置为true后，才能打印网络标记。
+            Pass null to clear it. It is also cleared when the run ends (OnDestroy), so set it again in every run.
+            If it throws, the log is printed without the network tag and a warning is shown once.
+            传 null 清除。运行结束（OnDestroy）时也会清除，故每次运行都需重新设置。
+            若它抛出异常，该条日志不带网络标记打印，并只警告一次。
             </summary>
-            <param name="serverCheckFunc">The function used to check if the current context is a server.
-            用于判断当前是否服务器的方法。</param>
+            <param name="serverCheckFunc">The function used to check if the current context is a server; null clears it.
+            用于判断当前是否服务器的方法；传 null 清除。</param>
         </member>
         <member name="M:DebugxLog.Debugx.ContainsMemberKey(System.Int32)">
             <summary>

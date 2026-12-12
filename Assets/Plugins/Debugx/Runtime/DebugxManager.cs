@@ -58,10 +58,10 @@ namespace DebugxLog
         [RuntimeInitializeOnLoadMethod]
         private static void CheckInstance()
         {
-            if (!_instance && Application.isPlaying)
-            {
-                Instance.Create();
-            }
+            // Runs after the first scene's Awake, so a manager placed in that scene has already registered itself: call
+            // Create() on whichever manager is active, not only on one created here.
+            // 在首个场景的 Awake 之后运行，场景里放的管理器此时已登记为实例：对当前生效的管理器调用 Create()，而不只是这里新建的那个。
+            if (Application.isPlaying) Instance.Create();
         }
 
         public virtual void Create() { }

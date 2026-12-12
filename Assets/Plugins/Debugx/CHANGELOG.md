@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+### Fixed
+- **DebugxManager**: a `DebugxManager` subclass placed in the first scene gets its `Create()` called again. Since 2.5.0 the manager registered itself in `Awake`, which runs before the after-scene-load check, so the check found a manager and skipped `Create()`: the documented extension point never ran.
+- **`Debugx.SetServerCheck`**: an exception thrown by the check no longer escapes from `Debugx.Log` into the calling code (for example `NetworkManager.Singleton.IsServer` after the network manager was destroyed). The log is printed without the network tag, and a warning is shown once per run. Passing `null` now clears the check, and it is also cleared when the run ends, so with domain reload disabled the previous run's check no longer carries over: set it again in every run. (`DebugxLog.dll` 2.4.0.3)
+- **Log file output**: exceptions and assertions now get their stack trace when error stack traces are on (only `Log` / `Warning` / `Error` were handled), and the stack trace starts on its own line instead of running on from the end of the message. An empty stack trace no longer adds a blank line. (`DebugxLog.dll` 2.4.0.3)
+- **Editor Console**: logs and exceptions raised during a domain reload, such as from `[InitializeOnLoad]` code, now show up. They are logged before the window subscribes again, and the native-log mirror skipped every row logged by scripts, assuming the log callback had delivered it. The first scan after a reload now reads those rows too, and skips the ones that did arrive through the callback.
+
 ## [2.5.1] - 2026-12-06
 ### Added
 - **Editor Console**: with "Replace Native Console" on, clicking the log in the editor's bottom status bar now opens the Debugx Console with that log selected and scrolled into view, like the native Console does. Nothing is selected if the current filters hide it.

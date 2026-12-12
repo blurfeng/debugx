@@ -12,19 +12,27 @@ namespace DebugxLog.Console.Editor
     /// Uncategorized entries. Many native messages (e.g. "Can't add component") DO reach the live channel, so a row counts as
     /// delivered when a recent live Uncategorized entry has the same text and is not yet paired with another row. The cursor
     /// survives domain reloads (SessionState), so no row is mirrored twice; rows logged while the window was closed or during
-    /// a reload are picked up by the next scan.
+    /// a reload are picked up by the next scan. Script rows logged during a domain reload, before OnEnable subscribes again
+    /// (e.g. by [InitializeOnLoad] code), are read too, by the first scan after the reload.
     /// Debugx Console —— 纯原生日志镜像。部分引擎消息（如图形线程报出的断言 "d3d12: failed to wait for fence"）只写进编辑器控制台
     /// （<c>UnityEditor.LogEntries</c>），从不经 <c>Application.logMessageReceived(Threaded)</c> 发出，live 通道看不到它们。这半边轮询
     /// LogEntries 的总条数，变化时读取游标之后新增的行（<see cref="EditorLogEntriesMirror.ReadNativeEntries"/>），把 live 通道没送来的
     /// 注入为“未分类”条目。许多原生消息（如 "Can't add component"）确实会经 live 通道到达，故某行若有一条最近的、文本相同且尚未与
     /// 其它行配对的 live 未分类条目，即视为已送达。游标跨域重载存活（SessionState），任何一行都不会被镜像两次；窗口关着或域重载期间
-    /// 打出的行由下一次扫描补上。
+    /// 打出的行由下一次扫描补上。域重载期间、OnEnable 重新订阅之前由脚本打出的行（如 [InitializeOnLoad] 代码里的）也会读取，由重载后的第一次扫描补上。
     /// </summary>
     public partial class DebugxConsoleWindow
     {
         private const string NativeCursorRowsKey = "DebugxConsole.NativeMirror.Rows";
         private const string NativeCursorAnchorKey = "DebugxConsole.NativeMirror.Anchor";
+        // Set when the window is disabled for a domain reload; cleared again in OnDestroy when it is being closed instead.
+        // 窗口因域重载被停用时置位；若其实是在关窗，则在 OnDestroy 中清除。
+        private const string NativeReloadPendingKey = "DebugxConsole.NativeMirror.ReloadPending";
         private const double NativePollSeconds = 0.5;
+
+        // True until the first scan after a domain reload, which reads script rows too (see ScanNativeRows).
+        // 在域重载后的第一次扫描之前为 true，那次扫描连脚本行也读取（见 ScanNativeRows）。
+        private bool _nativeScanScriptRows;
 
         // Cursor into LogEntries: rows already handled + message of the last one (detects a native clear).
         // LogEntries 中的游标：已处理的行数 + 最后一行的消息（用于察觉原生清空）。
@@ -48,6 +56,8 @@ namespace DebugxLog.Console.Editor
         {
             _nativeRowsSeen = SessionState.GetInt(NativeCursorRowsKey, 0);
             _nativeAnchor = SessionState.GetString(NativeCursorAnchorKey, string.Empty);
+            _nativeScanScriptRows = SessionState.GetBool(NativeReloadPendingKey, false);
+            SessionState.EraseBool(NativeReloadPendingKey);
             // Restored entries were paired before the reload. 恢复的条目在重载前已配对过。
             _nativeMatchFloorSeq = _nativeLastScanSeq = LastBufferSequence();
             _nativeLastTotal = -1;
@@ -65,6 +75,9 @@ namespace DebugxLog.Console.Editor
             _store.Pump();
             SessionState.SetInt(NativeCursorRowsKey, _nativeRowsSeen);
             SessionState.SetString(NativeCursorAnchorKey, _nativeAnchor ?? string.Empty);
+            // Until OnEnable subscribes again this window misses the log callback, so the first scan after a reload must
+            // read script rows as well. 在 OnEnable 重新订阅之前，本窗口收不到日志回调，故重载后的第一次扫描也要读取脚本行。
+            SessionState.SetBool(NativeReloadPendingKey, true);
         }
 
         // Called from OnEditorUpdate AFTER _store.Pump(), so live copies are in the buffer when rows are matched.
@@ -86,9 +99,15 @@ namespace DebugxLog.Console.Editor
 
         private void ScanNativeRows()
         {
-            List<EditorLogEntriesMirror.Entry> rows =
-                EditorLogEntriesMirror.ReadNativeEntries(ref _nativeRowsSeen, ref _nativeAnchor, collect: true);
+            // Right after a domain reload, script rows logged before this window subscribed again (e.g. by [InitializeOnLoad]
+            // code) never reached the live channel: read them too. Those logged after OnEnable did arrive live and are paired
+            // below like the native-only rows. 域重载刚结束时，本窗口重新订阅之前由脚本打出的行（如 [InitializeOnLoad] 代码里的）
+            // 从未经过 live 通道：这次连它们一起读。OnEnable 之后打出的已经由 live 送达，与纯原生行一样在下方配对。
+            bool scriptRows = _nativeScanScriptRows;
+            List<EditorLogEntriesMirror.Entry> rows = EditorLogEntriesMirror.ReadNativeEntries(
+                ref _nativeRowsSeen, ref _nativeAnchor, collect: true, includeScripting: scriptRows);
             if (rows == null) return;
+            _nativeScanScriptRows = false;
 
             long floor = _nativeMatchFloorSeq;
             _nativeMatchFloorSeq = _nativeLastScanSeq;
@@ -96,15 +115,20 @@ namespace DebugxLog.Console.Editor
             _nativeUsedSeqs.RemoveWhere(s => s <= floor);
             if (rows.Count == 0) return;
 
-            // Unpaired live Uncategorized entries newer than the floor, by text. 比下限新、未配对的 live 未分类条目，按文本归组。
+            // Unpaired live entries newer than the floor, by text: the Uncategorized ones, plus the Debugx ones when script
+            // rows are read (a script row's live copy can be a member log; its RichText is the exact string Unity logged).
+            // 比下限新、未配对的 live 条目，按文本归组：未分类条目；读取脚本行时也包括 Debugx 条目（脚本行的 live 副本可能是成员日志，
+            // 其 RichText 正是 Unity 收到的原串）。
             var live = new Dictionary<string, List<long>>();
             LogRingBuffer buf = _store.Buffer;
             for (int i = buf.Count - 1; i >= 0; i--)
             {
                 DebugxLogEntry e = buf[i];
                 if (e.SequenceId <= floor) break;
-                if (e.Category != LogEntryCategory.Uncategorized || _nativeUsedSeqs.Contains(e.SequenceId)) continue;
-                string key = NativeMatchText(e.PlainText);
+                if (_nativeUsedSeqs.Contains(e.SequenceId)) continue;
+                bool uncategorized = e.Category == LogEntryCategory.Uncategorized;
+                if (!uncategorized && (!scriptRows || e.Category == LogEntryCategory.Compile)) continue;
+                string key = NativeMatchText(uncategorized ? e.PlainText : e.RichText);
                 if (!live.TryGetValue(key, out List<long> ids)) live[key] = ids = new List<long>();
                 ids.Add(e.SequenceId);
             }
@@ -129,6 +153,7 @@ namespace DebugxLog.Console.Editor
         {
             EditorLogEntriesMirror.ReadNativeEntries(ref _nativeRowsSeen, ref _nativeAnchor, collect: false);
             _nativeUsedSeqs.Clear();
+            _nativeScanScriptRows = false; // script rows after the clear arrive live. 清空之后的脚本行都会经 live 送达。
         }
 
         private long LastBufferSequence()

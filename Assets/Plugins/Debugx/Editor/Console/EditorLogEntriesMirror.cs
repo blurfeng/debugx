@@ -43,8 +43,10 @@ namespace DebugxLog.Console.Editor
         private const int CompileMask = ModeScriptCompileError | ModeScriptCompileWarning;
 
         // Further Mode bits for the native-only mirror (ReadNativeEntries). Rows carrying a scripting bit were logged
-        // through managed code and always reach Application.logMessageReceived, so they are skipped there.
-        // 供“纯原生”镜像（ReadNativeEntries）使用的其余 Mode 位。带脚本位的行经托管代码打出，必然到达 Application.logMessageReceived，故在那里跳过。
+        // through managed code and always reach Application.logMessageReceived, so they are skipped there — except right
+        // after a domain reload, when the Console was not subscribed yet (see its includeScripting).
+        // 供“纯原生”镜像（ReadNativeEntries）使用的其余 Mode 位。带脚本位的行经托管代码打出，必然到达 Application.logMessageReceived，故在那里跳过——
+        // 域重载刚结束时除外，那时 Console 还没有订阅（见其 includeScripting 参数）。
         private const int ModeError = 1 << 0;
         private const int ModeAssert = 1 << 1;
         private const int ModeFatal = 1 << 4;
@@ -54,8 +56,13 @@ namespace DebugxLog.Console.Editor
         private const int ModeVisualScriptingError = 1 << 22;
         private const int NativeErrorMask =
             ModeError | ModeFatal | ModeAssetImportError | ModeGraphCompileError | ModeVisualScriptingError;
+        private const int ModeScriptingError = 1 << 8;
+        private const int ModeScriptingWarning = 1 << 9;
+        private const int ModeScriptingLog = 1 << 10;
+        private const int ModeScriptingException = 1 << 17;
+        private const int ModeScriptingAssertion = 1 << 21;
         private const int ScriptingMask =
-            (1 << 8) | (1 << 9) | (1 << 10) | (1 << 17) | (1 << 21); // ScriptingError/Warning/Log/Exception/Assertion
+            ModeScriptingError | ModeScriptingWarning | ModeScriptingLog | ModeScriptingException | ModeScriptingAssertion;
 
         // Matches Unity's C# compile message format: "...(line,col): error CS0103: ..." / "...: warning CS0414: ...".
         // Used by LooksLikeCompileMessage to spot a live-channel copy of a compile message so it can be reconciled
@@ -212,17 +219,22 @@ namespace DebugxLog.Console.Editor
         /// Scripting and compile rows are skipped (they reach the Console another way). <paramref name="rowsSeen"/> +
         /// <paramref name="anchor"/> (message of the last row read) form the cursor and are advanced to the end; a cursor
         /// that no longer fits (the native store was cleared since) restarts from row 0. With <paramref name="collect"/>
-        /// false only the cursor moves. Returns null when the internal API is unavailable. Main thread only.
+        /// false only the cursor moves. With <paramref name="includeScripting"/> script rows are returned too (only compile
+        /// rows are skipped): for the first scan after a domain reload, whose script rows never reached the Console's log
+        /// callback. Returns null when the internal API is unavailable. Main thread only.
         /// 读取自游标以来新增的“纯原生”条目：Unity 只写进编辑器控制台、从不经 <c>Application.logMessageReceived(Threaded)</c>
         /// 发出的引擎消息（如图形线程的断言）。脚本与编译行被跳过（它们另有途径到达 Console）。<paramref name="rowsSeen"/> +
         /// <paramref name="anchor"/>（最后读到那行的消息）构成游标，并前移到末尾；游标对不上（其后原生存储被清空过）时从第 0 行重来。
-        /// <paramref name="collect"/> 为 false 时只移动游标。内部 API 不可用时返回 null。仅主线程。
+        /// <paramref name="collect"/> 为 false 时只移动游标。<paramref name="includeScripting"/> 为 true 时脚本行也返回（只跳过编译行）：
+        /// 用于域重载后的第一次扫描，那段时间的脚本行没有到达 Console 的日志回调。内部 API 不可用时返回 null。仅主线程。
         /// </summary>
-        internal static List<Entry> ReadNativeEntries(ref int rowsSeen, ref string anchor, bool collect)
+        internal static List<Entry> ReadNativeEntries(ref int rowsSeen, ref string anchor, bool collect,
+            bool includeScripting = false)
         {
             var result = new List<Entry>();
             int seen = rowsSeen;
             string anc = anchor;
+            int skipMask = includeScripting ? CompileMask : ScriptingMask | CompileMask;
             bool ok = ReadAllRows((count, row) =>
             {
                 // shortcut: a clear followed by an identical message landing on the same row index goes unnoticed; a
@@ -234,7 +246,7 @@ namespace DebugxLog.Console.Editor
                 {
                     object logEntry = row(i);
                     int mode = Convert.ToInt32(_fMode.GetValue(logEntry));
-                    if (mode == 0 || (mode & (ScriptingMask | CompileMask)) != 0) continue;
+                    if (mode == 0 || (mode & skipMask) != 0) continue;
 
                     // The stored message is condition + stack; split where Unity says the stack starts.
                     // 存储的消息是 condition + 堆栈；按 Unity 给出的堆栈起点切开。
@@ -268,9 +280,10 @@ namespace DebugxLog.Console.Editor
         // Same severity mapping as the native Console's row icon. 与原生 Console 行图标相同的严重级别映射。
         private static LogType NativeTypeOf(int mode)
         {
-            if ((mode & ModeAssert) != 0) return LogType.Assert;
-            if ((mode & NativeErrorMask) != 0) return LogType.Error;
-            if ((mode & ModeAssetImportWarning) != 0) return LogType.Warning;
+            if ((mode & ModeScriptingException) != 0) return LogType.Exception;
+            if ((mode & (ModeAssert | ModeScriptingAssertion)) != 0) return LogType.Assert;
+            if ((mode & (NativeErrorMask | ModeScriptingError)) != 0) return LogType.Error;
+            if ((mode & (ModeAssetImportWarning | ModeScriptingWarning)) != 0) return LogType.Warning;
             return LogType.Log;
         }
 

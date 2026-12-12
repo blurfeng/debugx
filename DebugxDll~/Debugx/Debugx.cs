@@ -3,7 +3,7 @@
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Author: Blur Feng
 // Time: 20230109
-// Version: 2.4.0.2
+// Version: 2.4.0.3
 // Description:
 // The debug log is managed according to its members.use macro "DEBUG_X" open the functional.
 // 此插件用于以成员的方式管理调试日志。使用宏"DEBUG_X"来开启功能。
@@ -113,6 +113,11 @@
 // 4.LogOutput.RecordStart 先存档上次会话遗留的非空 DebugxLog.log（崩溃、进程被杀时 RecordOver 未执行），以其最后写入时间命名，不再被 FileMode.Create 清空；无法存档时改为追加写入。存档逻辑与 RecordOver 共用 ArchiveLogFile。
 // 5.LogOutput 改订阅 Application.logMessageReceivedThreaded：logMessageReceived 只在主线程触发，子线程打的日志此前进不了文件。子线程的行帧号写 "-"（Time.frameCount 只能在主线程读）。
 // 6.LogOutput.RecordStart 只保留最近 20 个存档日志（DebugxLog-*.log），更早的删除，避免日志文件无限累积。
+////////////////////
+// Version: 2.4.0.3
+// 1.SetServerCheck 设置的判断方法抛异常时不再从 Debugx.Log 抛进调用方：该条日志按无网络标记打印，并经 Unity 原生日志只警告一次。
+// 2.SetServerCheck(null) 改为清除判断方法；Debugx.OnDestroy（运行结束）时也会清除，关闭域重载时不再带进下一次运行。
+// 3.LogOutput 写入 Exception / Assert 时也按 Error 的设置附带堆栈；堆栈另起一行，不再接在消息末尾；堆栈为空时不再多写空行。
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 #endregion
@@ -160,6 +165,9 @@ namespace DebugxLog
         // doesn't add a warning to every one of its logs. Cleared in OnAwake; also used as its own lock.
         // 本次运行已打印过的"找不到"类警告。同一条消息只报一次，避免缺失的成员让它的每条日志都多一条警告。在 OnAwake 时清空，同时用作自身的锁。
         private static readonly HashSet<string> _warnedOnce = new HashSet<string>();
+        // _warnedOnce entry for "the server check threw" (one warning per run, see WarnServerCheckThrew).
+        // _warnedOnce 中代表“服务器判断方法抛了异常”的条目（每次运行只警告一次，见 WarnServerCheckThrew）。
+        private const string ServerCheckThrewKey = "Debugx.SetServerCheck threw";
 
         /// <summary>
         /// Master switch for logging.
@@ -254,6 +262,10 @@ namespace DebugxLog
         public static void OnDestroy()
         {
             ResetToDefault();
+
+            // The check belongs to the run that just ended; with domain reload off it would otherwise reach into the next one.
+            // 判断方法属于刚结束的这次运行；关闭域重载时，否则它会被带进下一次运行。
+            _serverCheckDelegate = null;
         }
 
         /// <summary>
@@ -349,14 +361,16 @@ namespace DebugxLog
         /// This should be called by the project. Only after this is set,
         /// can the Logx series methods print network tags when showNetTag is true.
         /// 由项目调用设置，那么Logx系列方法的showNetTag参数设置为true后，才能打印网络标记。
+        /// Pass null to clear it. It is also cleared when the run ends (OnDestroy), so set it again in every run.
+        /// If it throws, the log is printed without the network tag and a warning is shown once.
+        /// 传 null 清除。运行结束（OnDestroy）时也会清除，故每次运行都需重新设置。
+        /// 若它抛出异常，该条日志不带网络标记打印，并只警告一次。
         /// </summary>
-        /// <param name="serverCheckFunc">The function used to check if the current context is a server.
-        /// 用于判断当前是否服务器的方法。</param>
+        /// <param name="serverCheckFunc">The function used to check if the current context is a server; null clears it.
+        /// 用于判断当前是否服务器的方法；传 null 清除。</param>
         [Conditional("DEBUG_X")]
         public static void SetServerCheck(Func<bool> serverCheckFunc)
         {
-            if (serverCheckFunc == null) return;
-
             _serverCheckDelegate = serverCheckFunc;
         }
 
@@ -638,8 +652,24 @@ namespace DebugxLog
             // Evaluate the net tag once, shared by string building and the structured event, so the project's
             // server-check delegate is invoked only a single time per log.
             // 网络标签只求值一次，供拼串与结构化事件共用，使项目的 server-check 委托每条日志只被调用一次。
-            bool hasNetTag = showNetTag && _serverCheckDelegate != null;
-            bool isServer = hasNetTag && _serverCheckDelegate.Invoke();
+            Func<bool> serverCheck = _serverCheckDelegate; // read once: another thread may clear it meanwhile. 只读一次：其他线程可能同时清除它。
+            bool hasNetTag = showNetTag && serverCheck != null;
+            bool isServer = false;
+            if (hasNetTag)
+            {
+                // A throwing check (e.g. NetworkManager.Singleton.IsServer after the manager was destroyed) must not escape
+                // into the caller's code: print this log without the net tag.
+                // 抛异常的判断（如网络管理器销毁后的 NetworkManager.Singleton.IsServer）不能抛进调用方代码：本条日志按无网络标记打印。
+                try
+                {
+                    isServer = serverCheck();
+                }
+                catch (Exception ex)
+                {
+                    hasNetTag = false;
+                    WarnServerCheckThrew(ex);
+                }
+            }
 
             // Capture the wall clock ONCE, shared by the embedded "[HH:mm:ss]" string and the structured event's
             // Timestamp, so the displayed text and the event can never disagree across a second boundary. Only read it
@@ -845,6 +875,20 @@ namespace DebugxLog
             }
 
             LogAdmWarning(message);
+        }
+
+        // Reported once per run through Unity's own log: a Debugx log would run the failing check again.
+        // 每次运行只报告一次，且经 Unity 原生日志报告：走 Debugx 日志会再次执行出错的判断方法。
+        private static void WarnServerCheckThrew(Exception ex)
+        {
+            lock (_warnedOnce)
+            {
+                if (!_warnedOnce.Add(ServerCheckThrewKey)) return;
+            }
+
+            UnityEngine.Debug.LogWarning(
+                "[Debugx] SetServerCheck 设置的判断方法抛出了异常，相关日志改为不带网络标记打印（本次运行只提示一次）。 " +
+                "The check set with SetServerCheck threw; those logs are printed without the network tag (reported once per run).\n" + ex);
         }
         #endregion
     }
