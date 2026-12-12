@@ -335,7 +335,7 @@ namespace DebugxLog.Console.Runtime
             _noResultsLabel.style.bottom = 0;
             _noResultsLabel.style.unityTextAlign = TextAnchor.MiddleCenter;
             _noResultsLabel.style.color = DebugxRuntimeConsoleStyle.HintColor;
-            _noResultsLabel.style.fontSize = DebugxRuntimeConsoleStyle.NoResultsFontSize;
+            _noResultsLabel.style.fontSize = ConsoleListUtil.NoResultsFontSize;
             _noResultsLabel.style.display = DisplayStyle.None;
             wrapper.Add(_noResultsLabel);
 
@@ -457,12 +457,12 @@ namespace DebugxLog.Console.Runtime
                 net.style.display = DisplayStyle.None;
             }
 
-            element.Q<Label>("msg").text = ApplySearchHighlight(ConsoleTextUtil.Truncate(SingleLine(e.RichText), ConsoleTextUtil.RowTextMaxLength));
+            element.Q<Label>("msg").text = ApplySearchHighlight(ConsoleListUtil.RowText(e.RichText));
 
             var badge = element.Q<Label>("badge");
             if (row.Count > 1)
             {
-                badge.text = CountText(row.Count);
+                badge.text = ConsoleListUtil.CountText(row.Count);
                 badge.style.display = DisplayStyle.Flex;
             }
             else
@@ -555,24 +555,13 @@ namespace DebugxLog.Console.Runtime
             RefreshView();
         }
 
+        private readonly ListSelectionKeeper _selection = new ListSelectionKeeper();
+
         private void RefreshView()
         {
-            // Remember the WHOLE selection by stable SequenceId BEFORE the row list is rebuilt: eviction/filtering shifts
-            // positional indices, so raw indices would then point at different entries. primarySeq (the detail-pane row)
-            // is captured too so it stays the driver after the rebuild.
-            // 重建行列表前按稳定 SequenceId 记住整份选择：淘汰/过滤会让位置索引偏移，原索引之后会指向别的条目。primarySeq
-            //（详情面板所指行）一并记住，使其在重建后仍是驱动项。
-            // The identity is the entry, or its group when collapsing (a collapsed row's representative changes when its
-            // oldest entry is evicted); both sides use the current mode. 标识为条目本身，折叠时为其所属组（组内最旧条目被淘汰时
-            // 折叠行的代表条目会变）；前后两侧都按当前模式计算。
-            LogCollapser.Mode mode = _store.CollapseMode;
-            object primaryId = (_selectedIndex >= 0 && _selectedIndex < _rows.Count && _rows[_selectedIndex].Entry != null)
-                ? LogCollapser.RowIdentity(_rows[_selectedIndex].Entry, mode)
-                : null;
-            var selectedIds = new List<object>();
-            foreach (int i in _listView.selectedIndices)
-                if (i >= 0 && i < _rows.Count && _rows[i].Entry != null)
-                    selectedIds.Add(LogCollapser.RowIdentity(_rows[i].Entry, mode));
+            // Remember the whole selection (and the primary row) before the rows are rebuilt: see ListSelectionKeeper.
+            // 重建行列表前记下整份选中（以及主选中行）：见 ListSelectionKeeper。
+            _selection.Capture(_rows, _listView.selectedIndices, _selectedIndex, _store.CollapseMode);
 
             _rows.Clear();
             IReadOnlyList<CollapsedRow> src = _store.Rows;
@@ -581,7 +570,7 @@ namespace DebugxLog.Console.Runtime
 
             _listView.RefreshItems();
             UpdateCounts();
-            ReconcileSelection(selectedIds, primaryId, mode);
+            ReconcileSelection();
 
             // Tail: auto-scroll to newest only while stuck to the bottom (scrolling up pauses it). 贴底时才自动滚到最新（上滚暂停）。
             EnsureListScrollHook();
@@ -601,43 +590,27 @@ namespace DebugxLog.Console.Runtime
             if (empty != null) empty.style.display = DisplayStyle.None;
         }
 
-        // Show a centered "No results for \"…\"" overlay when an active search matches nothing; hide it otherwise. An empty
-        // list with no search text (a fresh/cleared console, or a member/type filter) shows nothing, matching the Editor Console.
-        // 当搜索有内容却无匹配时，居中显示 “No results for \"…\"” 提示；其他情况隐藏。无搜索文本的空列表（刚清空的控制台，或成员/类型过滤）
-        // 不显示提示，与 Editor 版 Console 一致。
+        // The centered "No results" overlay, shown when an active search matches nothing (see ConsoleListUtil.NoResultsText).
+        // 居中的 “No results” 提示，搜索有内容却无匹配时显示（见 ConsoleListUtil.NoResultsText）。
         private void UpdateNoResultsLabel()
         {
             if (_noResultsLabel == null) return;
-            bool show = _rows.Count == 0 && !_criteria.Search.IsEmpty;
-            _noResultsLabel.text = show ? $"No results for \"{_criteria.Search.Text}\"" : string.Empty;
-            _noResultsLabel.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
+            string hint = ConsoleListUtil.NoResultsText(_rows.Count, _criteria.Search);
+            _noResultsLabel.text = hint ?? string.Empty;
+            _noResultsLabel.style.display = hint != null ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
-        // Re-align the ListView selection with the rows it held before the rebuild, keyed by row identity. Restores the
-        // WHOLE multi-selection (highlight + Copy targets) after eviction/filtering shifts the rows, and keeps the detail
-        // pane on the primary row (or promotes the first survivor if the primary is gone). SetSelectionWithoutNotify
-        // avoids re-firing OnSelectionChanged. Clears everything when all selected entries are gone.
-        // 按行标识把 ListView 选中项重新对齐到重建前所持有的行：淘汰/过滤导致行偏移后恢复整份多选（高亮 + Copy 目标），
-        // 并让详情面板保持在主行（主行消失则提升第一个仍存活项）。SetSelectionWithoutNotify 避免再次触发 OnSelectionChanged。
-        // 全部选中条目都消失时清空。
-        private void ReconcileSelection(List<object> selectedIds, object primaryId, LogCollapser.Mode mode)
+        // Put the selection captured by RefreshView back on the same entries (highlight + Copy targets), keeping the detail
+        // pane on the primary row, or promoting the first survivor if the primary is gone. Clears everything when all selected
+        // entries are gone. SetSelectionWithoutNotify avoids re-firing OnSelectionChanged.
+        // 把 RefreshView 记下的选中放回同一批条目上（高亮 + Copy 目标），详情面板保持在主行；主行消失则提升第一个仍存活项。
+        // 全部选中条目都消失时清空。SetSelectionWithoutNotify 避免再次触发 OnSelectionChanged。
+        private void ReconcileSelection()
         {
-            if (selectedIds.Count == 0) return; // nothing was selected. 原本无选中。
+            List<int> kept = _selection.Reconcile(_rows, out int primaryIndex);
+            if (kept == null) return; // nothing was selected. 原本无选中。
 
-            var idSet = new HashSet<object>(selectedIds);
-            var newIndices = new List<int>();
-            int primaryIndex = -1;
-            for (int i = 0; i < _rows.Count; i++)
-            {
-                DebugxLogEntry e = _rows[i].Entry;
-                if (e == null) continue;
-                object id = LogCollapser.RowIdentity(e, mode);
-                if (!idSet.Contains(id)) continue;
-                newIndices.Add(i);
-                if (Equals(id, primaryId)) primaryIndex = i;
-            }
-
-            if (newIndices.Count == 0)
+            if (kept.Count == 0)
             {
                 // Every selected entry was evicted or filtered out. 所有选中条目都被淘汰或过滤掉。
                 _selectedIndex = -1;
@@ -646,17 +619,10 @@ namespace DebugxLog.Console.Runtime
                 return;
             }
 
-            if (primaryIndex >= 0)
-            {
-                _selectedIndex = primaryIndex; // detail already shows this entry. 详情已是此条目。
-            }
-            else
-            {
-                // Primary row gone but others survive: promote the first survivor for the detail pane. 主行消失但仍有存活项：提升第一个供详情显示。
-                _selectedIndex = newIndices[0];
-                UpdateDetail(_rows[_selectedIndex].Entry);
-            }
-            _listView.SetSelectionWithoutNotify(newIndices);
+            // A surviving primary keeps the detail it already shows. 主行仍在时详情已是此条目。
+            _selectedIndex = primaryIndex >= 0 ? primaryIndex : kept[0];
+            _listView.SetSelectionWithoutNotify(kept);
+            if (primaryIndex < 0) UpdateDetail(_rows[_selectedIndex].Entry);
         }
 
         private void EnsureListScrollHook()
@@ -730,9 +696,9 @@ namespace DebugxLog.Console.Runtime
         private void UpdateCounts()
         {
             LogStatistics s = _store.Statistics;
-            _logCount.text = CountText(s.LogCount);
-            _warnCount.text = CountText(s.WarningCount);
-            _errorCount.text = CountText(s.ErrorCount);
+            _logCount.text = ConsoleListUtil.CountText(s.LogCount);
+            _warnCount.text = ConsoleListUtil.CountText(s.WarningCount);
+            _errorCount.text = ConsoleListUtil.CountText(s.ErrorCount);
         }
 
         private void UpdateCountButtonStates()
@@ -949,22 +915,11 @@ namespace DebugxLog.Console.Runtime
             }
         }
 
-        private static string SingleLine(string text)
-        {
-            if (string.IsNullOrEmpty(text)) return string.Empty;
-            return text.Replace('\r', ' ').Replace('\n', ' ');
-        }
-
-        // Wrap the active search's matches with a <mark> highlight (see Apply; tags are recognized by the shared
-        // ConsoleTextUtil, the same rule the Editor Console uses).
-        // 给当前搜索命中套上 <mark> 高亮（见 Apply；标签由共享的 ConsoleTextUtil 识别，与 Editor 版 Console 规则相同）。
+        // Wrap the active search's matches with a <mark> highlight (see Apply; hits are found by the shared
+        // ConsoleListUtil.FindHits, the same rule the Editor Console uses).
+        // 给当前搜索命中套上 <mark> 高亮（见 Apply；命中由共享的 ConsoleListUtil.FindHits 查找，与 Editor 版 Console 规则相同）。
         private string ApplySearchHighlight(string richText) =>
-            Apply(richText, _criteria.Search, DebugxRuntimeConsoleStyle.SearchHighlightHex);
-
-        private static string CountText(int n) =>
-            n > DebugxRuntimeConsoleStyle.CountOverflowThreshold
-                ? DebugxRuntimeConsoleStyle.CountOverflowThreshold + "+"
-                : n.ToString();
+            Apply(richText, _criteria.Search, ConsoleListUtil.SearchHighlightHex);
 
         // A native-Console-style count button: severity icon + a count label, toggling that type's filter. Falls back to
         // a color-tinted number when the icon is missing. Mirrors the Editor Console's MakeCountButton.
@@ -1106,82 +1061,38 @@ namespace DebugxLog.Console.Runtime
             return b;
         }
         
+        // Scratch for Apply (UI thread only). Apply 的临时表（仅 UI 线程）。
+        private static readonly List<int> s_hitStarts = new List<int>();
+        private static readonly List<int> s_richIndex = new List<int>();
+
         /// <summary>
         /// Return <paramref name="richText"/> with the active search's matches wrapped in a &lt;mark=#hex&gt; highlight.
-        /// The search matches the VISIBLE text, so we can't splice at those offsets directly: walk the rich string once,
-        /// skipping recognized rich-text tags (<see cref="ConsoleTextUtil.RichTagLengthAt"/>), to build the visible text
-        /// plus a visible-&gt;rich index map; find the matches in
-        /// the visible text; then splice &lt;mark&gt;/&lt;/mark&gt; at the mapped rich positions. &lt;mark&gt; only paints a
-        /// background, so member &lt;color&gt; foregrounds survive. No-op when the search is empty or a regex (the search
-        /// boxes only ever set plain substring text, so regex highlight is intentionally skipped) — the input is returned
-        /// unchanged, so the caller can wrap every row unconditionally.
-        /// 返回把当前搜索命中套上 &lt;mark=#hex&gt; 高亮后的 <paramref name="richText"/>。搜索匹配的是可见文本，无法直接按其偏移拼接：
-        /// 一次遍历富文本、跳过已识别的富文本标签（<see cref="ConsoleTextUtil.RichTagLengthAt"/>），构建可见文本 + “可见→富文本”下标映射；在可见文本里找命中；再在映射后的富文本位置
-        /// 拼入 &lt;mark&gt;/&lt;/mark&gt;。&lt;mark&gt; 只画背景，故成员 &lt;color&gt; 前景色得以保留。搜索为空或为正则时不处理（搜索框只设
-        /// 纯子串，正则高亮有意跳过）——原样返回，故调用方可无条件地对每一行套用。
+        /// The search matches the VISIBLE text (<see cref="ConsoleListUtil.FindHits"/>), so each match is spliced at its mapped
+        /// rich-text position. &lt;mark&gt; only paints a background, so member &lt;color&gt; foregrounds survive. No-op when the
+        /// search is empty, a regex, or matches nothing — the input is returned unchanged, so the caller can wrap every row
+        /// unconditionally.
+        /// 返回把当前搜索命中套上 &lt;mark=#hex&gt; 高亮后的 <paramref name="richText"/>。搜索匹配的是可见文本
+        /// （<see cref="ConsoleListUtil.FindHits"/>），故每个命中按映射回富文本的位置拼入。&lt;mark&gt; 只画背景，故成员 &lt;color&gt;
+        /// 前景色得以保留。搜索为空、为正则或无命中时不处理——原样返回，故调用方可无条件地对每一行套用。
         /// </summary>
         /// <param name="richText">The rich text to highlight. 待高亮的富文本。</param>
         /// <param name="query">The active search query. 当前搜索查询。</param>
         /// <param name="highlightHex">RRGGBBAA hex for the &lt;mark&gt; background (no leading '#'). &lt;mark&gt; 背景的 RRGGBBAA 十六进制（不含 '#'）。</param>
         public static string Apply(string richText, SearchQuery query, string highlightHex)
         {
-            if (string.IsNullOrEmpty(richText)) return richText;
-            if (query.IsEmpty || query.UseRegex) return richText;
+            if (ConsoleListUtil.FindHits(richText, query, s_hitStarts, s_richIndex) == null) return richText;
 
-            string needle = query.Text;
-            int n = richText.Length;
-
-            // Build the visible text + a map from each visible char (and an end sentinel) to its index in richText.
-            // 构建可见文本 + 每个可见字符（含末尾哨兵）到其在 richText 中下标的映射。
-            var visible = new StringBuilder(n);
-            var richPos = new List<int>(n + 1);
-            int i = 0;
-            while (i < n)
-            {
-                // Skip only real rich-text tags (the ones the search text has stripped); any other '<' is visible text.
-                // 只跳过真正的富文本标签（搜索文本已剥掉的那些）；其他 '<' 都是可见文本。
-                int tagLength = ConsoleTextUtil.RichTagLengthAt(richText, i);
-                if (tagLength > 0)
-                {
-                    i += tagLength;
-                    continue;
-                }
-                richPos.Add(i);
-                visible.Append(richText[i]);
-                i++;
-            }
-            richPos.Add(n); // a match ending at the last visible char closes here. 命中止于最后可见字符时在此闭合。
-
-            string hay = visible.ToString();
-            if (hay.Length == 0 || needle.Length > hay.Length) return richText;
-
-            StringComparison cmp = query.CaseSensitive ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+            int length = query.Text.Length;
             string open = "<mark=#" + highlightHex + ">";
-
-            var outSb = new StringBuilder(n + 16);
-            int cursor = 0; // how far into richText we've copied. 已复制到 richText 的位置。
-            int from = 0;   // search start in the visible text. 可见文本里的搜索起点。
-            bool any = false;
-            while (true)
+            var outSb = new StringBuilder(richText.Length + 16);
+            int cursor = 0; // how far into richText we've copied; hits don't overlap, so it never passes the next one. 已复制到 richText 的位置；命中不重叠，故不会越过下一个命中。
+            foreach (int start in s_hitStarts)
             {
-                int idx = hay.IndexOf(needle, from, cmp);
-                if (idx < 0) break;
-                int ro = richPos[idx];
-                int rc = richPos[idx + needle.Length];
-                if (ro >= cursor)
-                {
-                    outSb.Append(richText, cursor, ro - cursor);
-                    outSb.Append(open);
-                    outSb.Append(richText, ro, rc - ro);
-                    outSb.Append("</mark>");
-                    cursor = rc;
-                    any = true;
-                }
-                from = idx + needle.Length;
+                int ro = s_richIndex[start], rc = s_richIndex[start + length];
+                outSb.Append(richText, cursor, ro - cursor).Append(open).Append(richText, ro, rc - ro).Append("</mark>");
+                cursor = rc;
             }
-            if (!any) return richText;
-            outSb.Append(richText, cursor, n - cursor);
-            return outSb.ToString();
+            return outSb.Append(richText, cursor, richText.Length - cursor).ToString();
         }
     }
 }

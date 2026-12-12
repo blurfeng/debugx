@@ -126,14 +126,39 @@ namespace DebugxLog
         public readonly DateTime Timestamp;
 
         /// <summary>
-        /// Creates a structured raw log payload. Fields map one-to-one to the members documented above.
-        /// 创建结构化原始日志负载。各参数与上面文档化的字段一一对应。
+        /// <see cref="RawMessage"/> as text, already computed once by Debugx (empty string for a null message; never null).
+        /// Use this instead of calling RawMessage.ToString() again, which costs a second conversion and, if ToString() itself
+        /// logs, prints that log twice.
+        /// <see cref="RawMessage"/> 的文本形式，Debugx 已经算过一次（message 为 null 时为空串；绝不为 null）。
+        /// 请用它代替再调一次 RawMessage.ToString()：再调一次既多一次转换，ToString() 里若会打日志，那条日志还会多打一遍。
+        /// </summary>
+        public readonly string MessageText;
+
+        /// <summary>
+        /// Creates a structured raw log payload. Fields map one-to-one to the members documented above;
+        /// <see cref="MessageText"/> is computed from <paramref name="rawMessage"/>.
+        /// 创建结构化原始日志负载。各参数与上面文档化的字段一一对应；<see cref="MessageText"/> 由 <paramref name="rawMessage"/> 算出。
         /// </summary>
         public DebugxRawLog(
             int key, string signature, string colorHex, string header, bool logSignatureShown,
             DebugxLogCategory category, LogType logType, object rawMessage, string finalText,
             bool netTagShown, bool showTime, bool isServer, DateTime timestamp)
+            : this(key, signature, colorHex, header, logSignatureShown, category, logType, rawMessage, finalText,
+                netTagShown, showTime, isServer, timestamp, rawMessage == null ? null : rawMessage.ToString())
         {
+        }
+
+        /// <summary>
+        /// Creates a structured raw log payload with the message text (rawMessage.ToString()) already computed as the last
+        /// argument; a null text is stored as an empty string.
+        /// 创建结构化原始日志负载，最后一个参数是事先算好的 message 文本（rawMessage.ToString()）；传 null 时存为空串。
+        /// </summary>
+        public DebugxRawLog(
+            int key, string signature, string colorHex, string header, bool logSignatureShown,
+            DebugxLogCategory category, LogType logType, object rawMessage, string finalText,
+            bool netTagShown, bool showTime, bool isServer, DateTime timestamp, string messageText)
+        {
+            MessageText = messageText ?? string.Empty;
             Key = key;
             Signature = signature;
             ColorHex = colorHex;

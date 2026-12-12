@@ -12,7 +12,9 @@
     "overrideReferences": false,
     "precompiledReferences": [],
     "autoReferenced": true,
-    "defineConstraints": [],
+    "defineConstraints": [
+        "DEBUG_X"
+    ],
     "versionDefines": [
         {
             "name": "com.unity.inputsystem",

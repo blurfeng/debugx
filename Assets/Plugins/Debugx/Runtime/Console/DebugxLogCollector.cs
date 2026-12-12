@@ -13,9 +13,10 @@ namespace DebugxLog.Console
     ///    producing thread immediately before unityLogger.Log.
     ///  - Channel B: <see cref="Application.logMessageReceivedThreaded"/> — ALL Unity logs (engine / third-party / raw
     ///    Debug.Log, and also every Debugx log after unityLogger.Log), on the producing thread, carrying the stack trace.
-    /// A single Debugx log triggers A then B on the same thread with nothing in between, so pairing is done with a
-    /// per-thread FIFO: A enqueues its metadata; the immediately-following tagged B dequeues it and attaches B's stack
-    /// trace. Non-tagged B becomes an "Uncategorized" entry. Capture callbacks may run on background threads, so they
+    /// A single Debugx log triggers A then B on the same thread, so pairing is done per thread: A stores its metadata;
+    /// the next tagged B whose text contains that metadata's final text takes it and attaches B's stack trace (a custom
+    /// logHandler may add a prefix/suffix; one that hands the log to another thread is not supported). Non-tagged B
+    /// becomes an "Uncategorized" entry. Capture callbacks may run on background threads, so they
     /// only do the light pairing and push finished entries into a thread-safe queue; <see cref="Pump"/> drains that
     /// queue on the main thread and raises <see cref="EntryProduced"/>.
     /// Debugx Console 的唯一数据入口。从两条通道采集日志并产出统一的 <see cref="DebugxLogEntry"/>，对同时经两条通道到达的
@@ -23,8 +24,9 @@ namespace DebugxLog.Console
     ///  - 通道 A：<see cref="Debugx.OnRawLog"/> —— 带完整成员元数据的 Debugx 日志，在产生线程上、紧邻 unityLogger.Log 之前同步触发。
     ///  - 通道 B：<see cref="Application.logMessageReceivedThreaded"/> —— 全部 Unity 日志（引擎/第三方/裸 Debug.Log，以及每条
     ///    Debugx 日志在 unityLogger.Log 之后），在产生线程上回调，携带堆栈。
-    /// 一条 Debugx 日志会在同一线程上先触发 A 再触发 B、中间无其它日志，故用线程内 FIFO 配对：A 入队其元数据；紧随其后的带标签 B
-    /// 出队并附上 B 的堆栈。未带标签的 B 归为"未分类"。采集回调可能在后台线程，故只做轻量配对并把成品条目压入线程安全队列；
+    /// 一条 Debugx 日志会在同一线程上先触发 A 再触发 B，故按线程配对：A 暂存其元数据；之后文本完整包含该元数据最终显示串的
+    /// 带标签 B 取走它并附上 B 的堆栈（自定义 logHandler 可加前后缀；把日志转到别的线程再输出的不受支持）。未带标签的 B 归为"未分类"。
+    /// 采集回调可能在后台线程，故只做轻量配对并把成品条目压入线程安全队列；
     /// <see cref="Pump"/> 在主线程排空该队列并触发 <see cref="EntryProduced"/>。
     /// </summary>
     public sealed class DebugxLogCollector
@@ -39,8 +41,10 @@ namespace DebugxLog.Console
         // AND per-thread, which lets multiple collectors (e.g. an Editor Console and a runtime Console) coexist.
         // 每线程待配对的 Debugx 元数据（通道 A 等待其通道 B）。用 ThreadLocal 做到既按实例又按线程隔离，
         // 从而允许多个采集器（如 Editor 版与运行时版 Console）并存。
-        private readonly ThreadLocal<Queue<DebugxRawLog>> _pending =
-            new ThreadLocal<Queue<DebugxRawLog>>(() => new Queue<DebugxRawLog>());
+        // Newest last: nested logs (a Debugx log printed from an OnRawLog subscriber) complete last-in-first-out.
+        // 最新的在末尾：嵌套日志（在 OnRawLog 订阅者里打的 Debugx 日志）按后进先出完成。
+        private readonly ThreadLocal<List<DebugxRawLog>> _pending =
+            new ThreadLocal<List<DebugxRawLog>>(() => new List<DebugxRawLog>());
 
         // Cross-thread hand-off of finished entries to the main thread.
         // 成品条目到主线程的跨线程交接队列。
@@ -60,10 +64,10 @@ namespace DebugxLog.Console
         /// </summary>
         public int MaxPendingEntries { get; set; } = 20000;
 
-        // Cap on the per-thread pending metadata queue. Normally 0 or 1; a larger cap only guards a pathological
-        // de-sync (e.g. unityLogger disabled so channel B never arrives), dropping the oldest stale metadata.
-        // 每线程待配对元数据队列的上限。正常为 0 或 1；较大的上限仅用于防范异常失步（如 unityLogger 被禁用导致通道 B 不到），
-        // 会丢弃最旧的陈旧元数据。
+        // Cap on the per-thread pending metadata. Normally 0 or 1; orphans whose channel B never arrives (dropped by
+        // unityLogger.filterLogType / logEnabled, or swallowed by a custom logHandler) pile up to this cap, oldest dropped.
+        // 每线程待配对元数据的上限。正常为 0 或 1；通道 B 始终不到的孤儿（被 unityLogger.filterLogType / logEnabled 过滤，
+        // 或被自定义 logHandler 吞掉）会累积到此上限，超出时丢弃最旧的。
         private const int PendingCap = 16;
 
         /// <summary>Total entries dropped due to backpressure. 因背压丢弃的条目总数。</summary>
@@ -150,11 +154,9 @@ namespace DebugxLog.Console
         {
             try
             {
-                Queue<DebugxRawLog> q = _pending.Value;
-                q.Enqueue(raw);
-                // Guard against a pathological de-sync where channel B never arrives for some A.
-                // 防范某些 A 的通道 B 始终不到达的异常失步。
-                while (q.Count > PendingCap) q.Dequeue();
+                List<DebugxRawLog> q = _pending.Value;
+                q.Add(raw);
+                if (q.Count > PendingCap) q.RemoveAt(0);
             }
             catch (Exception ex) { Debug.LogError("[Debugx] Console OnRawLog capture threw: " + ex); }
         }
@@ -165,33 +167,31 @@ namespace DebugxLog.Console
         {
             try
             {
-                Queue<DebugxRawLog> q = _pending.Value;
+                List<DebugxRawLog> q = _pending.Value;
                 DebugxLogEntry entry = null;
 
                 if (q.Count > 0 && Debugx.IsDebugxTagged(condition))
                 {
-                    // Pair with the pending metadata whose final text matches this condition EXACTLY. Unity delivers the
-                    // channel-B condition verbatim as the string passed to unityLogger.Log (== raw.FinalText), so exact
-                    // equality is the reliable pairing key. Discard any older orphaned metadata ahead of the match (their
-                    // channel B never arrived, e.g. dropped by unityLogger.filterLogType) — this also rejects a foreign
-                    // non-Debugx log that merely CONTAINS the "[Debugx]" substring, so it can't steal a pending entry's
-                    // metadata (which previously mis-paired it with the wrong stack trace / member context).
-                    // 与队列中「最终显示串恰好等于此 condition」的待配对元数据配对。Unity 把通道 B 的 condition 原样作为传给
-                    // unityLogger.Log 的串投递（== raw.FinalText），故精确相等是可靠的配对键。丢弃匹配项之前的更旧孤儿元数据
-                    //（它们的通道 B 从未到达，如被 unityLogger.filterLogType 过滤）——这也排除了仅“包含” "[Debugx]" 子串的
-                    // 外部非 Debugx 日志，使其无法窃取待配对元数据（此前会导致堆栈/成员上下文错配）。
-                    while (q.Count > 0)
+                    // Pair with the NEWEST pending metadata whose final text this condition contains in full (Ordinal).
+                    // Equal text is the normal case; containment also covers a custom logHandler that adds a prefix/suffix
+                    // (time, frame number). Requiring the whole final text, not just "[Debugx]", keeps a foreign log that merely
+                    // contains the tag from stealing metadata. Newest-first matches nested logs (LIFO) and never pairs an old
+                    // orphan (e.g. a Log filtered out by filterLogType) with a later log that starts with the same text. Only the
+                    // match is removed: older entries may still be waiting (nested) or are orphans the cap will drop.
+                    // 与「最终显示串被此 condition 完整包含（Ordinal）」的最新待配对元数据配对。正常情况两者相等；包含还覆盖了
+                    // 自定义 logHandler 加前后缀（时间、帧号）的情况。要求包含整段最终显示串而非仅 "[Debugx]"，使只是碰巧含标签的
+                    // 外部日志无法窃取元数据。从最新往旧找，既符合嵌套日志的后进先出，也不会把旧孤儿（如被 filterLogType 过滤的
+                    // Log）配给之后以相同文本开头的日志。只移除命中项：更旧的可能仍在等待（嵌套），或是交给上限清理的孤儿。
+                    for (int i = q.Count - 1; i >= 0; i--)
                     {
-                        DebugxRawLog head = q.Dequeue();
-                        if (string.Equals(head.FinalText, condition, StringComparison.Ordinal))
-                        {
-                            // Paired: Debugx log. Metadata from channel A, stack trace from channel B.
-                            // 已配对：Debugx 日志。元数据取自通道 A，堆栈取自通道 B。
-                            entry = BuildDebugxEntry(head, stackTrace);
-                            break;
-                        }
-                        // Orphaned metadata (its channel B never arrived); drop it and keep looking.
-                        // 陈旧未配对元数据（其通道 B 从未到达）；丢弃后继续查找。
+                        string finalText = q[i].FinalText;
+                        if (string.IsNullOrEmpty(finalText) || condition.IndexOf(finalText, StringComparison.Ordinal) < 0)
+                            continue;
+                        // Paired: Debugx log. Metadata from channel A; text (as Unity received it) and stack trace from channel B.
+                        // 已配对：Debugx 日志。元数据取自通道 A；文本（Unity 实际收到的）与堆栈取自通道 B。
+                        entry = BuildDebugxEntry(q[i], condition, stackTrace);
+                        q.RemoveAt(i);
+                        break;
                     }
                 }
 
@@ -212,7 +212,7 @@ namespace DebugxLog.Console
             catch (Exception ex) { Debug.LogError("[Debugx] Console OnUnityLog capture threw: " + ex); }
         }
 
-        private DebugxLogEntry BuildDebugxEntry(DebugxRawLog raw, string stackTrace)
+        private DebugxLogEntry BuildDebugxEntry(DebugxRawLog raw, string condition, string stackTrace)
         {
             LogEntryCategory category;
             switch (raw.Category)
@@ -227,10 +227,12 @@ namespace DebugxLog.Console
             // by searching "Boss spawned" and collapses with the same text logged without tags.
             // 调用方自己写的富文本标签也剥掉，与非 Debugx 日志同一规则，使 "<b>Boss</b> spawned" 能被 "Boss spawned" 搜到，
             // 并与不带标签的同一文本折叠在一起。
-            string plain = raw.RawMessage != null ? ConsoleTextUtil.StripRichText(raw.RawMessage.ToString()) : string.Empty;
+            // MessageText is the ToString() Debugx already did; calling it again would duplicate any log it prints.
+            // MessageText 是 Debugx 已经做过的 ToString()；再调一次会让其中打的日志重复一遍。
+            string plain = ConsoleTextUtil.StripRichText(raw.MessageText ?? string.Empty);
 
             return new DebugxLogEntry(
-                raw.LogType, raw.FinalText, plain, stackTrace,
+                raw.LogType, condition, plain, stackTrace,
                 raw.Key, raw.Signature, raw.ColorHex, raw.Header, raw.LogSignatureShown,
                 netTag, true, category,
                 raw.Timestamp, _cachedFrame, NextSequence());

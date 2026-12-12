@@ -340,10 +340,11 @@ namespace DebugxLog.Console.Runtime
 
         /// <summary>
         /// Show or hide the in-game console panel, e.g. from your own gesture / hotkey (shake-to-open). Does nothing while
-        /// the console isn't running (disabled via DebugxStaticData.RuntimeConsoleEnabled, DEBUG_X not defined, or before
-        /// the first scene has loaded).
+        /// the console isn't running (disabled via DebugxStaticData.RuntimeConsoleEnabled, or before the first scene has
+        /// loaded). This assembly only compiles with DEBUG_X defined, so wrap calls in <c>#if DEBUG_X</c>.
         /// 显示或隐藏游戏内 Console 面板，例如绑定到自己的手势/热键（摇一摇唤出）。Console 未运行时（通过
-        /// DebugxStaticData.RuntimeConsoleEnabled 关闭、未定义 DEBUG_X，或首个场景加载之前）不做任何事。
+        /// DebugxStaticData.RuntimeConsoleEnabled 关闭，或首个场景加载之前）不做任何事。本程序集只在定义了 DEBUG_X 时编译，
+        /// 调用处请包在 <c>#if DEBUG_X</c> 里。
         /// </summary>
         public static void SetVisible(bool visible)
         {

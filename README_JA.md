@@ -263,18 +263,20 @@ Debugx にはいくつかの固定プリセットメンバーが組み込まれ�
 ### ゲーム内実行時オーバーレイ
 `DebugxRuntimeConsole` は UI Toolkit ベースのゲーム内ログオーバーレイで、実機 / ビルド版で直接ログを閲覧できます。既定では**オフ**で、以下の条件を満たすと自動生成されます：
 
-1. プロジェクトに `DEBUG_X` マクロが追加されている（オーバーレイはマクロがある場合のみコンパイルされます）。
+1. プロジェクトに `DEBUG_X` マクロが追加されている。オーバーレイのアセンブリ `DebugxLog.Console.Runtime.UI` はマクロがある場合のみ、Console の共有層 `DebugxLog.Console` はエディター内かマクロがある場合のみコンパイルされるため、マクロなしのリリースビルドには Console のコードは含まれません。
 2. 実行時オーバーレイスイッチ `DebugxStaticData.RuntimeConsoleEnabled` が有効（既定でオフ）：
    - **エディター Play モード**：`Debugx Console -> Editor` パネルで**ゲーム内 Console を有効化**にチェック（次回 Play 開始時に反映）。
    - **実機 / ビルド版**：エディターのチェックは**ビルドに引き継がれません**。ゲームコードで `DebugxStaticData.RuntimeConsoleEnabled = true` を設定する必要があります（ビルド版の `PlayerPrefs` は初期状態が空で、既定でオフ）。
 
 > [!NOTE]
 > オーバーレイには UI Toolkit Panel Settings アセット `Resources/Debugx/Console` が必要です。**プラグインにこのアセットは同梱済み**なので通常は追加操作は不要です。もし欠落している（除去 / 削除された）場合、オーバーレイは有効化されず Console にヒントを出力します。その場合は任意の `Resources` フォルダー内の `Debugx` サブフォルダーに `Console` という名前の Panel Settings を新規作成すれば OK です（旧バージョンのように `Resources` 直下に置いた `Console` も引き続き認識されます）。
+>
+> Unity はすべての `Resources` フォルダーをビルドに含めるため、`DEBUG_X` なしのリリースビルドにも `Resources/Debugx` 以下のアセット（Panel Settings、テーマ、アイコン）は入ります。Windows 64bit の IL2CPP ビルドで約 630 KB を実測し、その大半はテーマが読み込む UI Toolkit の既定テーマとフォントです。`.unitypackage` で `Assets/` 以下に導入したプロジェクトでこのサイズが気になる場合は、`DEBUG_X` なしのリリース用ブランチで `Resources/Debugx` フォルダーを削除できます。
 
 条件を満たすと、オーバーレイは最初のシーン読み込み後に自動生成され（`DontDestroyOnLoad`）、既定では非表示です。**呼び出し / 収納の方法：**
 - デスクトップ：**バッククォートキー**（`` ` `` / `BackQuote`）を押す。
 - タッチ：画面を**3 本指で同時にタップ**。
-- 共通：画面隅のフローティング **Debugx** ボタン。または、ゲームコードで `DebugxRuntimeConsole.SetVisible(true/false)`（名前空間 `DebugxLog.Console.Runtime`）を呼び、独自のジェスチャー / ホットキーに紐付け。
+- 共通：画面隅のフローティング **Debugx** ボタン。または、ゲームコードで `DebugxRuntimeConsole.SetVisible(true/false)`（名前空間 `DebugxLog.Console.Runtime`）を呼び、独自のジェスチャー / ホットキーに紐付け。このクラスは `DEBUG_X` がある場合にのみ存在するため、呼び出しは `#if DEBUG_X` で囲んでください。囲まないとマクロを外した時点でコンパイルが通らなくなります。
 
 > [!NOTE]
 > バッククォートキーと 3 本指ジェスチャーは旧 **Input Manager** と新 **Input System** のどちらでも使えます。新 Input System のみを有効にしている場合は、シーンに `EventSystem`（Input System UI Input Module 付き）が必要です。ないとオーバーレイのボタンがクリックを受け取りません。
@@ -295,3 +297,4 @@ Debugx にはいくつかの固定プリセットメンバーが組み込まれ�
 > 1. Debugx 機能を有効にするには、プロジェクトにマクロ `DEBUG_X` を追加する必要があります。
 > 2. プラグイン更新後に `DebugxLogger` クラスが生成されない場合は、メニュー `Tools -> Debugx -> Regenerate DebugxLogger Class` で強制的に再生成してください。
 > 3. `2.3.0` より前のバージョンは、フォルダー構成と UPM リンクの変更により通常の更新ができません。旧バージョンを削除してから再インストールしてください。
+> 4. プロジェクトで `Debug.unityLogger.logHandler` を差し替え、ログ文字列の前後に時刻やフレーム番号などのプレフィックス・サフィックスを付けても問題ありません。Debugx Console は引き続き Debugx ログをメンバーごとに識別します。ただし、ログを別スレッドに渡してから出力する `logHandler` はサポートしていません。そのように出力された Debugx ログは Uncategorized（未分類）に入ります。

@@ -277,7 +277,7 @@
             此功能依赖项目侧实现，需要通过 SetServerCheck 方法设置。
             </param>
         </member>
-        <member name="M:DebugxLog.Debugx.DispatchRawLog(UnityEngine.LogType,DebugxLog.DebugxMemberInfo,System.Object,System.String,System.Boolean,System.Boolean,System.Boolean,System.DateTime)">
+        <member name="M:DebugxLog.Debugx.DispatchRawLog(UnityEngine.LogType,DebugxLog.DebugxMemberInfo,System.Object,System.String,System.String,System.Boolean,System.Boolean,System.Boolean,System.DateTime)">
             <summary>
             Build and dispatch the structured raw log to <see cref="E:DebugxLog.Debugx.OnRawLog"/> subscribers. The payload struct is not
             even constructed when there is no subscriber. Subscriber exceptions are isolated so one bad subscriber
@@ -677,10 +677,27 @@
             日志产生时的本地时间。
             </summary>
         </member>
+        <member name="F:DebugxLog.DebugxRawLog.MessageText">
+            <summary>
+            <see cref="F:DebugxLog.DebugxRawLog.RawMessage"/> as text, already computed once by Debugx (empty string for a null message; never null).
+            Use this instead of calling RawMessage.ToString() again, which costs a second conversion and, if ToString() itself
+            logs, prints that log twice.
+            <see cref="F:DebugxLog.DebugxRawLog.RawMessage"/> 的文本形式，Debugx 已经算过一次（message 为 null 时为空串；绝不为 null）。
+            请用它代替再调一次 RawMessage.ToString()：再调一次既多一次转换，ToString() 里若会打日志，那条日志还会多打一遍。
+            </summary>
+        </member>
         <member name="M:DebugxLog.DebugxRawLog.#ctor(System.Int32,System.String,System.String,System.String,System.Boolean,DebugxLog.DebugxLogCategory,UnityEngine.LogType,System.Object,System.String,System.Boolean,System.Boolean,System.Boolean,System.DateTime)">
             <summary>
-            Creates a structured raw log payload. Fields map one-to-one to the members documented above.
-            创建结构化原始日志负载。各参数与上面文档化的字段一一对应。
+            Creates a structured raw log payload. Fields map one-to-one to the members documented above;
+            <see cref="F:DebugxLog.DebugxRawLog.MessageText"/> is computed from <paramref name="rawMessage"/>.
+            创建结构化原始日志负载。各参数与上面文档化的字段一一对应；<see cref="F:DebugxLog.DebugxRawLog.MessageText"/> 由 <paramref name="rawMessage"/> 算出。
+            </summary>
+        </member>
+        <member name="M:DebugxLog.DebugxRawLog.#ctor(System.Int32,System.String,System.String,System.String,System.Boolean,DebugxLog.DebugxLogCategory,UnityEngine.LogType,System.Object,System.String,System.Boolean,System.Boolean,System.Boolean,System.DateTime,System.String)">
+            <summary>
+            Creates a structured raw log payload with the message text (rawMessage.ToString()) already computed as the last
+            argument; a null text is stored as an empty string.
+            创建结构化原始日志负载，最后一个参数是事先算好的 message 文本（rawMessage.ToString()）；传 null 时存为空串。
             </summary>
         </member>
         <member name="T:DebugxLog.IDebugxProjectSettingsAsset">

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -41,10 +42,46 @@ namespace DebugxLog.Console
             ByMemberAndMessage,
         }
 
+        /// <summary>
+        /// A display row's identity (see <see cref="RowIdentity"/>): an entry's SequenceId, or a collapse group's
+        /// (LogType, member key, message). Compared without boxing.
+        /// 显示行的标识（见 <see cref="RowIdentity"/>）：条目的 SequenceId，或折叠组的 (LogType, 成员 key, 消息)。比较时不装箱。
+        /// </summary>
+        public readonly struct RowKey : IEquatable<RowKey>
+        {
+            private readonly long _sequenceId;
+            private readonly LogType _logType;
+            private readonly int _memberKey;
+            private readonly string _text;
+
+            internal RowKey(long sequenceId, LogType logType, int memberKey, string text)
+            {
+                _sequenceId = sequenceId;
+                _logType = logType;
+                _memberKey = memberKey;
+                _text = text;
+            }
+
+            public bool Equals(RowKey other) => _sequenceId == other._sequenceId && _logType == other._logType
+                                                && _memberKey == other._memberKey && string.Equals(_text, other._text);
+
+            public override bool Equals(object obj) => obj is RowKey other && Equals(other);
+
+            public override int GetHashCode()
+            {
+                unchecked
+                {
+                    int h = _sequenceId.GetHashCode();
+                    h = h * 31 + (int)_logType;
+                    h = h * 31 + _memberKey;
+                    return h * 31 + (_text != null ? _text.GetHashCode() : 0);
+                }
+            }
+        }
+
         // Reused across builds to avoid per-refresh allocation of the grouping map.
         // 跨多次构建复用，避免每次刷新分配分组映射表。
-        private readonly Dictionary<(LogType, int, string), int> _index =
-            new Dictionary<(LogType, int, string), int>();
+        private readonly Dictionary<RowKey, int> _index = new Dictionary<RowKey, int>();
 
         /// <summary>
         /// Build display rows from the visible entries into <paramref name="output"/> (cleared first).
@@ -71,7 +108,7 @@ namespace DebugxLog.Console
                 DebugxLogEntry e = visible[i];
                 if (e == null) continue;
 
-                var key = GroupKey(e, mode);
+                RowKey key = RowIdentity(e, mode);
 
                 if (_index.TryGetValue(key, out int rowIndex))
                 {
@@ -87,17 +124,15 @@ namespace DebugxLog.Console
             }
         }
 
-        private static (LogType, int, string) GroupKey(DebugxLogEntry e, Mode mode)
-            => (e.LogType, mode == Mode.ByMemberAndMessage ? e.MemberKey : 0, e.PlainText ?? string.Empty);
-
         /// <summary>
         /// Identity of the row that shows <paramref name="e"/> under <paramref name="mode"/>: the entry itself when not
-        /// collapsing, otherwise its group. Lets a UI keep its selection across rebuilds — a collapsed row's representative
-        /// (its oldest entry) changes whenever that entry is evicted from the buffer.
-        /// 在 <paramref name="mode"/> 下显示 <paramref name="e"/> 的那一行的标识：不折叠时就是条目本身，否则是它所属的组。
-        /// 使 UI 能跨重建保持选中——折叠行的代表条目（组内最旧的条目）被挤出缓冲时就会改变。
+        /// collapsing, otherwise its group (the key <see cref="Build"/> collapses by). Lets a UI keep its selection across
+        /// rebuilds — a collapsed row's representative (its oldest entry) changes whenever that entry is evicted from the buffer.
+        /// 在 <paramref name="mode"/> 下显示 <paramref name="e"/> 的那一行的标识：不折叠时就是条目本身，否则是它所属的组（即
+        /// <see cref="Build"/> 折叠所用的键）。使 UI 能跨重建保持选中——折叠行的代表条目（组内最旧的条目）被挤出缓冲时就会改变。
         /// </summary>
-        public static object RowIdentity(DebugxLogEntry e, Mode mode)
-            => mode == Mode.Off ? (object)e.SequenceId : GroupKey(e, mode);
+        public static RowKey RowIdentity(DebugxLogEntry e, Mode mode) => mode == Mode.Off
+            ? new RowKey(e.SequenceId, default, 0, null)
+            : new RowKey(0, e.LogType, mode == Mode.ByMemberAndMessage ? e.MemberKey : 0, e.PlainText ?? string.Empty);
     }
 }

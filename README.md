@@ -263,18 +263,20 @@ Debugx 内置了几个固定的预设成员，它们的 Key 已保留，请勿�
 ### 游戏内运行时叠层
 `DebugxRuntimeConsole` 是基于 UI Toolkit 的游戏内日志叠层，可在真机 / 打包版本中直接查看日志。它默认**关闭**，需满足以下条件才会自动创建：
 
-1. 项目已添加 `DEBUG_X` 宏（叠层仅在有宏时才会编译进来）。
+1. 项目已添加 `DEBUG_X` 宏。叠层的程序集 `DebugxLog.Console.Runtime.UI` 只在有宏时编译，Console 的共享层 `DebugxLog.Console` 只在编辑器里或有宏时编译，所以不定义宏的正式包里没有 Console 的代码。
 2. 已启用运行时叠层开关 `DebugxStaticData.RuntimeConsoleEnabled`（默认关闭）：
    - **编辑器 Play 模式**：在 `Debugx Console -> Editor` 面板勾选**启用游戏内 Console**（下次进入 Play 时生效）。
    - **真机 / 打包版本**：编辑器里的勾选**不会带进构建**，需在游戏代码中设置 `DebugxStaticData.RuntimeConsoleEnabled = true`（打包版 `PlayerPrefs` 初始为空，默认关闭）。
 
 > [!NOTE]
 > 叠层需要一个 UI Toolkit Panel Settings 资源 `Resources/Debugx/Console`。**插件已内置该资源**，通常无需额外操作；若它缺失（被裁剪 / 删除），叠层不会启用并会在 Console 打印提示，此时在任意 `Resources` 目录下的 `Debugx` 子目录里新建一个命名为 `Console` 的 Panel Settings 即可（旧版本直接放在 `Resources` 下的 `Console` 仍可识别）。
+>
+> Unity 会把所有 `Resources` 目录打进包，所以不定义 `DEBUG_X` 的正式包里仍带着 `Resources/Debugx` 下的资源（Panel Settings、主题和图标）。在 Windows 64 位 IL2CPP 构建里实测约 630 KB，大部分是主题引入的 UI Toolkit 默认主题和字体。以 `.unitypackage` 装在 `Assets/` 下的项目若在意这部分体积，可以在不定义 `DEBUG_X` 的正式包分支里删掉 `Resources/Debugx` 目录。
 
 满足条件后，叠层会在首个场景加载后自动创建（`DontDestroyOnLoad`），默认隐藏。**唤出 / 收起方式：**
 - 桌面端：按**反引号键**（`` ` `` / `BackQuote`）。
 - 触屏端：**三指同时点击**屏幕。
-- 通用：屏幕角落的悬浮 **Debugx** 按钮；或在游戏代码中调用 `DebugxRuntimeConsole.SetVisible(true/false)`（命名空间 `DebugxLog.Console.Runtime`）绑定你自己的手势 / 热键。
+- 通用：屏幕角落的悬浮 **Debugx** 按钮；或在游戏代码中调用 `DebugxRuntimeConsole.SetVisible(true/false)`（命名空间 `DebugxLog.Console.Runtime`）绑定你自己的手势 / 热键。这个类只在有 `DEBUG_X` 宏时存在，调用处要包在 `#if DEBUG_X` 里，否则去掉宏后编译不过。
 
 > [!NOTE]
 > 反引号键与三指手势在旧版 **Input Manager** 与新 **Input System** 下都可用。若项目只启用了新 Input System，场景里需要有一个 `EventSystem`（带 Input System UI Input Module），否则叠层上的按钮收不到点击。
@@ -295,3 +297,4 @@ Debugx 内置了几个固定的预设成员，它们的 Key 已保留，请勿�
 > 1. 必须为项目添加宏 `DEBUG_X` 来启用 Debugx 功能。
 > 2. 在更新插件后如果 `DebugxLogger` 类没有生成，使用菜单 `Tools -> Debugx -> Regenerate DebugxLogger Class` 强制重新生成。
 > 3. 插件在 `2.3.0` 之前的版本因为文件夹结构和 UPM 链接改变，无法正常更新，需要移除旧版本后重新安装。
+> 4. 项目可以替换 `Debug.unityLogger.logHandler`，在日志文本前后加时间、帧号等前缀或后缀，Debugx Console 仍能按成员认出 Debugx 日志。但不支持把日志转到别的线程再输出的 `logHandler`：这样输出的 Debugx 日志会归到 Uncategorized（未分类）。

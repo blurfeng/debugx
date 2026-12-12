@@ -263,18 +263,20 @@ Click **Editor** in the toolbar to expand it. This panel gathers the view option
 ### In-Game Runtime Overlay
 `DebugxRuntimeConsole` is a UI Toolkit-based in-game log overlay for viewing logs directly on device / in builds. It is **off** by default and auto-creates only when the following conditions are met:
 
-1. The project has the `DEBUG_X` macro (the overlay is only compiled in when the macro is present).
+1. The project has the `DEBUG_X` macro. The overlay's assembly `DebugxLog.Console.Runtime.UI` only compiles when the macro is present, and the Console's shared layer `DebugxLog.Console` only compiles in the Editor or when the macro is present, so a release build without the macro carries no Console code.
 2. The runtime-overlay switch `DebugxStaticData.RuntimeConsoleEnabled` is enabled (off by default):
    - **Editor Play mode**: check **Enable in-game Console** in the `Debugx Console -> Editor` panel (takes effect on the next entry into Play).
    - **Device / builds**: the editor checkbox **is not carried into builds**; you must set `DebugxStaticData.RuntimeConsoleEnabled = true` in your game code (a build's `PlayerPrefs` starts empty, off by default).
 
 > [!NOTE]
 > The overlay needs a UI Toolkit Panel Settings asset at `Resources/Debugx/Console`. **The plugin already bundles this asset**, so usually no extra action is needed; if it's missing (stripped / deleted), the overlay won't enable and prints a hint in the Console — in that case just create a Panel Settings named `Console` in a `Debugx` subfolder of any `Resources` folder (a `Console` placed directly under `Resources`, as older versions asked for, is still recognized).
+>
+> Unity packs every `Resources` folder into the build, so a release build without `DEBUG_X` still carries the assets under `Resources/Debugx` (the Panel Settings, the theme and the icons). A Windows 64-bit IL2CPP build measured about 630 KB, most of it the UI Toolkit default theme and font that the theme pulls in. A project that installed the `.unitypackage` under `Assets/` and cares about this size can delete the `Resources/Debugx` folder on its release branch that has no `DEBUG_X`.
 
 Once the conditions are met, the overlay auto-creates after the first scene loads (`DontDestroyOnLoad`), hidden by default. **How to summon / dismiss:**
 - Desktop: press the **backquote key** (`` ` `` / `BackQuote`).
 - Touch: **tap with three fingers** simultaneously on the screen.
-- Universal: the floating **Debugx** button in the corner of the screen; or call `DebugxRuntimeConsole.SetVisible(true/false)` (namespace `DebugxLog.Console.Runtime`) in your game code to bind your own gesture / hotkey.
+- Universal: the floating **Debugx** button in the corner of the screen; or call `DebugxRuntimeConsole.SetVisible(true/false)` (namespace `DebugxLog.Console.Runtime`) in your game code to bind your own gesture / hotkey. This class only exists when `DEBUG_X` is defined, so wrap the call in `#if DEBUG_X`, or the project stops compiling once the macro is removed.
 
 > [!NOTE]
 > The backquote key and three-finger gesture work with both the legacy **Input Manager** and the new **Input System**. If your project only enables the new Input System, the scene needs an `EventSystem` (with an Input System UI Input Module); otherwise the overlay's buttons don't receive clicks.
@@ -295,3 +297,4 @@ The overlay's features are largely the same as the editor version (adapted for t
 > 1. You must add the `DEBUG_X` macro to your project to enable Debugx.
 > 2. If the `DebugxLogger` class isn't generated after updating the plugin, use the menu `Tools -> Debugx -> Regenerate DebugxLogger Class` to force regeneration.
 > 3. Versions before `2.3.0` cannot be updated normally due to changes in folder structure and UPM links — remove the old version and reinstall.
+> 4. A project may replace `Debug.unityLogger.logHandler` and add a prefix or suffix (a time, a frame number) to the log text; the Debugx Console still recognizes Debugx logs by member. A `logHandler` that hands logs to another thread before printing them is not supported: Debugx logs printed that way are grouped under Uncategorized.

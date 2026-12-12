@@ -120,6 +120,7 @@
 // 3.LogOutput 写入 Exception / Assert 时也按 Error 的设置附带堆栈；堆栈另起一行，不再接在消息末尾；堆栈为空时不再多写空行。
 // 4.LogOutput 写文件失败（如磁盘已满）时每次录制只报告一次，且在锁外报告：此前每写一条日志都多一条报错，而这条报错本身带 [Debugx] 标签，又会回到同一个回调。RecordOver 刷盘失败时也会关闭文件并报告，不再把异常抛进 DebugxManager.OnDestroy。
 // 5.新增 LogOutput.Flush()，立即把缓冲中的日志行写入文件；DebugxManager 在应用暂停（如移动端切到后台）时调用，避免后台被杀时丢失最后一段普通日志。
+// 6.DebugxRawLog 新增 MessageText（LogCreator 已算好的 message.ToString()，null 消息为空串），并新增带该参数的构造函数，原构造函数保留。Console 采集器改用它，不再对 message 二次调用 ToString()。
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 #endregion
@@ -740,7 +741,7 @@ namespace DebugxLog
             // 先派发结构化事件（在锁外，避免订阅者回调再打日志导致 _logSb 被重入破坏），再发 Unity 日志。
             // 由此保证「事件 → 同线程紧邻的 logMessageReceived 回调」顺序，支撑 Console 的线程内 FIFO 去重配对。
             if (OnRawLog != null)
-                DispatchRawLog(type, info, message, finalText, showTime, hasNetTag, isServer, now);
+                DispatchRawLog(type, info, message, messageText, finalText, showTime, hasNetTag, isServer, now);
 
             UnityEngine.Debug.unityLogger.Log(type, finalText);
         }
@@ -752,7 +753,7 @@ namespace DebugxLog
         /// 构造并向 <see cref="OnRawLog"/> 订阅者派发结构化原始日志。无订阅者时连负载结构都不构造。
         /// 订阅者异常被隔离，避免单个坏订阅者破坏日志管线或其它订阅者。
         /// </summary>
-        private static void DispatchRawLog(LogType type, DebugxMemberInfo info, object message, string finalText,
+        private static void DispatchRawLog(LogType type, DebugxMemberInfo info, object message, string messageText, string finalText,
             bool showTime, bool netTagShown, bool isServer, DateTime timestamp)
         {
             // Local snapshot to avoid the race between the null check and the invocation if unsubscribed in between.
@@ -788,7 +789,7 @@ namespace DebugxLog
 
             DebugxRawLog rawLog = new DebugxRawLog(
                 key, signature, colorHex, header, logSignatureShown, category,
-                type, message, finalText, netTagShown, showTime, isServer, timestamp);
+                type, message, finalText, netTagShown, showTime, isServer, timestamp, messageText);
 
             try
             {

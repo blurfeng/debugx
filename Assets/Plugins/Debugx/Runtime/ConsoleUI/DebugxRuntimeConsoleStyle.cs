@@ -20,9 +20,6 @@ namespace DebugxLog.Console.Runtime
         // Muted color for hint text such as the "No results" overlay. Lighter than the timestamp gray so it reads as a
         // centered message over the dark panel. 提示文字（如 “No results” 覆盖提示）的柔和色，比时间戳灰更亮，作为深色面板上的居中提示更清晰。
         public static readonly Color HintColor = new Color(0.6f, 0.6f, 0.62f);
-        // Font size of the centered "No results" search-empty overlay (larger than the row text for emphasis).
-        // 搜索无结果居中提示的字号（比行文字更大以突出）。
-        public const float NoResultsFontSize = 20f;
         public static readonly Color OpenButtonBg = new Color(0.15f, 0.15f, 0.16f, 0.80f);
         // Explicit dark button background — the default runtime theme paints buttons light gray, which hides our light
         // text. 显式深色按钮底——默认运行时主题按钮是浅灰底，会盖掉我们的浅色文字。
@@ -43,12 +40,8 @@ namespace DebugxLog.Console.Runtime
         public static readonly Color NetServerColor = new Color(0.45f, 0.75f, 1f);
         public static readonly Color NetClientColor = new Color(0.55f, 0.85f, 0.55f);
 
-        // Search-match highlight: a translucent blue background painted behind matched substrings via a rich-text
-        // <mark> tag. Stored as an RRGGBBAA hex string because <mark=#...> takes a hex color, not a UnityEngine.Color.
-        // Kept in sync with DebugxConsoleStyle.SearchHighlightHex so both Consoles highlight matches the same blue.
-        // 搜索命中高亮：半透明蓝色底，通过富文本 <mark> 标签绘制在命中子串后。以 RRGGBBAA 十六进制字符串存储，
-        // 因为 <mark=#...> 接收的是十六进制颜色而非 UnityEngine.Color。与 DebugxConsoleStyle.SearchHighlightHex 保持一致，使两个 Console 的命中高亮为同一种蓝。
-        public const string SearchHighlightHex = "73BFFF80";
+        // The search-highlight color, the "N+" count threshold and the "No results" font size are shared with the Editor
+        // Console: see ConsoleListUtil. 搜索高亮色、“N+” 计数阈值与 “No results” 字号与 Editor 版共用：见 ConsoleListUtil。
 
         // Mouse-wheel scroll step for the detail/stack ScrollView. UI Toolkit's default wheel step scrolls the detail
         // pane too far per notch; a smaller value gives gentler, near line-by-line scrolling. Tune to taste in-editor.
@@ -63,7 +56,6 @@ namespace DebugxLog.Console.Runtime
         public const float DetailPaneHeightPercent = 35f;
         public const float SeverityBarWidth = 4f;
         public const float TimestampWidth = 56f;
-        public const int CountOverflowThreshold = 999;
 
         // Collapse count badge: a rounded pill behind the duplicate count, matching the Editor Console. Slightly lighter
         // than the panel so the count reads over dark game content.

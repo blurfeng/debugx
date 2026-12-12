@@ -79,8 +79,8 @@ namespace DebugxLog.Console.Editor
         public static readonly float CountIconMarginRight = 2f;
         /// <summary>Opacity for a count button whose type is filtered out. 类型被过滤关闭时计数按钮的不透明度。</summary>
         public static readonly float CountInactiveOpacity = 0.4f;
-        /// <summary>Counts above this show as "N+". 超过此值的计数显示为 “N+”。</summary>
-        public static readonly int CountOverflowThreshold = 999;
+        // The "N+" overflow threshold, the search-highlight color and the "No results" font size are shared with the runtime
+        // Console: see ConsoleListUtil. "N+" 溢出阈值、搜索高亮色与 “No results” 字号与运行时 Console 共用：见 ConsoleListUtil。
 
         // ---- Collapse count badge ----
         /// <summary>Background of the rounded pill drawn behind a collapsed row's duplicate count, like the native Console. A skin-agnostic translucent gray reads on both the dark and light editor skins. 折叠行重复计数后的圆角药丸背景，仿原生 Console。皮肤无关的半透明灰在深/浅皮肤上都清晰。</summary>
@@ -93,22 +93,10 @@ namespace DebugxLog.Console.Editor
         public static readonly float BadgePaddingV = 1f;
 
         // ---- Colors ----
-        /// <summary>
-        /// Search-match highlight: a translucent blue box drawn behind matched substrings in the list rows (IMGUI, see
-        /// DebugxConsoleWindow.DrawRowText). An RRGGBBAA hex string so it matches DebugxRuntimeConsoleStyle.SearchHighlightHex
-        /// (which feeds a &lt;mark=#...&gt; tag) — keep them in sync so both Consoles highlight matches the same blue.
-        /// 搜索命中高亮：在列表行命中子串后绘制的半透明蓝色底块（IMGUI，见 DebugxConsoleWindow.DrawRowText）。用 RRGGBBAA 十六进制
-        /// 字符串，以便与 DebugxRuntimeConsoleStyle.SearchHighlightHex（用于 &lt;mark=#...&gt; 标签）一致——两者需保持同步，
-        /// 使两个 Console 的命中高亮为同一种蓝。
-        /// </summary>
-        public const string SearchHighlightHex = "73BFFF80";
-
         /// <summary>Bottom border color of the editor panel. 编辑面板底部边框颜色。</summary>
         public static Color EditorPanelBorderColor = new Color(0f, 0f, 0f, 0.3f);
         /// <summary>Muted color for hint text. 提示文字的柔和颜色。</summary>
         public static Color HintColor = new Color(0.6f, 0.6f, 0.6f);
-        /// <summary>Font size (px) of the centered "No results" search-empty overlay (larger than the row text for emphasis). Kept in sync with DebugxRuntimeConsoleStyle.NoResultsFontSize. 搜索无结果居中提示的字号（像素，比行文字更大以突出）。与 DebugxRuntimeConsoleStyle.NoResultsFontSize 保持一致。</summary>
-        public static readonly float NoResultsFontSize = 20f;
         /// <summary>Color of the list/detail splitter hairline. Dark gray and static (no hover recolor), like the native Console. 列表/详情分隔线颜色。深灰、静态（悬停不变色），仿原生 Console。</summary>
         public static Color DetailDividerColor = new Color(0.15f, 0.15f, 0.15f, 1f);
         /// <summary>Thickness (px) of the list/detail splitter hairline. Lower = thinner. 列表/详情分隔线的粗细（像素）。越小越细。</summary>

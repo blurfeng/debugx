@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEditor;
 
@@ -29,6 +30,12 @@ namespace DebugxLog.Console.Editor
         // 窗口因域重载被停用时置位；若其实是在关窗，则在 OnDestroy 中清除。
         private const string NativeReloadPendingKey = "DebugxConsole.NativeMirror.ReloadPending";
         private const double NativePollSeconds = 0.5;
+        // A scan waits at least this many times its own duration before the next, keeping the mirror near 5% of the main
+        // thread. Scans are slow while the native Console collapses or searches: each read lifts that filter, and Unity
+        // refilters its whole store (about 40 ms per 100,000 rows).
+        // 两次扫描至少间隔上一次扫描耗时的这么多倍，使镜像约占主线程的 5%。原生 Console 开着折叠或搜索时扫描很慢：每次读取都要解除
+        // 该过滤，Unity 会把整个存储重新过滤一遍（每 10 万行约 40 ms）。
+        private const double NativePollPerScanTime = 20;
 
         // True until the first scan after a domain reload, which reads script rows too (see ScanNativeRows).
         // 在域重载后的第一次扫描之前为 true，那次扫描连脚本行也读取（见 ScanNativeRows）。
@@ -95,6 +102,8 @@ namespace DebugxLog.Console.Editor
             if (total >= 0 && total == _nativeLastTotal) return;
             _nativeLastTotal = total;
             ScanNativeRows();
+            double scanSeconds = EditorApplication.timeSinceStartup - now;
+            _nextNativePoll = now + Math.Max(NativePollSeconds, scanSeconds * NativePollPerScanTime);
         }
 
         private void ScanNativeRows()

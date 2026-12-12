@@ -18,8 +18,9 @@ namespace DebugxLog.Console.Editor
     ///    matching the native console).
     ///  - A compile-looking live entry that is NOT in LogEntries at all (a false positive, or one still being flushed) is
     ///    left as a normal Uncategorized log — shown, never dropped; absorbed later if/when it becomes authoritative.
-    /// Reconciliation runs a few spaced passes after each trigger (enable / compilationFinished / Clear), which closes the
-    /// LogEntries async-flush race that previously made compile errors "sometimes" go missing.
+    /// Reconciliation runs a few spaced passes after each trigger (enable / compilationFinished), which closes the
+    /// LogEntries async-flush race that previously made compile errors "sometimes" go missing. A Clear does not change
+    /// the compile messages in LogEntries, so it re-injects the set mirrored last instead of reading the store again.
     /// All reflection lives in <see cref="EditorLogEntriesMirror"/>; this half is the wiring + buffer reconciliation.
     /// Debugx Console —— 编译日志镜像（对账模型）。脚本编译消息是唯一与 live 日志通道有出入的场景：它们被直接注入内部编辑器控制台
     /// （<c>UnityEditor.LogEntries</c>），且只有“部分”也会出现在 <c>Application.logMessageReceived(Threaded)</c> 上。
@@ -29,22 +30,24 @@ namespace DebugxLog.Console.Editor
     ///    <see cref="LogEntryCategory.Compile"/> 各注入一次。由此把 live 副本“吸收”进唯一的、可随重编译替换的 Compile 表示
     ///    （不重复，修复后旧编译错误也不滞留——与原生一致）。
     ///  - 根本不在 LogEntries 里的“像编译消息”的 live 条目（误判，或正在刷入中）保留为普通“未分类”日志——显示、不丢；之后若成为权威再被吸收。
-    /// 对账在每次触发（启用 / compilationFinished / Clear）后间隔执行数次，堵住此前令编译错误“偶尔”缺失的 LogEntries 异步刷入竞态。
+    /// 对账在每次触发（启用 / compilationFinished）后间隔执行数次，堵住此前令编译错误“偶尔”缺失的 LogEntries 异步刷入竞态。
+    /// Clear 不会改变 LogEntries 里的编译消息，故 Clear 时把上次镜像的集合重新注入，不再重读原生存储。
     /// 反射都在 <see cref="EditorLogEntriesMirror"/> 里；这半边是接线 + 缓冲对账。
     /// </summary>
     public partial class DebugxConsoleWindow
     {
         // Keys of the authoritative compile entries currently mirrored as Compile entries. Compared each pass so a pass
         // that would produce the same set (and has nothing to absorb) leaves the buffer untouched — no churn / no reorder.
-        // Reset on Clear; naturally empty after a domain reload (new window instance).
+        // Naturally empty after a domain reload (new window instance). The entries themselves are kept for a Clear to re-inject.
         // 当前以 Compile 条目镜像的权威编译条目键集。每次对账比较：若产出的集合不变且无待吸收项，则不动缓冲——不刷新、不重排。
-        // Clear 时重置；域重载后自然清空（新窗口实例）。
+        // 域重载后自然清空（新窗口实例）。条目本身也留着，供 Clear 时重新注入。
         private readonly HashSet<string> _mirroredCompileKeys = new HashSet<string>();
+        private List<EditorLogEntriesMirror.Entry> _mirroredCompileEntries = new List<EditorLogEntriesMirror.Entry>();
 
-        // Reconcile passes left after a trigger (enable / compilationFinished / Clear), spaced apart so LogEntries' async
+        // Reconcile passes left after a trigger (enable / compilationFinished), spaced apart so LogEntries' async
         // flush has time to land and the native store isn't re-read every tick. Counted rather than timed: after a domain
         // reload an import can block editor updates for seconds, which used to let a 1 s deadline expire with no pass.
-        // 触发（启用 / compilationFinished / Clear）后剩余的对账次数，相互间隔，使 LogEntries 的异步刷入有时间落地、也不必每帧
+        // 触发（启用 / compilationFinished）后剩余的对账次数，相互间隔，使 LogEntries 的异步刷入有时间落地、也不必每帧
         // 重读原生存储。按次数而非时长计：域重载后的导入可能让编辑器更新停顿数秒，过去 1 秒的期限会在一次都没扫时就过期。
         private int _compileRescanPassesLeft;
         private double _nextCompileRescanTime;
@@ -134,9 +137,15 @@ namespace DebugxLog.Console.Editor
                 e.Category == LogEntryCategory.Compile || IsAbsorbableLiveCompile(e, authTexts));
 
             _mirroredCompileKeys.Clear();
-            foreach (EditorLogEntriesMirror.Entry e in entries)
+            foreach (EditorLogEntriesMirror.Entry e in entries) _mirroredCompileKeys.Add(e.Key);
+            _mirroredCompileEntries = entries;
+            InjectMirroredCompileEntries();
+        }
+
+        private void InjectMirroredCompileEntries()
+        {
+            foreach (EditorLogEntriesMirror.Entry e in _mirroredCompileEntries)
             {
-                _mirroredCompileKeys.Add(e.Key);
                 string stack = (!string.IsNullOrEmpty(e.File) && e.Line > 0) ? $"(at {e.File}:{e.Line})" : null;
                 // Category=Compile marks it for persistence exclusion (re-sourced from LogEntries each reload).
                 // Category=Compile 标记它以便持久化时排除（每次重载由 LogEntries 重新拉取）。
@@ -164,15 +173,17 @@ namespace DebugxLog.Console.Editor
         private static string NormalizeCompileText(string s) => s == null ? string.Empty : s.Trim();
 
         // Called from ClearConsole. Compile errors don't clear themselves (they still exist in LogEntries until fixed), so
-        // after a manual/play/build Clear we must re-mirror them. Clearing the key snapshot alone isn't enough: a plain
-        // Clear fires no compilation event, so reconciliation would stay dormant. Open a rescan window so the next ticks
-        // re-read and re-inject the still-present compile messages.
+        // after a manual/play/build Clear we must re-mirror them. A Clear leaves the compile messages in LogEntries as they
+        // are (the native Clear keeps them too), so re-inject the set mirrored last: re-reading the whole store took seconds
+        // once it held a few hundred thousand rows. They are drained into the buffer at once: a pass still pending (or one a
+        // compile finishing before the next tick arms) replaces the Compile entries in the buffer, and can't reach queued ones.
         // 由 ClearConsole 调用。编译错误不会自行消失（修复前仍存在于 LogEntries），故 手动/进Play/构建 Clear 之后必须重新镜像它们。
-        // 仅清空键快照并不够：单纯的 Clear 不触发任何编译事件，对账会一直休眠。故打开一个重扫窗口，让随后几帧重新读取并重新注入仍存在的编译消息。
+        // Clear 不会改变 LogEntries 里的编译消息（原生 Clear 也保留它们），故直接重新注入上次镜像的集合：原生存储到了几十万行时，
+        // 整库重读要好几秒。注入后立即排空进缓冲：仍待执行的对账（或下一帧之前编译完成所安排的对账）替换的是缓冲里的 Compile 条目，够不着还在队列里的。
         private void ResetCompileMirrorTracking()
         {
-            _mirroredCompileKeys.Clear();
-            RequestCompileRescan();
+            InjectMirroredCompileEntries();
+            _store.Pump();
         }
     }
 }

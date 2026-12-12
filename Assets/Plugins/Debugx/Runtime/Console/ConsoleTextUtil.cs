@@ -39,7 +39,10 @@ namespace DebugxLog.Console
         /// </summary>
         public static string StripRichText(string message)
         {
-            if (string.IsNullOrEmpty(message)) return message;
+            // No '<' means no tag: skip the regex, which runs on every log's producing thread and is interpreted under
+            // IL2CPP (RegexOptions.Compiled has no effect there).
+            // 没有 '<' 就不可能有标签：跳过正则。它在每条日志的产生线程上执行，IL2CPP 下 RegexOptions.Compiled 不生效、只能解释执行。
+            if (string.IsNullOrEmpty(message) || message.IndexOf('<') < 0) return message;
             return _richTextRegex.Replace(message, string.Empty);
         }
 

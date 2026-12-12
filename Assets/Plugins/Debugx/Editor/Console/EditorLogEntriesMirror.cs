@@ -92,6 +92,11 @@ namespace DebugxLog.Console.Editor
         private static MethodInfo _start;     // int StartGettingEntries()  (returns the row count)
         private static MethodInfo _end;       // void EndGettingEntries()
         private static MethodInfo _getEntry;  // bool GetEntryInternal(int, LogEntry)
+        // void GetLinesAndModeFromEntryInternal(int row, int numberOfLines, ref int mode, ref string text) (optional), bound
+        // as a typed delegate: through MethodInfo.Invoke the per-row boxing costs about as much as it saves.
+        // （可选）绑成强类型委托：经 MethodInfo.Invoke 调用时，每行的装箱开销与它省下的差不多。
+        private delegate void LinesAndModeFn(int row, int numberOfLines, ref int mode, ref string text);
+        private static LinesAndModeFn _linesAndMode;
         private static Type _logEntryType;    // UnityEditor.LogEntry
         private static FieldInfo _fMessage;   // string message / condition
         private static FieldInfo _fFile;      // string file
@@ -128,6 +133,10 @@ namespace DebugxLog.Console.Editor
                 _end = logEntries.GetMethod("EndGettingEntries", SFlags, null, Type.EmptyTypes, null);
                 _getEntry = logEntries.GetMethod("GetEntryInternal", SFlags, null,
                     new[] { typeof(int), _logEntryType }, null);
+                MethodInfo linesAndMode = logEntries.GetMethod("GetLinesAndModeFromEntryInternal", SFlags, null,
+                    new[] { typeof(int), typeof(int), typeof(int).MakeByRefType(), typeof(string).MakeByRefType() }, null);
+                if (linesAndMode != null)
+                    _linesAndMode = (LinesAndModeFn)Delegate.CreateDelegate(typeof(LinesAndModeFn), linesAndMode, false);
 
                 _fMessage = _logEntryType.GetField("message", IFlags) ?? _logEntryType.GetField("condition", IFlags);
                 _fFile = _logEntryType.GetField("file", IFlags);
@@ -178,10 +187,10 @@ namespace DebugxLog.Console.Editor
             {
                 for (int i = 0; i < count; i++)
                 {
-                    object logEntry = row(i);
-                    int mode = Convert.ToInt32(_fMode.GetValue(logEntry));
+                    int mode = ModeAt(i, row);
                     if ((mode & CompileMask) == 0) continue;
 
+                    object logEntry = row(i);
                     result.Add(new Entry
                     {
                         Mode = mode,
@@ -243,10 +252,10 @@ namespace DebugxLog.Console.Editor
 
                 for (int i = seen; collect && i < count; i++)
                 {
-                    object logEntry = row(i);
-                    int mode = Convert.ToInt32(_fMode.GetValue(logEntry));
+                    int mode = ModeAt(i, row);
                     if (mode == 0 || (mode & skipMask) != 0) continue;
 
+                    object logEntry = row(i);
                     // The stored message is condition + stack; split where Unity says the stack starts.
                     // 存储的消息是 condition + 堆栈；按 Unity 给出的堆栈起点切开。
                     string msg = MessageOf(logEntry);
@@ -272,10 +281,9 @@ namespace DebugxLog.Console.Editor
                 anc = null;
                 for (int i = count - 1; i >= 0; i--)
                 {
-                    object logEntry = row(i);
-                    if ((Convert.ToInt32(_fMode.GetValue(logEntry)) & CompileMask) != 0) continue;
+                    if ((ModeAt(i, row) & CompileMask) != 0) continue;
                     seen = i + 1;
-                    anc = MessageOf(logEntry);
+                    anc = MessageOf(row(i));
                     break;
                 }
             });
@@ -311,6 +319,20 @@ namespace DebugxLog.Console.Editor
         }
 
         private static string MessageOf(object logEntry) => _fMessage.GetValue(logEntry) as string ?? string.Empty;
+
+        // Mode of row i, for read callbacks of ReadAllRows. GetLinesAndModeFromEntryInternal copies only the row's first
+        // line, not its whole message and stack, so the rows a scan skips (most of them) cost about a fifth. Without it,
+        // the whole row is read, as before. numberOfLines must be at least 1: with 0, Unity leaves mode at 0.
+        // 第 i 行的 mode，供 ReadAllRows 的读取回调使用。GetLinesAndModeFromEntryInternal 只复制该行的第一行文字，不复制整段消息与
+        // 堆栈，故扫描跳过的行（绝大多数）开销约降到五分之一。没有该方法时照旧读取整行。numberOfLines 至少为 1：传 0 时 Unity 不填 mode。
+        private static int ModeAt(int i, Func<int, object> row)
+        {
+            if (_linesAndMode == null) return Convert.ToInt32(_fMode.GetValue(row(i)));
+            int mode = 0;
+            string text = null;
+            _linesAndMode(i, 1, ref mode, ref text);
+            return mode;
+        }
 
         // Same severity mapping as the native Console's row icon. 与原生 Console 行图标相同的严重级别映射。
         private static LogType NativeTypeOf(int mode)
@@ -369,11 +391,14 @@ namespace DebugxLog.Console.Editor
                 started = true;
 
                 var args = new object[2];
+                int loaded = -1; // row already in logEntry: ModeAt's fallback and the caller read the same row. 已读进 logEntry 的行。
                 read(count, i =>
                 {
+                    if (i == loaded) return logEntry;
                     args[0] = i;
                     args[1] = logEntry;
                     _getEntry.Invoke(null, args);
+                    loaded = i;
                     return logEntry;
                 });
                 return true;
