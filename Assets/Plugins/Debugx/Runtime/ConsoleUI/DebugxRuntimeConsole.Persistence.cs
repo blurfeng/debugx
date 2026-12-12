@@ -23,9 +23,9 @@ namespace DebugxLog.Console.Runtime
 
         // Stored through DebugxStaticData: EditorPrefs in the editor, where a game calling PlayerPrefs.DeleteAll() would
         // otherwise wipe them; PlayerPrefs in a build. Values older versions kept in the editor's PlayerPrefs (bools as 0/1)
-        // are still read until overwritten.
+        // are copied into EditorPrefs the first time they are read.
         // 经 DebugxStaticData 存储：编辑器中为 EditorPrefs，否则游戏调用 PlayerPrefs.DeleteAll() 会把它们一起清掉；打包后为 PlayerPrefs。
-        // 旧版本存在编辑器 PlayerPrefs 里的值（布尔存为 0/1）在被覆盖前仍会读取。
+        // 旧版本存在编辑器 PlayerPrefs 里的值（布尔存为 0/1）在第一次读取时复制进 EditorPrefs。
         private static bool PrefGetBool(string key, bool defaultValue) => DebugxStaticData.PlayerPrefsGetBool(key, defaultValue);
         private static void PrefSetBool(string key, bool value) => DebugxStaticData.PlayerPrefsSetBool(key, value);
 

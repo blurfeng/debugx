@@ -617,9 +617,9 @@ namespace DebugxLog.Editor
 
         private static bool Apply()
         {
-            // 仅折叠/展开（_fadeAreaHeaderIsDirty）只改变 UI 折叠态（存于 PlayerPrefs），不改 asset 数据，
+            // 仅折叠/展开（_fadeAreaHeaderIsDirty）只改变 UI 折叠态（存于个人设置），不改 asset 数据，
             // 因此不应触发落盘 + ApplyTo + 重生成代码。只有 asset 数据真正变更（_assetIsDirty）时才做重活。
-            // Fold/expand only changes UI state (stored in PlayerPrefs), not asset data, so it must not trigger
+            // Fold/expand only changes UI state (stored in the per-user settings), not asset data, so it must not trigger
             // a disk write + ApplyTo + codegen. Only do the heavy work when asset data actually changed.
             bool assetChanged = HasUnsavedChanges;
             _assetIsDirty = false;

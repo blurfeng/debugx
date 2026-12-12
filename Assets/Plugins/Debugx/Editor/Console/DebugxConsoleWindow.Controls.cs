@@ -203,8 +203,8 @@ namespace DebugxLog.Console.Editor
             var runtimeConsoleToggle = new Toggle(L("启用游戏内 Console", "Enable in-game Console"))
                 { value = DebugxStaticData.RuntimeConsoleEnabled };
             runtimeConsoleToggle.tooltip = L(
-                "控制游戏内覆盖层 Console 是否在进入 Play 时自建（下次 Play 生效）。默认关闭——编辑器里通常用不到（本窗口已够用）。此勾选只写编辑器的 PlayerPrefs，不影响构建；实机需在游戏代码中置 DebugxStaticData.RuntimeConsoleEnabled = true。",
-                "Whether the in-game overlay Console self-creates on entering Play (applies next Play). Off by default — usually not needed in the Editor (this window covers it). This tick only writes Editor PlayerPrefs and does NOT affect a build; enable it in-build via DebugxStaticData.RuntimeConsoleEnabled = true in game code.");
+                "控制游戏内覆盖层 Console 是否在进入 Play 时自建（下次 Play 生效）。默认关闭——编辑器里通常用不到（本窗口已够用）。此勾选只存在本机本项目的编辑器设置里，不影响构建；实机需在游戏代码中置 DebugxStaticData.RuntimeConsoleEnabled = true。",
+                "Whether the in-game overlay Console self-creates on entering Play (applies next Play). Off by default — usually not needed in the Editor (this window covers it). This tick is only stored in this project's editor settings on this machine and does NOT affect a build; enable it in-build via DebugxStaticData.RuntimeConsoleEnabled = true in game code.");
             runtimeConsoleToggle.RegisterValueChangedCallback(evt => DebugxStaticData.RuntimeConsoleEnabled = evt.newValue);
             runtimeConsoleToggle.style.marginBottom = 6;
             _editorPanel.Add(runtimeConsoleToggle);

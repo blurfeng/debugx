@@ -42,12 +42,13 @@ namespace DebugxLog
         // Per-user settings store. In the editor it is EditorPrefs scoped to this project, not PlayerPrefs: the editor's
         // PlayerPrefs are the game's own, so a game calling PlayerPrefs.DeleteAll() (a typical "reset save") wiped every
         // Debugx setting; EditorPrefs is shared by all projects on the machine, hence the project prefix. A value saved
-        // by an older version in PlayerPrefs is still read until it is overwritten. Builds keep using PlayerPrefs.
+        // by an older version in PlayerPrefs is copied into EditorPrefs the first time it is read, so a later
+        // PlayerPrefs.DeleteAll() can't wipe it either (the PlayerPrefs copy is left alone). Builds keep using PlayerPrefs.
         // Editor values are cached so the settings pages, which write fold states on every GUI event, don't hit the
         // registry each repaint.
         // 个人设置存储。编辑器中为按项目区分的 EditorPrefs，而非 PlayerPrefs：编辑器里的 PlayerPrefs 就是游戏自己的存储，
         // 游戏调用 PlayerPrefs.DeleteAll()（常见的“重置存档”）会清掉 Debugx 的全部设置；EditorPrefs 由本机所有项目共享，故加项目前缀。
-        // 旧版本存在 PlayerPrefs 里的值在被覆盖前仍会读取。打包版本仍用 PlayerPrefs。编辑器中的值有内存缓存，避免设置页每个 GUI
+        // 旧版本存在 PlayerPrefs 里的值在第一次读取时复制进 EditorPrefs，之后 PlayerPrefs.DeleteAll() 也清不掉它（PlayerPrefs 里那份保留不动）。打包版本仍用 PlayerPrefs。编辑器中的值有内存缓存，避免设置页每个 GUI
         // 事件都写折叠状态时反复读写注册表。
 #if UNITY_EDITOR
         private static string _editorKeyPrefix;
@@ -62,17 +63,22 @@ namespace DebugxLog
 
         /// <summary>
         /// Read a per-user int setting: EditorPrefs scoped to this project in the editor (a value an older version kept in
-        /// PlayerPrefs is read until overwritten), PlayerPrefs in a build.
-        /// 读取一个按用户存储的整数设置：编辑器中为按项目区分的 EditorPrefs（旧版本存在 PlayerPrefs 里的值在被覆盖前仍会读取），打包后为 PlayerPrefs。
+        /// PlayerPrefs is copied into EditorPrefs on first read), PlayerPrefs in a build.
+        /// 读取一个按用户存储的整数设置：编辑器中为按项目区分的 EditorPrefs（旧版本存在 PlayerPrefs 里的值在第一次读取时复制进 EditorPrefs），打包后为 PlayerPrefs。
         /// </summary>
         public static int PrefsGetInt(string key, int defaultValue)
         {
 #if UNITY_EDITOR
             if (_editorIntCache.TryGetValue(key, out int cached)) return cached;
             string editorKey = EditorKey(key);
-            int value = UnityEditor.EditorPrefs.HasKey(editorKey)
-                ? UnityEditor.EditorPrefs.GetInt(editorKey, defaultValue)
-                : PlayerPrefs.GetInt(key, defaultValue);
+            int value = defaultValue;
+            if (UnityEditor.EditorPrefs.HasKey(editorKey))
+                value = UnityEditor.EditorPrefs.GetInt(editorKey, defaultValue);
+            else if (PlayerPrefs.HasKey(key))
+            {
+                value = PlayerPrefs.GetInt(key, defaultValue);
+                UnityEditor.EditorPrefs.SetInt(editorKey, value); // migrate the older version's value. 迁移旧版本的值。
+            }
             _editorIntCache[key] = value;
             return value;
 #else
@@ -100,8 +106,13 @@ namespace DebugxLog
 #if UNITY_EDITOR
             string editorKey = EditorKey(key);
             if (UnityEditor.EditorPrefs.HasKey(editorKey)) return UnityEditor.EditorPrefs.GetString(editorKey);
-#endif
+            if (!PlayerPrefs.HasKey(key)) return string.Empty;
+            string legacy = PlayerPrefs.GetString(key);
+            UnityEditor.EditorPrefs.SetString(editorKey, legacy); // migrate the older version's value. 迁移旧版本的值。
+            return legacy;
+#else
             return PlayerPrefs.GetString(key);
+#endif
         }
 
         private static void PrefsSetString(string key, string value)

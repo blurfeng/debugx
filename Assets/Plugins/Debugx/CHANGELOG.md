@@ -50,6 +50,7 @@
 - **Editor Console**: while the native Console has Collapse on, an engine message that repeats is mirrored at once; it used to wait for some other log, since Unity's collapsed counts don't change for a repeat.
 - **Debugx Console** (runtime): in the editor its toolbar settings are kept in EditorPrefs, so a game calling `PlayerPrefs.DeleteAll()` no longer resets them; builds still use PlayerPrefs. Settings saved by an older version are read until overwritten.
 - **Editor Console**: a log captured on another thread while the window reopens after a domain reload no longer gets the same id as one of the kept logs.
+- **Per-user settings** (Preferences > Debugx, the Debugx Console's switches): a value saved by a version before 2.5.0, which kept these settings in the editor's PlayerPrefs, is now copied into the project's EditorPrefs the first time it is read. It used to stay only in PlayerPrefs until changed, so a game calling `PlayerPrefs.DeleteAll()` in the editor still reset it (for example "Enable in-game runtime Console" turned off). Resetting a setting removes the old copy too, so it isn't brought back.
 
 ## [2.5.1] - 2026-12-06
 ### Added
