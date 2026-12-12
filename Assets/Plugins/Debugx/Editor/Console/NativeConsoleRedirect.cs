@@ -36,6 +36,27 @@ namespace DebugxLog.Console.Editor
         // 鼠标下方的视图；刚点击状态栏日志时它就是状态栏（AppStatusBar）。
         private static readonly PropertyInfo MouseOverView = typeof(EditorWindow).Assembly
             .GetType("UnityEditor.GUIView")?.GetProperty("mouseOverView", StaticFlags);
+        // The native Console's own Error Pause flag (the Test Runner uses these too). ConsoleWindow has no managed pause
+        // code: the flag is acted on natively, so it applies whether or not the native window is open.
+        // 原生 Console 自己的 Error Pause 标志（Test Runner 也用这两个方法）。ConsoleWindow 没有托管的暂停代码：该标志由原生代码处理，
+        // 故与原生窗口是否打开无关。
+        private static readonly MethodInfo GetConsoleErrorPause =
+            NativeConsoleType?.GetMethod("GetConsoleErrorPause", StaticFlags, null, Type.EmptyTypes, null);
+        private static readonly MethodInfo SetConsoleErrorPause =
+            NativeConsoleType?.GetMethod("SetConsoleErrorPause", StaticFlags, null, new[] { typeof(bool) }, null);
+
+        /// <summary>Whether the native Error Pause flag could be found. 能否找到原生 Error Pause 标志。</summary>
+        public static bool ErrorPauseAvailable => GetConsoleErrorPause != null && SetConsoleErrorPause != null;
+
+        /// <summary>
+        /// The native Console's Error Pause flag, so the Debugx and native Consoles share one setting. False when unavailable.
+        /// 原生 Console 的 Error Pause 标志，使 Debugx 与原生 Console 共用同一个设置。不可用时为 false。
+        /// </summary>
+        public static bool ErrorPause
+        {
+            get => GetConsoleErrorPause?.Invoke(null, null) is bool on && on;
+            set => SetConsoleErrorPause?.Invoke(null, new object[] { value });
+        }
 
         private static bool _enabled;
 

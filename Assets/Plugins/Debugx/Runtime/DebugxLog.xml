@@ -720,5 +720,14 @@
             记录结束。
             </summary>
         </member>
+        <member name="M:DebugxLog.Tools.LogOutput.Flush">
+             <summary>
+             Write the buffered log lines to the file now. Plain logs are buffered and only warnings/errors flush, so call
+             this when the app may be killed without notice, e.g. when it goes to the background on mobile
+             (DebugxManager does this when the app is paused).
+             立即把缓冲中的日志行写入文件。普通日志会先缓冲，只有警告/错误才刷盘；应用可能被直接杀掉时调用，例如移动端切到后台
+            （DebugxManager 会在应用暂停时调用）。
+             </summary>
+        </member>
     </members>
 </doc>

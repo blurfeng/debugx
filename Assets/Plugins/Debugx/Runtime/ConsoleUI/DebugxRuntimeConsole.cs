@@ -90,7 +90,15 @@ namespace DebugxLog.Console.Runtime
             // User opt-out (Editor Console > Runtime > "Enable in-game runtime Console"): skip self-creation when off.
             // Read once here, so toggling it applies on the next entry to Play. 用户可在 Editor Console > Runtime >
             // “启用游戏内运行时 Console” 关闭：关闭时不自建。此处读取一次，故改动在下次进入 Play 生效。
-            if (!DebugxStaticData.RuntimeConsoleEnabled) return;
+            if (!DebugxStaticData.RuntimeConsoleEnabled)
+            {
+                // Turned off after EarlyCapture ran (e.g. by game code in the first scene's Awake): release its
+                // subscription, which would otherwise keep collecting all run with nobody to pump it.
+                // 在 EarlyCapture 之后被关掉（如首个场景 Awake 里的游戏代码）：释放其订阅，否则它会整局采集却无人 Pump。
+                _earlyStore?.Stop();
+                _earlyStore = null;
+                return;
+            }
 
             PanelSettings panelSettings = Resources.Load<PanelSettings>(PanelSettingsResource)
                                           ?? Resources.Load<PanelSettings>(LegacyPanelSettingsResource);
@@ -232,7 +240,7 @@ namespace DebugxLog.Console.Runtime
             // user actions still refresh at once (ForceRefresh).
             // 列表往上翻时不刷新：缓冲满后每条新日志都会挤掉最旧的一条、让所有行前移，正在看的历史会一直滑走。回到底部后补刷；
             // 用户操作仍立即刷新（ForceRefresh）。
-            if (_uiBuilt && _visible && _stickToBottom
+            if (_uiBuilt && _visible && (_stickToBottom || !ListCanScroll())
                 && Time.unscaledTime - _lastRebuildTime >= RebuildInterval && _store.TryRebuildView())
             {
                 _lastRebuildTime = Time.unscaledTime;

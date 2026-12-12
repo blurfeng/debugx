@@ -722,6 +722,11 @@ namespace DebugxLog.Console.Runtime
             _stickToBottom = value >= s.highValue - 1f;
         }
 
+        // Whether the rows overflow the view, i.e. there is a scroll position to keep. When they all fit (e.g. a filter shrank
+        // the list while it was scrolled to the very top), no scroll event fires to resume tailing, so the list would freeze.
+        // 行是否超出视图，即是否存在要保住的滚动位置。全部放得下时（如滚到最顶后过滤把列表缩短），不会触发滚动事件来恢复尾随，列表会冻结。
+        private bool ListCanScroll() => _listScroll != null && _listScroll.verticalScroller.highValue >= 1f;
+
         private void UpdateCounts()
         {
             LogStatistics s = _store.Statistics;

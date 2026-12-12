@@ -98,7 +98,6 @@ namespace DebugxLog.Console.Editor
         private bool _clearOnPlay = true;
         private bool _clearOnRecompile = true;
         private bool _clearOnBuild = true;
-        private bool _errorPause;
         private bool _chineseUi; // false = English (default). UI language, independent of system language. 默认英文，独立于系统语言。
 
         // Cached severity icons (loaded from the plugin Resources; shared by list rows and count buttons).
@@ -113,7 +112,6 @@ namespace DebugxLog.Console.Editor
         {
             _store = new DebugxLogStore(BufferCapacityPref);
             LoadPrefs();
-            _store.Collector.EntryProduced += OnEntryForErrorPause;
             _store.Start();
             RestorePersistedLogs(); // repopulate the fresh buffer with logs kept across the domain reload. 用跨域重载留存的日志重新填充新缓冲。
             EnableNativeMirror();   // after the restore: restored entries are already paired. 在恢复之后：恢复的条目已配对过。
@@ -132,11 +130,7 @@ namespace DebugxLog.Console.Editor
             // 转存日志以熬过即将到来的域重载/关窗。加保护：若它抛异常（如内存不足），下面的取消订阅会被跳过，关掉的窗口会一直采集。
             try { FlushNativeMirror(); SavePersistedLogs(); }
             catch (Exception ex) { Debug.LogError("[Debugx] Console could not keep its logs across the reload: " + ex.Message); }
-            if (_store != null)
-            {
-                _store.Collector.EntryProduced -= OnEntryForErrorPause;
-                _store.Stop();
-            }
+            if (_store != null) _store.Stop();
             EditorApplication.update -= OnEditorUpdate;
             EditorApplication.playModeStateChanged -= OnPlayModeChanged;
             CompilationPipeline.compilationStarted -= OnCompilationStarted;
@@ -149,6 +143,9 @@ namespace DebugxLog.Console.Editor
         // closed are not picked up when it opens again, so drop the reload mark FlushNativeMirror just set.
         // 关窗时调用；域重载只会停用窗口，不会走到这里。窗口关着期间的日志在重新打开时不补抓，故去掉 FlushNativeMirror 刚设下的重载标记。
         private void OnDestroy() => SessionState.EraseBool(NativeReloadPendingKey);
+
+        // The native Console (or the Test Runner) may have changed Error Pause meanwhile. 原生 Console（或 Test Runner）可能已改过 Error Pause。
+        private void OnFocus() => _errorPauseToggle?.SetValueWithoutNotify(NativeConsoleRedirect.ErrorPause);
 
         public void CreateGUI()
         {
@@ -244,11 +241,11 @@ namespace DebugxLog.Console.Editor
             });
             leftGroup.Add(_collapseToggle);
 
-            _errorPauseToggle = MakeToggle(string.Empty, _errorPause, evt =>
-            {
-                _errorPause = evt.newValue;
-                SavePrefs();
-            });
+            // The native Console's own flag: the two Consoles can't disagree, and errors pause play even while this window
+            // is closed, like the native Console. 直接用原生 Console 的标志：两个 Console 不会各管各的，且本窗口关着时遇错也会暂停，与原生一致。
+            _errorPauseToggle = MakeToggle(string.Empty, NativeConsoleRedirect.ErrorPause,
+                evt => NativeConsoleRedirect.ErrorPause = evt.newValue);
+            _errorPauseToggle.SetEnabled(NativeConsoleRedirect.ErrorPauseAvailable);
             leftGroup.Add(_errorPauseToggle);
 
             // Members dropdown, then the Editor toggle to its right, sit in the LEFT group before the search.
@@ -803,6 +800,18 @@ namespace DebugxLog.Console.Editor
             // 限频，且隐藏时跳过：用户操作仍经 ForceRefresh 立即刷新。
             double now = EditorApplication.timeSinceStartup;
             if (!_isVisible || now - _lastRebuildTime < RebuildInterval) return;
+
+            // Reading history in a full buffer: every new log evicts the oldest and shifts every row, so the rows being read
+            // would keep sliding away. Only the counts follow; the list catches up once scrolled back to the bottom.
+            // 缓冲已满时上翻查看历史：每条新日志都会挤掉最旧的一条、让所有行前移，正在看的行会一直滑走。此时只更新计数，滚回底部后列表再补刷。
+            if (!_stickToBottom && ListCanScroll() && _store.Buffer.Count >= _store.Capacity)
+            {
+                _lastRebuildTime = now;
+                _store.Statistics.Recompute(_store.Buffer);
+                UpdateCounts();
+                return;
+            }
+
             if (_store.TryRebuildView())
             {
                 _lastRebuildTime = now;
@@ -1020,6 +1029,11 @@ namespace DebugxLog.Console.Editor
             Scroller s = _listScroll.verticalScroller;
             _stickToBottom = value >= s.highValue - 1f; // at (or within 1px of) the bottom. 处于（或距）底部 1px 内。
         }
+
+        // Whether the rows overflow the view, i.e. there is a scroll position to lose. When they all fit, no scroll event
+        // fires to resume tailing, so a list paused off the bottom would stay frozen.
+        // 行是否超出视图，即是否存在会丢失的滚动位置。全部放得下时不会触发滚动事件来恢复尾随，停在非底部的列表会一直冻结。
+        private bool ListCanScroll() => _listScroll != null && _listScroll.verticalScroller.highValue >= 1f;
 
         private void UpdateCounts()
         {
@@ -1388,13 +1402,6 @@ namespace DebugxLog.Console.Editor
                 OpenSource(target.FilePath, target.Line);
         }
 
-        private void OnEntryForErrorPause(DebugxLogEntry entry)
-        {
-            if (!_errorPause || !Application.isPlaying) return;
-            if (LogStatistics.SeverityOf(entry.LogType) == LogSeverity.Error)
-                EditorApplication.isPaused = true;
-        }
-
         private void OnPlayModeChanged(PlayModeStateChange state)
         {
             // Clear when LEAVING edit mode (like the native Console), not on EnteredPlayMode: that fires after Awake/OnEnable,
@@ -1484,7 +1491,13 @@ namespace DebugxLog.Console.Editor
             _clearOnPlay = EditorPrefs.GetBool(PrefPrefix + "ClearOnPlay", true);
             _clearOnRecompile = EditorPrefs.GetBool(PrefPrefix + "ClearOnRecompile", true);
             _clearOnBuild = EditorPrefs.GetBool(PrefPrefix + "ClearOnBuild", true);
-            _errorPause = EditorPrefs.GetBool(PrefPrefix + "ErrorPause", false);
+            // Older versions kept Error Pause as this window's own setting; carry an enabled one over to the native flag, once.
+            // 旧版本把 Error Pause 存为本窗口自己的设置；若曾开启，一次性迁移到原生标志。
+            if (EditorPrefs.HasKey(PrefPrefix + "ErrorPause"))
+            {
+                if (EditorPrefs.GetBool(PrefPrefix + "ErrorPause", false)) NativeConsoleRedirect.ErrorPause = true;
+                EditorPrefs.DeleteKey(PrefPrefix + "ErrorPause");
+            }
             _chineseUi = EditorPrefs.GetBool(PrefPrefix + "LangChinese", false); // default English. 默认英文。
             // Default to the field initializers (set in the ViewOptions partial) so changing those changes first-run defaults.
             // 默认取字段初始值（在 ViewOptions partial 里设定），改字段即改首次运行默认值。
@@ -1502,7 +1515,6 @@ namespace DebugxLog.Console.Editor
             EditorPrefs.SetBool(PrefPrefix + "ClearOnPlay", _clearOnPlay);
             EditorPrefs.SetBool(PrefPrefix + "ClearOnRecompile", _clearOnRecompile);
             EditorPrefs.SetBool(PrefPrefix + "ClearOnBuild", _clearOnBuild);
-            EditorPrefs.SetBool(PrefPrefix + "ErrorPause", _errorPause);
             EditorPrefs.SetBool(PrefPrefix + "LangChinese", _chineseUi);
             EditorPrefs.SetBool(PrefPrefix + "ShowTimestamp", _showTimestamp);
             EditorPrefs.SetBool(PrefPrefix + "StackScriptOnly", _stackScriptOnly);

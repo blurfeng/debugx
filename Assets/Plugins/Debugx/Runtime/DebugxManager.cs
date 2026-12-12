@@ -166,6 +166,14 @@ namespace DebugxLog
 #endif
         }
 
+        // A mobile app sent to the background can be killed without OnDestroy running: write the buffered log lines out
+        // first (plain logs are buffered; only warnings/errors flush on their own).
+        // 移动端切到后台后可能不经 OnDestroy 就被杀掉：先把缓冲中的日志行写出去（普通日志会先缓冲，只有警告/错误会自行刷盘）。
+        private void OnApplicationPause(bool pause)
+        {
+            if (pause && _instance == this) LogOutput.Flush();
+        }
+
         private void OnDestroy()
         {
             if (_instance != this) return; // a duplicate removed in Awake. 在 Awake 中被移除的重复实例。

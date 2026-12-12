@@ -217,14 +217,16 @@ namespace DebugxLog.Console.Editor
         /// Read the native-only entries appended since a cursor: engine messages (e.g. a graphics-thread assert) that Unity
         /// writes only into the editor console and never raises on <c>Application.logMessageReceived(Threaded)</c>.
         /// Scripting and compile rows are skipped (they reach the Console another way). <paramref name="rowsSeen"/> +
-        /// <paramref name="anchor"/> (message of the last row read) form the cursor and are advanced to the end; a cursor
-        /// that no longer fits (the native store was cleared since) restarts from row 0. With <paramref name="collect"/>
+        /// <paramref name="anchor"/> (the last row read that is not a compile message, see ResumeIndex) form the cursor and
+        /// are advanced to the end; rows deleted before the anchor are tolerated, while a store cleared since restarts from
+        /// row 0. With <paramref name="collect"/>
         /// false only the cursor moves. With <paramref name="includeScripting"/> script rows are returned too (only compile
         /// rows are skipped): for the first scan after a domain reload, whose script rows never reached the Console's log
         /// callback. Returns null when the internal API is unavailable. Main thread only.
         /// 读取自游标以来新增的“纯原生”条目：Unity 只写进编辑器控制台、从不经 <c>Application.logMessageReceived(Threaded)</c>
         /// 发出的引擎消息（如图形线程的断言）。脚本与编译行被跳过（它们另有途径到达 Console）。<paramref name="rowsSeen"/> +
-        /// <paramref name="anchor"/>（最后读到那行的消息）构成游标，并前移到末尾；游标对不上（其后原生存储被清空过）时从第 0 行重来。
+        /// <paramref name="anchor"/>（最后读到的非编译行的消息，见 ResumeIndex）构成游标，并前移到末尾；锚点之前有行被删掉时可以接着读，
+        /// 其后原生存储被清空过则从第 0 行重来。
         /// <paramref name="collect"/> 为 false 时只移动游标。<paramref name="includeScripting"/> 为 true 时脚本行也返回（只跳过编译行）：
         /// 用于域重载后的第一次扫描，那段时间的脚本行没有到达 Console 的日志回调。内部 API 不可用时返回 null。仅主线程。
         /// </summary>
@@ -237,10 +239,7 @@ namespace DebugxLog.Console.Editor
             int skipMask = includeScripting ? CompileMask : ScriptingMask | CompileMask;
             bool ok = ReadAllRows((count, row) =>
             {
-                // shortcut: a clear followed by an identical message landing on the same row index goes unnoticed; a
-                // native-side clear id would be exact, but LogEntries exposes none.
-                // 捷径：若清空后恰有相同消息落在同一行号，则察觉不到；原生侧若有清空序号可精确判断，但 LogEntries 未提供。
-                if (seen > count || (seen > 0 && MessageOf(row(seen - 1)) != anc)) seen = 0;
+                seen = ResumeIndex(count, row, seen, anc);
 
                 for (int i = seen; collect && i < count; i++)
                 {
@@ -265,14 +264,50 @@ namespace DebugxLog.Console.Editor
                     });
                 }
 
-                seen = count;
-                anc = count > 0 ? MessageOf(row(count - 1)) : null;
+                // New cursor: just past the last row that is not a compile message. Unity replaces compile messages in place
+                // on every compile (Debug.RemoveLogEntriesByIdentifier); as the anchor they would vanish and restart the read.
+                // 新游标：最后一条非编译行之后。Unity 每次编译都会原地替换编译消息（Debug.RemoveLogEntriesByIdentifier）；
+                // 若用它们作锚点，锚点会消失，导致从头重读。
+                seen = 0;
+                anc = null;
+                for (int i = count - 1; i >= 0; i--)
+                {
+                    object logEntry = row(i);
+                    if ((Convert.ToInt32(_fMode.GetValue(logEntry)) & CompileMask) != 0) continue;
+                    seen = i + 1;
+                    anc = MessageOf(logEntry);
+                    break;
+                }
             });
             if (!ok) return null;
 
             rowsSeen = seen;
             anchor = anc;
             return result;
+        }
+
+        // Rows searched back for a moved anchor; past this the read starts over, as before. 为找回移动过的锚点往前查找的行数上限；
+        // 超过则像以前一样从头读。
+        private const int AnchorSearchLimit = 2000;
+
+        // Where to resume reading: just past the anchor. It is looked for at its old index first, then further back, since rows
+        // deleted before it (compile messages replaced in place) move it back; not found means the store was cleared since,
+        // so the read starts over from row 0.
+        // shortcut: a copy of the anchor message at or before its old index (a clear followed by the same message, or a spammed
+        // message) is taken for the anchor and the native rows before it are skipped; an exact row id would avoid that, but
+        // LogEntries exposes none.
+        // 从哪里继续读：锚点之后。先在它原来的行号找，再往前找，因为它之前被删掉的行（被原地替换的编译消息）会让它前移；找不到说明
+        // 其后原生存储被清空过，从第 0 行重读。
+        // 捷径：若锚点原位置或其之前出现了同样的消息（清空后又打了同一条，或刷屏消息），会被当成锚点，并跳过它之前的原生行；
+        // 原生若提供精确的行 id 可避免，但 LogEntries 没有。
+        private static int ResumeIndex(int count, Func<int, object> row, int seen, string anchor)
+        {
+            if (seen <= 0) return 0;
+            string target = anchor ?? string.Empty;
+            int from = Math.Min(seen, count) - 1;
+            for (int i = from; i >= 0 && i > from - AnchorSearchLimit; i--)
+                if (MessageOf(row(i)) == target) return i + 1;
+            return 0;
         }
 
         private static string MessageOf(object logEntry) => _fMessage.GetValue(logEntry) as string ?? string.Empty;

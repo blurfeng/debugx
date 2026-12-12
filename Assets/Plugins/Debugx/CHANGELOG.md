@@ -1,11 +1,23 @@
 # Changelog
 
 ## [Unreleased]
+### Added
+- `LogOutput.Flush()` writes the buffered log lines to the file right away. `DebugxManager` calls it when the app is paused, so a mobile app killed in the background keeps its last plain logs (only warnings and errors were flushed at once). (`DebugxLog.dll` 2.4.0.3)
+
+### Changed
+- **Editor Console**: Error Pause now reads and sets the native Console's own Error Pause flag instead of a separate Debugx setting. The two could disagree: an Error Pause turned on in the native Console kept pausing play with the Debugx toggle off, and could not be reached while "Replace Native Console" closed the native window. Messages mirrored in from Unity's own console store (compile and engine messages) no longer pause play a second time. A Debugx Error Pause that was on is carried over to the native flag once.
+
 ### Fixed
 - **DebugxManager**: a `DebugxManager` subclass placed in the first scene gets its `Create()` called again. Since 2.5.0 the manager registered itself in `Awake`, which runs before the after-scene-load check, so the check found a manager and skipped `Create()`: the documented extension point never ran.
 - **`Debugx.SetServerCheck`**: an exception thrown by the check no longer escapes from `Debugx.Log` into the calling code (for example `NetworkManager.Singleton.IsServer` after the network manager was destroyed). The log is printed without the network tag, and a warning is shown once per run. Passing `null` now clears the check, and it is also cleared when the run ends, so with domain reload disabled the previous run's check no longer carries over: set it again in every run. (`DebugxLog.dll` 2.4.0.3)
 - **Log file output**: exceptions and assertions now get their stack trace when error stack traces are on (only `Log` / `Warning` / `Error` were handled), and the stack trace starts on its own line instead of running on from the end of the message. An empty stack trace no longer adds a blank line. (`DebugxLog.dll` 2.4.0.3)
 - **Editor Console**: logs and exceptions raised during a domain reload, such as from `[InitializeOnLoad]` code, now show up. They are logged before the window subscribes again, and the native-log mirror skipped every row logged by scripts, assuming the log callback had delivered it. The first scan after a reload now reads those rows too, and skips the ones that did arrive through the callback.
+- **Log file output**: a write failure, such as a full disk, is reported once per recording instead of adding an error for every line; that error was itself a Debugx log and came straight back into the failing writer. Stopping the recording no longer throws into `DebugxManager.OnDestroy` when the final flush fails. (`DebugxLog.dll` 2.4.0.3)
+- **Runtime Console**: when `RuntimeConsoleEnabled` is turned off during startup (for example by game code in the first scene's `Awake`), the early log capture is now released. It kept collecting for the whole session, up to 20,000 queued logs that were never shown.
+- **Runtime Console**: the list no longer stops showing new logs after it was scrolled to the very top and a search or filter then left fewer rows than fit on screen (no scroll event fired to resume following new logs).
+- **Editor Console**: once the buffer is full, a list scrolled up to read older logs no longer keeps sliding as new logs evict the oldest. The counts keep updating, and the list catches up when scrolled back to the bottom (the runtime Console got this fix in 2.5.0).
+- **Editor Console**: the native-log mirror no longer adds earlier engine and import messages a second time after Unity replaces its compile messages in place (on every compile, when the native Console's Clear on Recompile is off). Its read position now follows the last message that isn't a compile message, which compiling doesn't remove.
+- **Debugx Console** (Editor and runtime): cutting a very long message no longer stops at a plain `<` (as in `hp < 0`) well before the limit, and it closes the tags left open, so a long member log no longer shows `<color=…>` as raw text in the Editor list.
 
 ## [2.5.1] - 2026-12-06
 ### Added

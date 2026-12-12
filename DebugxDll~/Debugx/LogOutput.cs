@@ -43,6 +43,9 @@ namespace DebugxLog.Tools
         // Set in RecordStart (main thread). Time.frameCount may only be read there; other threads' lines get "-".
         // 在 RecordStart（主线程）中记录。Time.frameCount 只能在主线程读取；其他线程的行写 "-"。
         private static int _mainThreadId;
+        // A write failure (e.g. a full disk) is reported once per recording, see FirstWriteError. Guarded by _locker.
+        // 写入失败（如磁盘已满）每次录制只报告一次，见 FirstWriteError。由 _locker 保护。
+        private static bool _writeFailureReported;
 
         // Regular expression used to trim color code.
         // 用于裁剪color代码的正则表达式。
@@ -120,6 +123,7 @@ namespace DebugxLog.Tools
                     // 关闭自动刷盘，避免每条日志一次同步磁盘写；Log 级别缓冲，Warning/Error 及 RecordOver 时显式 Flush。
                     // Disable auto-flush to avoid a sync disk write per line; plain logs buffer, warnings/errors and RecordOver flush explicitly.
                     _writer.AutoFlush = false;
+                    _writeFailureReported = false;
                     _savePath = savePath;
                 }
             }
@@ -160,18 +164,24 @@ namespace DebugxLog.Tools
             // Close the writer and clear _savePath inside _locker so an in-flight LogCallBack cannot write to a disposed
             // stream. Once _savePath is cleared, any later LogCallBack stops touching the file.
             string savePath;
+            string writeError = null;
             lock (_locker)
             {
                 if (_writer != null)
                 {
-                    _writer.Flush();
-                    _writer.Dispose();
+                    // Dispose flushes, and closes the file even when that flush fails (e.g. disk full), so the failure is
+                    // reported instead of escaping into the caller (DebugxManager.OnDestroy).
+                    // Dispose 会刷盘，且即使刷盘失败（如磁盘已满）也会关闭文件；失败被报告，而不是抛进调用方（DebugxManager.OnDestroy）。
+                    try { _writer.Dispose(); }
+                    catch (Exception ex) { writeError = FirstWriteError(ex); }
                     _writer = null;
                 }
 
                 savePath = _savePath;
                 _savePath = null;
             }
+
+            ReportWriteError(writeError);
 
             try
             {
@@ -257,6 +267,7 @@ namespace DebugxLog.Tools
             if (!RecordAllNonDebugxLogs
                 && message.IndexOf(DebugxProjectSettings.DebugxTag, StringComparison.Ordinal) < 0) return;
 
+            string writeError = null;
             lock (_locker)
             {
                 // Trim color code.
@@ -300,12 +311,58 @@ namespace DebugxLog.Tools
                     }
                     catch (Exception ex)
                     {
-                        UnityEngine.Debug.LogError("[Debugx] LogOutput 写入失败。" + ex.Message);
+                        writeError = FirstWriteError(ex);
                     }
 
                     _logBuilder.Length = 0;
                 }
             }
+
+            // Outside the lock: the report is itself a [Debugx] log, which comes straight back into this callback.
+            // 在锁外报告：这条报告本身也是 [Debugx] 日志，会立刻回到本回调。
+            ReportWriteError(writeError);
+        }
+
+        /// <summary>
+        /// Write the buffered log lines to the file now. Plain logs are buffered and only warnings/errors flush, so call
+        /// this when the app may be killed without notice, e.g. when it goes to the background on mobile
+        /// (DebugxManager does this when the app is paused).
+        /// 立即把缓冲中的日志行写入文件。普通日志会先缓冲，只有警告/错误才刷盘；应用可能被直接杀掉时调用，例如移动端切到后台
+        ///（DebugxManager 会在应用暂停时调用）。
+        /// </summary>
+        public static void Flush()
+        {
+            string writeError = null;
+            lock (_locker)
+            {
+                try
+                {
+                    if (_writer != null) _writer.Flush();
+                }
+                catch (Exception ex)
+                {
+                    writeError = FirstWriteError(ex);
+                }
+            }
+
+            ReportWriteError(writeError);
+        }
+
+        // Call inside _locker. The text to report for this failure, or null when this recording already reported one: with
+        // a full disk every line fails, and a report per line would bury everything else.
+        // 在 _locker 内调用。返回本次失败要报告的文本；本次录制已报告过则返回 null：磁盘满时每一行都会失败，每行都报会淹没其他日志。
+        private static string FirstWriteError(Exception ex)
+        {
+            if (_writeFailureReported) return null;
+            _writeFailureReported = true;
+            return ex.Message;
+        }
+
+        // Call outside _locker. 在 _locker 外调用。
+        private static void ReportWriteError(string writeError)
+        {
+            if (writeError != null)
+                UnityEngine.Debug.LogError("[Debugx] LogOutput 写入失败，本次录制不再重复提示。 Writing the log file failed (reported once per recording). " + writeError);
         }
     }
 }

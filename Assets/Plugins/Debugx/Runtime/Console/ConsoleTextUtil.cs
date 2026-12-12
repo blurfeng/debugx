@@ -62,20 +62,49 @@ namespace DebugxLog.Console
         public const int DetailTextMaxLength = 10000;
 
         /// <summary>
-        /// At most <paramref name="maxLength"/> characters of <paramref name="richText"/> (plus "…" when cut), never cutting
-        /// through a rich-text tag. A log carrying a huge payload (JSON, a dump) would otherwise become one giant label that
-        /// is rebuilt on every bind / repaint (and past ~16k glyphs exceeds UI Toolkit's per-element vertex limit).
-        /// 最多保留 <paramref name="richText"/> 的 <paramref name="maxLength"/> 个字符（截断时加 "…"），不会从富文本标签中间截断。
+        /// At most <paramref name="maxLength"/> characters of <paramref name="richText"/> (when cut, plus "…" and the closing
+        /// tags of the tags left open), never cutting through a rich-text tag. A log carrying a huge payload (JSON, a dump)
+        /// would otherwise become one giant label that is rebuilt on every bind / repaint (and past ~16k glyphs exceeds UI
+        /// Toolkit's per-element vertex limit).
+        /// 最多保留 <paramref name="richText"/> 的 <paramref name="maxLength"/> 个字符（截断时再加 "…"，以及仍未闭合标签的闭合标签），
+        /// 不会从富文本标签中间截断。
         /// 否则携带超大内容（JSON、转储）的日志会变成一个巨型标签，每次绑定/重绘都要重建（超过约 1.6 万字形还会超出 UI Toolkit 单元素顶点上限）。
         /// </summary>
         public static string Truncate(string richText, int maxLength)
         {
             if (string.IsNullOrEmpty(richText) || richText.Length <= maxLength) return richText;
 
+            // Walk to the cut skipping whole recognized tags only (a literal '<', as in "hp < 0", is text), so the cut never
+            // splits a tag; note the tags still open there and close them after "…": IMGUI (the Editor's list rows) shows an
+            // unclosed tag as raw text.
+            // 走到截断点，只整段跳过已识别的标签（字面量 '<'，如 "hp < 0"，是普通文本），使截断不会切开标签；记下截断处仍未闭合的标签，
+            // 在 "…" 之后补上闭合：IMGUI（Editor 的列表行）会把未闭合的标签原样显示出来。
             int cut = maxLength;
-            int open = richText.LastIndexOf('<', cut - 1);
-            if (open >= 0 && richText.IndexOf('>', open) >= cut) cut = open; // don't cut a tag in half. 不把标签截成两半。
-            return richText.Substring(0, cut) + "…";
+            List<string> open = null;
+            for (int i = 0; i < cut;)
+            {
+                int len = RichTagLengthAt(richText, i);
+                if (len == 0) { i++; continue; }
+                if (i + len > cut) { cut = i; break; } // don't cut a tag in half. 不把标签截成两半。
+
+                if (richText[i + 1] == '/')
+                {
+                    if (open != null && open.Count > 0) open.RemoveAt(open.Count - 1);
+                }
+                else
+                {
+                    int nameEnd = i + 1;
+                    while (richText[nameEnd] != '=' && richText[nameEnd] != '>') nameEnd++;
+                    (open ?? (open = new List<string>())).Add(richText.Substring(i + 1, nameEnd - i - 1));
+                }
+                i += len;
+            }
+
+            var sb = new StringBuilder(cut + 16);
+            sb.Append(richText, 0, cut).Append('…');
+            if (open != null)
+                for (int k = open.Count - 1; k >= 0; k--) sb.Append("</").Append(open[k]).Append('>');
+            return sb.ToString();
         }
 
         /// <summary>
