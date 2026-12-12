@@ -41,7 +41,7 @@ namespace DebugxLog.Console.Runtime
 
             if (_store != null)
                 _store.CollapseMode = PrefGetBool(PrefPrefix + "Collapse", _store.CollapseMode != LogCollapser.Mode.Off)
-                    ? LogCollapser.Mode.ByMessage
+                    ? LogCollapser.Mode.ByMemberAndMessage
                     : LogCollapser.Mode.Off;
         }
 

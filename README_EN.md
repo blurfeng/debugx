@@ -231,7 +231,7 @@ Open it via `Window -> Debugx -> DebugxConsole`. For convenience you can dock it
 ### Toolbar & Filtering
 From left to right the toolbar provides the following controls (secondary controls auto-hide by priority when the window is too narrow):
 - **Clear**: clear logs immediately. Its dropdown to the right lets you check **auto-clear timings** — on entering Play / on recompile / on build (all on by default, matching the native Console).
-- **Collapse**: collapse repeated logs with identical content, showing the count as a badge on the right.
+- **Collapse**: collapse repeated logs from the same member with identical content, showing the count as a badge on the right.
 - **Error Pause**: pause playback when an Error / exception occurs (Play mode only).
 - **Members**: filter by member, multi-select; includes `All`, each member's `[key] signature`, plus the `Admin` / `Unregistered` / `Uncategorized` pseudo-members.
 - **Editor**: show / hide the expandable [Editor Panel](#editor-panel) below — the view options, in-game Console toggle, runtime switches, test toggles and UI language all live there.

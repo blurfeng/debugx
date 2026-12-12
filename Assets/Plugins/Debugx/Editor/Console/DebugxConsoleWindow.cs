@@ -235,7 +235,7 @@ namespace DebugxLog.Console.Editor
 
             _collapseToggle = MakeToggle(string.Empty, CollapseFromPrefs(), evt =>
             {
-                _store.CollapseMode = evt.newValue ? LogCollapser.Mode.ByMessage : LogCollapser.Mode.Off;
+                _store.CollapseMode = evt.newValue ? LogCollapser.Mode.ByMemberAndMessage : LogCollapser.Mode.Off;
                 SavePrefs();
                 ForceRefresh();
             });
@@ -1503,7 +1503,7 @@ namespace DebugxLog.Console.Editor
             // 默认取字段初始值（在 ViewOptions partial 里设定），改字段即改首次运行默认值。
             _showTimestamp = EditorPrefs.GetBool(PrefPrefix + "ShowTimestamp", _showTimestamp);
             _stackScriptOnly = EditorPrefs.GetBool(PrefPrefix + "StackScriptOnly", _stackScriptOnly);
-            _store.CollapseMode = CollapseFromPrefs() ? LogCollapser.Mode.ByMessage : LogCollapser.Mode.Off;
+            _store.CollapseMode = CollapseFromPrefs() ? LogCollapser.Mode.ByMemberAndMessage : LogCollapser.Mode.Off;
         }
 
         private void SavePrefs()

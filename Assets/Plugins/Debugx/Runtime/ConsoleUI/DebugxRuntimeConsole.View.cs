@@ -196,7 +196,7 @@ namespace DebugxLog.Console.Runtime
             // 持久化/默认状态（见 LoadViewPrefs）；否则 BuildCheckToggle 一律起始未勾，无视 _store.CollapseMode。
             bar.Add(BuildCheckToggle("Collapse", out var collapseToggle, evt =>
             {
-                _store.CollapseMode = evt.newValue ? LogCollapser.Mode.ByMessage : LogCollapser.Mode.Off;
+                _store.CollapseMode = evt.newValue ? LogCollapser.Mode.ByMemberAndMessage : LogCollapser.Mode.Off;
                 ForceRefresh();
             }));
             collapseToggle.SetValueWithoutNotify(_store.CollapseMode != LogCollapser.Mode.Off);

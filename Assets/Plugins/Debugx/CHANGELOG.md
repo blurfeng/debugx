@@ -18,6 +18,7 @@
 - **Editor Console**: once the buffer is full, a list scrolled up to read older logs no longer keeps sliding as new logs evict the oldest. The counts keep updating, and the list catches up when scrolled back to the bottom (the runtime Console got this fix in 2.5.0).
 - **Editor Console**: the native-log mirror no longer adds earlier engine and import messages a second time after Unity replaces its compile messages in place (on every compile, when the native Console's Clear on Recompile is off). Its read position now follows the last message that isn't a compile message, which compiling doesn't remove.
 - **Debugx Console** (Editor and runtime): cutting a very long message no longer stops at a plain `<` (as in `hp < 0`) well before the limit, and it closes the tags left open, so a long member log no longer shows `<color=…>` as raw text in the Editor list.
+- **Debugx Console** (Editor and runtime): Collapse no longer merges the same text logged by different members, or by a member and a plain `Debug.Log`, into one row. That row counted them all and showed only the first log's member color. Rows now group by member as well as by type and text.
 
 ## [2.5.1] - 2026-12-06
 ### Added
