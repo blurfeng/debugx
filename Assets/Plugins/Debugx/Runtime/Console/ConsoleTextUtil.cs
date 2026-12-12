@@ -98,7 +98,8 @@ namespace DebugxLog.Console
                 {
                     int nameEnd = i + 1;
                     while (richText[nameEnd] != '=' && richText[nameEnd] != '>') nameEnd++;
-                    (open ?? (open = new List<string>())).Add(richText.Substring(i + 1, nameEnd - i - 1));
+                    string tag = richText.Substring(i + 1, nameEnd - i - 1);
+                    if (tag != "quad") (open ?? (open = new List<string>())).Add(tag); // <quad> has no closing tag. <quad> 没有闭合标签。
                 }
                 i += len;
             }

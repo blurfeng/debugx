@@ -42,6 +42,9 @@ namespace DebugxLog.Tests
         {
             Application.logMessageReceived -= OnLog;
             Debugx.SetServerCheck(null);
+            // SetUp's OnAwake and OnDestroy_ClearsTheCheck reset the member switches; start them again as a run would (before the switches below, which it also resets).
+            // SetUp 的 OnAwake 与 OnDestroy_ClearsTheCheck 重置了成员开关；像一次运行开始时那样重新初始化（放在下面的总开关之前，它也会重置总开关）。
+            Debugx.OnAwake();
             Debugx.enableLog = _enableLog;
             Debugx.enableLogMember = _enableLogMember;
             Debugx.allowUnregisteredMember = _allowUnregistered;

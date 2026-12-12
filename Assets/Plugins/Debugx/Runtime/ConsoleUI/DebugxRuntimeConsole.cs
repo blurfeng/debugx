@@ -235,7 +235,9 @@ namespace DebugxLog.Console.Runtime
         // may not run in that case). 应用暂停时也持久化，使移动端“后台后被杀”仍保留工具栏状态（此时 OnDisable 可能不执行）。
         private void OnApplicationPause(bool pause)
         {
-            if (pause) SaveViewPrefs();
+            // Not for a copy added by hand: it never loaded the prefs, so it would write the defaults over them (see OnEnable).
+            // 手动添加的副本除外：它从未加载偏好，会用默认值覆盖（见 OnEnable）。
+            if (pause && _store != null) SaveViewPrefs();
         }
 
         private void Update()

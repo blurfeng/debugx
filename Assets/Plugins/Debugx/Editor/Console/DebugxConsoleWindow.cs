@@ -876,6 +876,7 @@ namespace DebugxLog.Console.Editor
         {
             _revealText = FirstLine(ConsoleTextUtil.StripRichText(text));
             _revealUntil = EditorApplication.timeSinceStartup + RevealWaitSeconds;
+            _nextNativePoll = 0; // a native-only message may still be waiting for a slow-paced scan. 纯原生消息可能还在等间隔拉长的扫描。
         }
 
         private void TryReveal()
@@ -1352,8 +1353,9 @@ namespace DebugxLog.Console.Editor
             if (_store == null) return;
             _store.Clear();
             bool nativeCleared = NativeConsoleRedirect.ClearNativeIfEnabled(); // also resets the editor status-bar message. 同时重置编辑器状态栏文字。
-            ResetCompileMirrorTracking(nativeCleared); // puts back the compile messages still in the console. 放回仍在控制台里的编译消息。
             ResetNativeMirrorCursor();    // after the native clear above, so its remaining rows aren't mirrored again. 在上面的原生清空之后，使其剩余行不被再次镜像。
+            // After the cursor reset, which notices a native clear made elsewhere. 在游标重置之后：它能察觉别处做的原生清空。
+            ResetCompileMirrorTracking(nativeCleared); // puts back the compile messages still in the console. 放回仍在控制台里的编译消息。
             _selectedIndex = -1;
             _listView?.ClearSelection();
             if (_detailImgui != null) UpdateDetail(null);
@@ -1462,12 +1464,16 @@ namespace DebugxLog.Console.Editor
             _clearOnPlay = EditorPrefs.GetBool(PrefPrefix + "ClearOnPlay", true);
             _clearOnRecompile = EditorPrefs.GetBool(PrefPrefix + "ClearOnRecompile", true);
             _clearOnBuild = EditorPrefs.GetBool(PrefPrefix + "ClearOnBuild", true);
-            // Older versions kept Error Pause as this window's own setting; carry an enabled one over to the native flag, once.
-            // 旧版本把 Error Pause 存为本窗口自己的设置；若曾开启，一次性迁移到原生标志。
-            if (EditorPrefs.HasKey(PrefPrefix + "ErrorPause"))
+            // Older versions kept Error Pause as this window's own setting; carry an enabled one over to the native flag, once
+            // per project: the old key is shared by every project on this machine, and one still on an older version keeps
+            // writing it, so it is left alone and only a per-project marker says the move was done.
+            // 旧版本把 Error Pause 存为本窗口自己的设置；若曾开启，按项目一次性迁移到原生标志：旧键由本机所有项目共用，仍用旧版本的项目
+            // 会一直写它，故旧键不动，只用按项目区分的标记记下已迁移。
+            const string errorPauseMoved = PrefPrefix + "ErrorPauseMoved";
+            if (DebugxStaticData.PrefsGetInt(errorPauseMoved, 0) == 0)
             {
                 if (EditorPrefs.GetBool(PrefPrefix + "ErrorPause", false)) NativeConsoleRedirect.ErrorPause = true;
-                EditorPrefs.DeleteKey(PrefPrefix + "ErrorPause");
+                DebugxStaticData.PrefsSetInt(errorPauseMoved, 1);
             }
             _chineseUi = EditorPrefs.GetBool(PrefPrefix + "LangChinese", false); // default English. 默认英文。
             // Default to the field initializers (set in the ViewOptions partial) so changing those changes first-run defaults.

@@ -43,6 +43,10 @@ namespace DebugxLog.Console.Editor
         // 域重载后自然清空（新窗口实例）。条目本身也留着，供 Clear 时重新注入。
         private readonly HashSet<string> _mirroredCompileKeys = new HashSet<string>();
         private List<EditorLogEntriesMirror.Entry> _mirroredCompileEntries = new List<EditorLogEntriesMirror.Entry>();
+        // Set when the native mirror finds the native console was cleared since the entries above were read: that clear
+        // dropped the compile warnings, so a Clear must not put the cached ones back.
+        // 原生镜像发现上面这些条目读取之后原生控制台被清空过时置位：那次清空删掉了编译警告，Clear 不能再放回缓存的那些。
+        private bool _compileCacheStale;
 
         // Reconcile passes left after a trigger (enable / compilationFinished), spaced apart so LogEntries' async
         // flush has time to land and the native store isn't re-read every tick. Counted rather than timed: after a domain
@@ -101,6 +105,7 @@ namespace DebugxLog.Console.Editor
         private void ReconcileCompileEntries()
         {
             List<EditorLogEntriesMirror.Entry> entries = EditorLogEntriesMirror.ReadCompileEntries();
+            _compileCacheStale = false;
 
             // Authoritative compile set: keys (change detection) + normalized message texts (matching live copies).
             // 权威编译集：键（变更检测）+ 归一化消息文本（匹配 live 副本）。
@@ -185,7 +190,7 @@ namespace DebugxLog.Console.Editor
         // 若这次 Clear 同时清空了原生控制台（“替代原生 Console”），编译警告已被删掉，改为重读原生存储（见下）。
         private void ResetCompileMirrorTracking(bool nativeCleared)
         {
-            if (nativeCleared)
+            if (nativeCleared || _compileCacheStale)
             {
                 // The native Clear just dropped the compile warnings (it keeps the errors), so the cached set is stale; the
                 // store now holds little more than those errors, so reading it again is cheap.

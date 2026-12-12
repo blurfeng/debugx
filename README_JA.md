@@ -193,7 +193,7 @@ Debugx の設定は 2 か所に分かれています：`ProjectSettings`（プ�
 
 主なパラメーター：
 - `showTime`：ログにタイムスタンプを表示するか。
-- `showNetTag`：ネットワークタグ（Server / Client）を表示するか。既定値は `true` です（`DebugxLogger` と `Debugx` のメソッドで共通）。これはプロジェクト側の実装に依存し、`Debugx.SetServerCheck(Func<bool>)` で「サーバーかどうか」を判定するメソッドを設定して初めて有効になります。
+- `showNetTag`：ネットワークタグ（Server / Client）を表示するか。既定値は `true` です（`DebugxLogger` と `Debugx` のメソッドで共通）。これはプロジェクト側の実装に依存し、`Debugx.SetServerCheck(Func<bool>)` で「サーバーかどうか」を判定するメソッドを設定して初めて有効になります。この判定メソッドは実行の終了時（`DebugxManager` の破棄時）にクリアされるため、実行のたびに設定し直してください。ドメインリロードを無効にしている場合、静的コンストラクタで一度だけ設定するのでは足りません。
 
 **`Debugx.LogAdm(message)`**  
 `LogAdm` シリーズは **Debugx プラグイン開発者専用**で、他の人は使用すべきではありません。これで出力したログは `DebugxManager` のメンバースイッチでは制御されませんが、マクロ `DEBUG_X` の影響は受けます。

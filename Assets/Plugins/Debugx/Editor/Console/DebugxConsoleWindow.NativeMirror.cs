@@ -114,7 +114,8 @@ namespace DebugxLog.Console.Editor
             // 从未经过 live 通道：这次连它们一起读。OnEnable 之后打出的已经由 live 送达，与纯原生行一样在下方配对。
             bool scriptRows = _nativeScanScriptRows;
             List<EditorLogEntriesMirror.Entry> rows = EditorLogEntriesMirror.ReadNativeEntries(
-                ref _nativeRowsSeen, ref _nativeAnchor, collect: true, includeScripting: scriptRows);
+                ref _nativeRowsSeen, ref _nativeAnchor, collect: true, out bool cursorLost, includeScripting: scriptRows);
+            if (cursorLost) _compileCacheStale = true;
             if (rows == null) return;
             _nativeScanScriptRows = false;
 
@@ -160,7 +161,8 @@ namespace DebugxLog.Console.Editor
         // 由 ClearConsole 调用：清空前打出的行之后不再镜像。
         private void ResetNativeMirrorCursor()
         {
-            EditorLogEntriesMirror.ReadNativeEntries(ref _nativeRowsSeen, ref _nativeAnchor, collect: false);
+            EditorLogEntriesMirror.ReadNativeEntries(ref _nativeRowsSeen, ref _nativeAnchor, collect: false, out bool cursorLost);
+            if (cursorLost) _compileCacheStale = true;
             _nativeUsedSeqs.Clear();
             _nativeScanScriptRows = false; // script rows after the clear arrive live. 清空之后的脚本行都会经 live 送达。
         }

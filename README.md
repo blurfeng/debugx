@@ -193,7 +193,7 @@ Debugx 的配置分为两处：`ProjectSettings`（影响整个项目）和 `Pre
 
 常用参数说明：
 - `showTime`：是否在日志中显示时间戳。
-- `showNetTag`：是否显示网络标记（Server / Client），默认为 `true`（`DebugxLogger` 与 `Debugx` 的方法相同）。该功能依赖项目侧实现，需要先通过 `Debugx.SetServerCheck(Func<bool>)` 设置判断当前是否为服务器的方法后才会生效。
+- `showNetTag`：是否显示网络标记（Server / Client），默认为 `true`（`DebugxLogger` 与 `Debugx` 的方法相同）。该功能依赖项目侧实现，需要先通过 `Debugx.SetServerCheck(Func<bool>)` 设置判断当前是否为服务器的方法后才会生效。每次运行结束（`DebugxManager` 销毁）时会清除该方法，因此每次运行都要重新设置；关闭域重载时，只在静态构造里设置一次是不够的。
 
 **`Debugx.LogAdm(message)`**  
 `LogAdm` 系列为 **Debugx 插件开发者专用**，其他人不应使用。通过它打印的日志不受 `DebugxManager` 的成员开关控制，但仍受宏 `DEBUG_X` 影响。

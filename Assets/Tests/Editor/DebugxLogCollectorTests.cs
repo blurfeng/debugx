@@ -211,6 +211,17 @@ namespace DebugxLog.Tests
             Assert.AreEqual("Loading failed", _entries[0].PlainText);
         }
 
+        // The same with a log handler that adds a prefix, so only the containing match can pair: the text holds both
+        // "[Debugx] Loading" and "[Debugx] Loading failed", and the newest pending one must win.
+        // 同上，但 logHandler 加了前缀，只能靠包含匹配配对：文本同时包含 "[Debugx] Loading" 与 "[Debugx] Loading failed"，必须是最新的待配对项胜出。
+        [Test]
+        public void ContainedMatch_NewestPendingWins()
+        {
+            A("Loading"); A("Loading failed");
+            Call("OnUnityLog", "[t] " + DebugxProjectSettings.DebugxTag + " Loading failed", "", LogType.Log);
+            CollectionAssert.AreEqual(new[] { "D:Loading failed" }, Produced());
+        }
+
         // A nested log filtered out by filterLogType leaves a newer orphan whose text lies inside the outer log's text: the
         // outer log still pairs with its own metadata (an exact match wins over a containing one), and the orphan stays
         // pending for a later log with exactly its text.

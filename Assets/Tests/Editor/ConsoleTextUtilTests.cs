@@ -34,6 +34,13 @@ namespace DebugxLog.Tests
                 ConsoleTextUtil.Truncate("<b><i>xxxxxxxxxx</i></b>", 10));
         }
 
+        // <quad> stands alone: no "</quad>" is added after the cut. <quad> 单独成立：截断后不补 "</quad>"。
+        [Test]
+        public void QuadBeforeCut_IsNotClosed()
+        {
+            Assert.AreEqual("<b><quad>xxx…</b>", ConsoleTextUtil.Truncate("<b><quad>xxxxxxxxxx</b>", 12));
+        }
+
         [Test]
         public void TagClosedBeforeCut_IsNotClosedAgain()
         {

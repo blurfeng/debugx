@@ -206,6 +206,9 @@ namespace DebugxLog
 
             // Before Debugx.OnDestroy resets the switches, so RecordOver's closing notice follows this run's Debugx.enableLog.
             // 先于 Debugx.OnDestroy 重置开关，使 RecordOver 的结束提示按本次运行的 Debugx.enableLog 决定是否打印。
+            // The run is over: the closing notice must not call a server check whose objects may be destroyed already.
+            // 本次运行已结束：结束提示不应再调用判断方法，它依赖的对象可能已被销毁。
+            Debugx.SetServerCheck(null);
             LogOutput.RecordOver();
             Debugx.OnDestroy();
             _loggingStarted = false;

@@ -242,17 +242,26 @@ namespace DebugxLog.Console.Editor
         /// 其后原生存储被清空过则从第 0 行重来。
         /// <paramref name="collect"/> 为 false 时只移动游标。<paramref name="includeScripting"/> 为 true 时脚本行也返回（只跳过编译行）：
         /// 用于域重载后的第一次扫描，那段时间的脚本行没有到达 Console 的日志回调。内部 API 不可用时返回 null。仅主线程。
+        /// <paramref name="cursorLost"/>: the anchor was not found, so the store was cleared (or the anchor row deleted)
+        /// since the last read. Script rows are then read only if the store also shrank: if it didn't, only the anchor row
+        /// went, and every row would be read again from row 0, each script row a duplicate of a log already captured.
+        /// <paramref name="cursorLost"/>：找不到锚点，即上次读取后原生存储被清空过（或锚点那行被删）。此时只有存储也变小了才读脚本行：
+        /// 没变小说明只是锚点那行没了，从第 0 行重读会把已采集过的每条脚本日志再灌一遍。
         /// </summary>
         internal static List<Entry> ReadNativeEntries(ref int rowsSeen, ref string anchor, bool collect,
-            bool includeScripting = false)
+            out bool cursorLost, bool includeScripting = false)
         {
             var result = new List<Entry>();
             int seen = rowsSeen;
             string anc = anchor;
-            int skipMask = includeScripting ? CompileMask : ScriptingMask | CompileMask;
+            bool lost = false;
             bool ok = ReadAllRows((count, row) =>
             {
-                seen = ResumeIndex(count, row, seen, anc);
+                int resumed = ResumeIndex(count, row, seen, anc);
+                lost = seen > 0 && resumed == 0;
+                bool scripts = includeScripting && (!lost || count < seen);
+                int skipMask = scripts ? CompileMask : ScriptingMask | CompileMask;
+                seen = resumed;
 
                 for (int i = seen; collect && i < count; i++)
                 {
@@ -291,6 +300,7 @@ namespace DebugxLog.Console.Editor
                     break;
                 }
             });
+            cursorLost = lost;
             if (!ok) return null;
 
             rowsSeen = seen;
