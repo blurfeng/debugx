@@ -1,10 +1,12 @@
 #if DEBUG_X // Debugx.LogAdm calls compile away without DEBUG_X. 没有 DEBUG_X 时 Debugx.LogAdm 调用会被编译移除。
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using DebugxLog.Tools;
 using NUnit.Framework;
 using UnityEngine;
@@ -207,18 +209,25 @@ namespace DebugxLog.Tests
         // Swap in a writer whose stream always fails, like a full disk. 换上一个总是写入失败的写入流，类似磁盘已满。
         private static void BreakWriter()
         {
-            FieldInfo writerField = typeof(LogOutput).GetField("_writer", BindingFlags.NonPublic | BindingFlags.Static);
-            Assert.IsNotNull(writerField, "LogOutput._writer not found; update this test after renaming it.");
-            ((StreamWriter)writerField.GetValue(null)).Dispose();
-            writerField.SetValue(null, new StreamWriter(new FailingStream()));
+            ((StreamWriter)WriterField.GetValue(null)).Dispose();
+            WriterField.SetValue(null, new StreamWriter(new FailingStream()));
+        }
+
+        private static FieldInfo WriterField
+        {
+            get
+            {
+                FieldInfo writerField = typeof(LogOutput).GetField("_writer", BindingFlags.NonPublic | BindingFlags.Static);
+                Assert.IsNotNull(writerField, "LogOutput._writer not found; update this test after renaming it.");
+                return writerField;
+            }
         }
 
         private int WriteFailureReports() => _received.Count(m => m.Contains("LogOutput 写入失败"));
 
-        // The failures here happen in Flush / RecordOver, outside Unity's log callback: a report logged from inside that
-        // callback reaches the native Console but not Application.logMessageReceived, so this test couldn't see it.
-        // 这里的失败发生在 Flush / RecordOver 中、Unity 日志回调之外：在回调里打出的报告只进原生 Console，
-        // 不会经过 Application.logMessageReceived，本测试看不到。
+        // The failures here happen in Flush / RecordOver, outside Unity's log callback, so they are reported at once. Failures
+        // inside the callback are covered by the WriteFailureInCallback tests below.
+        // 这里的失败发生在 Flush / RecordOver 中、Unity 日志回调之外，会立即报告。回调里的失败见下面的 WriteFailureInCallback 系列。
         [Test]
         public void WriteFailure_IsReportedOncePerRecording()
         {
@@ -236,6 +245,133 @@ namespace DebugxLog.Tests
                 Assert.AreEqual(recording, WriteFailureReports(),
                     "expected one write-failure report per recording:\n" + string.Join("\n", _received));
             }
+        }
+
+        // A warning/error is flushed inside Unity's log callback, so with a broken writer the failure happens there.
+        // Unity doesn't pass a log printed inside that callback on to managed subscribers (both Debugx Consoles are such
+        // subscribers), so the report has to come later, from outside the callback.
+        // 警告/错误在 Unity 日志回调里刷盘，写入流坏掉时失败就发生在回调里。Unity 不会把回调里打的日志再传给托管订阅者
+        //（两个 Debugx Console 都是这种订阅者），所以报告必须稍后在回调之外发出。
+        private static void FailInCallback() => Debug.LogError("probe-fail-in-callback");
+
+        // Wait until the main thread's context has run everything posted so far (it runs in order). In edit mode that can take
+        // more than a few editor updates, so counting frames is not enough.
+        // 等到主线程上下文把此前排队的都执行完（按顺序执行）。编辑模式下可能不止几次编辑器更新，所以不能只数帧数。
+        private static IEnumerator WaitForDeferredReports()
+        {
+            bool done = false;
+            SynchronizationContext.Current.Post(_ => done = true, null);
+            double start = UnityEditor.EditorApplication.timeSinceStartup;
+            while (!done && UnityEditor.EditorApplication.timeSinceStartup - start < 10) yield return null;
+            Assert.IsTrue(done, "the main thread's context did not run within 10 s");
+        }
+
+        [UnityTest]
+        public IEnumerator WriteFailureInCallback_IsReportedOnceOnALaterFrame()
+        {
+            Start();
+            BreakWriter();
+            FailInCallback();
+            FailInCallback();
+            yield return WaitForDeferredReports();
+            Assert.AreEqual(1, WriteFailureReports(), string.Join("\n", _received));
+
+            FailInCallback();
+            yield return WaitForDeferredReports();
+            LogOutput.RecordOver();
+            yield return WaitForDeferredReports();
+            Assert.AreEqual(1, WriteFailureReports(), "later failures of the same recording must stay quiet");
+        }
+
+        // _received is filled by Application.logMessageReceived, which only fires for main-thread logs, so this also checks
+        // that the report is printed on the main thread.
+        // _received 由 Application.logMessageReceived 填充，它只在主线程触发，所以这里也验证了报告是在主线程打出的。
+        [UnityTest]
+        public IEnumerator WriteFailureInCallback_OnWorkerThreads_IsReportedOnce()
+        {
+            Start();
+            BreakWriter();
+            var threads = new Thread[4];
+            for (int i = 0; i < threads.Length; i++)
+            {
+                threads[i] = new Thread(() => { for (int n = 0; n < 20; n++) FailInCallback(); });
+                threads[i].Start();
+            }
+            foreach (Thread thread in threads) thread.Join();
+            yield return WaitForDeferredReports();
+            Assert.AreEqual(1, WriteFailureReports(), string.Join("\n", _received));
+        }
+
+        // The app may quit (RecordOver) or be killed in the background (Flush) before the next frame: both send a waiting
+        // report at once, and the deferred one must not repeat it.
+        // 程序可能在下一帧之前退出（RecordOver）或在后台被杀（Flush）：两者都立即补发等待中的报告，之后推迟的那次不能再重复。
+        [UnityTest]
+        public IEnumerator WriteFailureInCallback_IsReportedAtOnce_ByRecordOverOrFlush([Values(true, false)] bool recordOver)
+        {
+            Start();
+            BreakWriter();
+            FailInCallback();
+            if (recordOver) LogOutput.RecordOver();
+            else LogOutput.Flush();
+            Assert.AreEqual(1, WriteFailureReports(), string.Join("\n", _received));
+
+            yield return WaitForDeferredReports();
+            Assert.AreEqual(1, WriteFailureReports(), "the deferred report repeated it");
+        }
+
+        // Two recordings within one frame: the first one's deferred call is still queued when the second one fails.
+        // 同一帧内两次录制：第二次失败时，第一次推迟的调用还在排队。
+        [UnityTest]
+        public IEnumerator WriteFailureInCallback_IsReportedOncePerRecording_WithinOneFrame()
+        {
+            for (int recording = 1; recording <= 2; recording++)
+            {
+                Start();
+                BreakWriter();
+                FailInCallback();
+                LogOutput.RecordOver();
+                Assert.AreEqual(recording, WriteFailureReports(), string.Join("\n", _received));
+            }
+
+            yield return WaitForDeferredReports();
+            Assert.AreEqual(2, WriteFailureReports(), "a deferred report repeated one already sent");
+        }
+
+        // Queues posted work and never runs it, like the context of a run that is over.
+        // 只排队、从不执行，类似已结束的那次运行留下的上下文。
+        private sealed class DeadContext : SynchronizationContext
+        {
+            public int Posts;
+            public override void Post(SendOrPostCallback d, object state) => Interlocked.Increment(ref Posts);
+        }
+
+        // With domain reload disabled the statics survive into the next run: neither the old context nor an unsent report may.
+        // 关闭域重载时静态字段会留到下一次运行：旧的上下文和没发出的报告都不能留下。
+        [UnityTest]
+        public IEnumerator RecordStart_DropsThePreviousRunsContextAndUnsentReport()
+        {
+            var dead = new DeadContext();
+            SynchronizationContext current = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(dead);
+            try { Start(); }
+            finally { SynchronizationContext.SetSynchronizationContext(current); }
+            BreakWriter();
+            FailInCallback();
+            Assert.AreEqual(1, dead.Posts, "the failure was not deferred to the context of RecordStart");
+
+            // The next run starts without RecordOver having run. The broken writer is dropped so that RecordStart succeeds.
+            // 没有执行过 RecordOver 就开始下一次运行。丢掉坏的写入流，使 RecordStart 能成功。
+            WriterField.SetValue(null, null);
+            Start();
+            LogOutput.Flush();
+            yield return WaitForDeferredReports();
+            Assert.AreEqual(0, WriteFailureReports(), "the previous run's report leaked into this one");
+
+            BreakWriter();
+            FailInCallback();
+            yield return WaitForDeferredReports();
+            Assert.AreEqual(1, WriteFailureReports(), "this run's report did not arrive");
+            Assert.AreEqual(1, dead.Posts, "this run still used the previous run's context");
         }
 
         private sealed class FailingStream : Stream

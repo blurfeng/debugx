@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+### Fixed
+- **Log file output**: the report that writing the log file failed (such as a full disk) now shows in the Editor and runtime Debugx Consoles. The failure mostly happens inside Unity's log callback, and Unity doesn't pass a log printed in there on to subscribers, so the report reached only the native Console and `Editor.log` / `Player.log`. It is now printed on the next frame, or at once when the recording ends or `LogOutput.Flush()` runs before that. Still one report per recording. (`DebugxLog.dll` 2.5.0.0)
+
 ## [3.0.0] - 2026-12-13
 ### Added
 - `LogOutput.Flush()` writes the buffered log lines to the file right away. `DebugxManager` calls it when the app is paused, so a mobile app killed in the background keeps its last plain logs (only warnings and errors were flushed at once). (`DebugxLog.dll` 2.4.0.3)

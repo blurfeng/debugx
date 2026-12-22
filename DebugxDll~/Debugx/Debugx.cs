@@ -3,7 +3,7 @@
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Author: Blur Feng
 // Time: 20230109
-// Version: 2.4.0.3
+// Version: 2.5.0.0
 // Description:
 // The debug log is managed according to its members.use macro "DEBUG_X" open the functional.
 // 此插件用于以成员的方式管理调试日志。使用宏"DEBUG_X"来开启功能。
@@ -124,6 +124,9 @@
 // 7.LogOutput 录制结束的 "logOutput over" 提示在 Debugx.enableLog 关闭时不再打印。
 // 8.注释改正（不影响代码）：DebugxBurst 写清调用处被 Burst 编译时不输出，去掉已过时的 Entities.ForEach 说法；DebugxProjectSettings.DebugxTag 写明 LogOutput 用 Regex.Escape 构造匹配，改标签无需同步改 LogOutput。
 // 9.LogOutput 无论 recordAllNonDebugxLogs 是否开启，都写入非 Debugx 的 Error、Exception、Assert；该开关只决定是否另外写入非 Debugx 的普通日志和警告。
+////////////////////
+// Version: 2.5.0.0
+// 1.LogOutput 在日志回调里写文件失败时，报告改为经主线程的 SynchronizationContext（RecordStart 时取得）推迟到下一帧、在回调之外打出：Unity 不会把回调里打的日志再传给托管订阅者，两个 Debugx Console 此前都看不到这条报告。RecordOver 与 Flush 会立即补发还没打出的报告；每次录制仍只报告一次。
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 #endregion

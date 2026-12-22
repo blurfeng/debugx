@@ -46,6 +46,14 @@ namespace DebugxLog.Tools
         // A write failure (e.g. a full disk) is reported once per recording, see FirstWriteError. Guarded by _locker.
         // 写入失败（如磁盘已满）每次录制只报告一次，见 FirstWriteError。由 _locker 保护。
         private static bool _writeFailureReported;
+        // A failure inside LogCallBack waits here until it can be reported outside Unity's log callback: Unity doesn't pass
+        // logs printed inside it on to managed subscribers such as the Debugx Consoles. Guarded by _locker.
+        // LogCallBack 里的失败先存在这里，等到 Unity 日志回调之外再报告：回调里打的日志，Unity 不会再传给托管订阅者
+        //（如 Debugx Console）。由 _locker 保护。
+        private static string _pendingWriteError;
+        // The main thread's context, taken in RecordStart: runs the deferred report on the next frame. Guarded by _locker.
+        // 在 RecordStart 中取得的主线程上下文：在下一帧执行推迟的报告。由 _locker 保护。
+        private static SynchronizationContext _mainContext;
 
         // Regular expression used to trim color code.
         // 用于裁剪color代码的正则表达式。
@@ -95,6 +103,11 @@ namespace DebugxLog.Tools
                 // "_savePath non-null ⇒ _writer valid".
                 lock (_locker)
                 {
+                    // With domain reload disabled these outlive the previous run: take over neither.
+                    // 关闭域重载时这两个会留到下一次运行：都不沿用。
+                    _pendingWriteError = null;
+                    _mainContext = SynchronizationContext.Current;
+
                     if (_writer != null)
                     {
                         _writer.Dispose();
@@ -176,6 +189,10 @@ namespace DebugxLog.Tools
                     catch (Exception ex) { writeError = FirstWriteError(ex); }
                     _writer = null;
                 }
+
+                // There may be no next frame: send a report still waiting for it now.
+                // 可能已经没有下一帧：还在等下一帧的报告现在就发。
+                writeError = TakePendingWriteError() ?? writeError;
 
                 savePath = _savePath;
                 _savePath = null;
@@ -270,8 +287,11 @@ namespace DebugxLog.Tools
                 && message.IndexOf(DebugxProjectSettings.DebugxTag, StringComparison.Ordinal) < 0) return;
 
             string writeError = null;
+            SynchronizationContext mainContext;
             lock (_locker)
             {
+                mainContext = _mainContext;
+
                 // Trim color code.
                 // 裁剪Color代码。
                 message = _regexMessageCut.Replace(message, "");
@@ -316,15 +336,38 @@ namespace DebugxLog.Tools
                     catch (Exception ex)
                     {
                         writeError = FirstWriteError(ex);
+                        if (writeError != null && mainContext != null) _pendingWriteError = writeError;
                     }
 
                     _logBuilder.Length = 0;
                 }
             }
 
+            if (writeError == null) return;
+
             // Outside the lock: the report is itself a [Debugx] log, which comes straight back into this callback.
             // 在锁外报告：这条报告本身也是 [Debugx] 日志，会立刻回到本回调。
+            if (mainContext != null) mainContext.Post(ReportPendingWriteError, null);
+            else ReportWriteError(writeError); // no context: only the native Console and Player.log get it. 没有上下文：只进原生 Console 与 Player.log。
+        }
+
+        // Runs outside Unity's log callback, on the frame after the failure. Finds nothing when RecordOver or Flush already
+        // sent the report.
+        // 在失败后的下一帧、Unity 日志回调之外执行。RecordOver 或 Flush 已发出报告时，这里什么也取不到。
+        private static void ReportPendingWriteError(object state)
+        {
+            string writeError;
+            lock (_locker) writeError = TakePendingWriteError();
             ReportWriteError(writeError);
+        }
+
+        // Call inside _locker. Whoever takes the waiting report is the only one to print it.
+        // 在 _locker 内调用。等待中的报告被谁取走，就只由谁打印。
+        private static string TakePendingWriteError()
+        {
+            string writeError = _pendingWriteError;
+            _pendingWriteError = null;
+            return writeError;
         }
 
         /// <summary>
@@ -347,6 +390,10 @@ namespace DebugxLog.Tools
                 {
                     writeError = FirstWriteError(ex);
                 }
+
+                // The app may be killed before the next frame (see above): don't leave a report waiting for it.
+                // 应用可能在下一帧之前就被杀掉（见上）：不让报告继续等下一帧。
+                writeError = TakePendingWriteError() ?? writeError;
             }
 
             ReportWriteError(writeError);
