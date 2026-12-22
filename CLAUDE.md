@@ -30,7 +30,7 @@ Debugx 是一个通过 UPM 分发的 Unity 调试日志插件（`com.blurfeng.de
 - `Assets/Source/DebugxTest.cs` —— 手动的 MonoBehaviour 冒烟测试；不属于包。
 - `DebugxDll~/Debugx/` —— **独立的 C# 类库工程**，唯一产物是 `DebugxLog.dll`。这是核心日志类的真源（source of truth）。见下文“DLL 工作流”——这是编辑核心逻辑前最需要理解的一点。
 - 根目录的 `Assembly-CSharp*.csproj`、`Unity.*.csproj`、`Debugx.sln`、`Library/`、`obj/` —— Unity 生成，绝不手改。`DebugxDll~/` 文件夹以 `~` 结尾命名，故 Unity 会忽略它。
-- `Documents/` —— 用户手册（cn/en/ja）。`README*.md` 是同一内容的翻译。`Documents/开发计划书.md` 是当前进度与后续计划，开工先读它的 §1。
+- `Documents/` —— 用户手册（cn/en/ja）。`README*.md` 是同一内容的翻译。`Documents/Debugx开发计划书.md` 是当前进度与后续计划，开工先读它的“当前进度”；已完成的开发项、审查报告与手动验证清单在 `Documents/开发记录/`。
 
 ## DLL 工作流（关键）
 
