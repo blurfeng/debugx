@@ -74,6 +74,7 @@ namespace DebugxLog.Editor
             // dedup catches cross-family collisions (see GetUniqueMethodSuffix).
             // 保存已生成的【最终方法名】（Log*/LogWarning*/LogError*）而非仅后缀，使去重能捕获跨方法族的撞名（见 GetUniqueMethodSuffix）。
             HashSet<string> usedMethodNames = new HashSet<string>();
+            var keys = new List<(string suffix, DebugxMemberInfoAsset member)>();
             
             // File header
             sb.AppendLine("// 此文件由 DebugxCodeGenerator 自动生成，请勿手动修改。");
@@ -97,7 +98,8 @@ namespace DebugxLog.Editor
             {
                 foreach (var member in settingsAsset.defaultMemberAssets)
                 {
-                    GenerateMemberMethods(sb, member, usedMethodNames);
+                    string suffix = GenerateMemberMethods(sb, member, usedMethodNames);
+                    if (suffix != null) keys.Add((suffix, member));
                 }
             }
 
@@ -106,10 +108,12 @@ namespace DebugxLog.Editor
             {
                 foreach (var member in settingsAsset.customMemberAssets)
                 {
-                    GenerateMemberMethods(sb, member, usedMethodNames);
+                    string suffix = GenerateMemberMethods(sb, member, usedMethodNames);
+                    if (suffix != null) keys.Add((suffix, member));
                 }
             }
 
+            GenerateKeys(sb, keys);
             sb.AppendLine("}");
 
             string projectRoot = Path.GetDirectoryName(Application.dataPath);
@@ -236,17 +240,18 @@ namespace DebugxLog.Editor
         }
 
         /// <summary>
-        /// Generate Log, LogWarning, LogError methods for a member, each with and without a context object.
-        /// 为成员生成 Log、LogWarning、LogError 方法，每个都有带与不带 context 物体的重载。
+        /// Generate Log, LogWarning, LogError methods for a member, each with and without a context object. Returns the method
+        /// suffix used, or null when no methods were generated.
+        /// 为成员生成 Log、LogWarning、LogError 方法，每个都有带与不带 context 物体的重载。返回所用的方法后缀；没有生成任何方法时返回 null。
         /// </summary>
-        private static void GenerateMemberMethods(StringBuilder sb, DebugxMemberInfoAsset member, HashSet<string> usedMethodNames)
+        private static string GenerateMemberMethods(StringBuilder sb, DebugxMemberInfoAsset member, HashSet<string> usedMethodNames)
         {
             if (string.IsNullOrEmpty(member.signature))
-                return;
+                return null;
 
             string methodSuffixBase = SanitizeMethodName(member.signature);
             if (string.IsNullOrEmpty(methodSuffixBase))
-                return;
+                return null;
 
             string methodSuffix = GetUniqueMethodSuffix(methodSuffixBase, member.signature, usedMethodNames);
             int key = member.key;
@@ -277,6 +282,48 @@ namespace DebugxLog.Editor
                 sb.AppendLine($"    }}");
                 sb.AppendLine();
             }
+
+            return methodSuffix;
+        }
+
+        /// <summary>
+        /// Generate the nested Keys class: one constant per member, named like its method suffix.
+        /// 生成嵌套的 Keys 类：每个成员一个常量，名字与它的方法后缀相同。
+        /// </summary>
+        private static void GenerateKeys(StringBuilder sb, List<(string suffix, DebugxMemberInfoAsset member)> keys)
+        {
+            var names = new HashSet<string>();
+            foreach (var (suffix, _) in keys) names.Add(suffix);
+
+            sb.AppendLine("    /// <summary>");
+            sb.AppendLine("    /// Member keys, for methods that take a key, such as Debugx.SetMemberEnable.");
+            sb.AppendLine("    /// 成员 Key，用于 Debugx.SetMemberEnable 等需要传 Key 的方法。");
+            sb.AppendLine("    /// </summary>");
+            sb.AppendLine("    public static class Keys");
+            sb.AppendLine("    {");
+            // A member named like a method of object (such as "Equals") hides it; that is harmless here.
+            // 与 object 的方法同名的成员（如 "Equals"）会隐藏该方法，这里无害。
+            sb.AppendLine("#pragma warning disable 108");
+            foreach (var (suffix, member) in keys)
+            {
+                string name = suffix;
+                // A constant can't have the name of its class (CS0542). Only the constant is renamed: LogKeys stays.
+                // 常量不能与所在类同名（CS0542）。只给常量改名，LogKeys 保持不变。
+                if (name == "Keys")
+                {
+                    int counter = 2;
+                    do name = "Keys_" + counter++;
+                    while (names.Contains(name));
+                    if (!_quietWarnings) Debug.LogWarning($"[DebugxCodeGenerator] Signature '{member.signature}' can't name a constant in DebugxLogger.Keys. Renamed to '{name}'.");
+                }
+
+                sb.AppendLine($"        /// <summary>Key of member [{member.signature}]. 成员 [{member.signature}] 的 Key。</summary>");
+                // "@" lets a signature that is a C# keyword (such as "class") be used; on other names it changes nothing.
+                // "@" 使签名是 C# 关键字（如 "class"）时也能用；对其他名字没有任何影响。
+                sb.AppendLine($"        public const int @{name} = {member.key};");
+            }
+            sb.AppendLine("#pragma warning restore 108");
+            sb.AppendLine("    }");
         }
 
         /// <summary>

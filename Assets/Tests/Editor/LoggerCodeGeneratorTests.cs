@@ -106,6 +106,35 @@ namespace DebugxLog.Tests
             CollectionAssert.IsEmpty(warnings);
         }
 
+        // P2-5: a constant per member, named like its method suffix. A keyword needs "@"; "Keys" can't be a constant in Keys.
+        // P2-5：每个成员一个常量，名字同方法后缀。关键字需要 "@"；"Keys" 不能作为 Keys 类里的常量名。
+        [Test]
+        public void GeneratedKeys_NormalKeywordKeysAndDuplicateSignatures()
+        {
+            var sb = new System.Text.StringBuilder();
+            var used = new HashSet<string>();
+            var keys = new List<(string, DebugxMemberInfoAsset)>();
+            LogAssert.Expect(LogType.Warning, new Regex("Renamed to 'Blur_2'"));
+            // A member already uses Keys_2, so the renamed "Keys" has to skip to Keys_3.
+            // 已有成员用了 Keys_2，故改名后的 "Keys" 要跳到 Keys_3。
+            string[] signatures = { "Blur", "class", "Keys", "Blur", "Keys_2" };
+            for (int i = 0; i < signatures.Length; i++)
+            {
+                var member = new DebugxMemberInfoAsset(i + 1) { signature = signatures[i] };
+                keys.Add(((string)Call("GenerateMemberMethods", sb, member, used), member));
+            }
+
+            sb.Length = 0;
+            LogAssert.Expect(LogType.Warning, new Regex("Renamed to 'Keys_3'"));
+            Call("GenerateKeys", sb, keys);
+            string code = sb.ToString();
+
+            StringAssert.Contains("public static class Keys", code);
+            var constants = new List<string>();
+            foreach (Match match in Regex.Matches(code, @"public const int (.+);")) constants.Add(match.Groups[1].Value);
+            CollectionAssert.AreEqual(new[] { "@Blur = 1", "@class = 2", "@Keys_3 = 3", "@Blur_2 = 4", "@Keys_2 = 5" }, constants);
+        }
+
         // Audit item 14: the generated methods default showNetTag to true, like Debugx.Log / LogWarning / LogError. P2-4: the same
         // goes for the overloads that take a context object.
         // 审查第 14 条：生成的方法 showNetTag 默认为 true，与 Debugx.Log / LogWarning / LogError 一致。P2-4：带 context 物体的重载也一样。

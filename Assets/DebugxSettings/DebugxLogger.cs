@@ -193,4 +193,19 @@ public static class DebugxLogger
         Debugx.LogError(1, message, context, showTime, showNetTag);
     }
 
+    /// <summary>
+    /// Member keys, for methods that take a key, such as Debugx.SetMemberEnable.
+    /// 成员 Key，用于 Debugx.SetMemberEnable 等需要传 Key 的方法。
+    /// </summary>
+    public static class Keys
+    {
+#pragma warning disable 108
+        /// <summary>Key of member [Normal]. 成员 [Normal] 的 Key。</summary>
+        public const int @Normal = -1;
+        /// <summary>Key of member [Master]. 成员 [Master] 的 Key。</summary>
+        public const int @Master = -2;
+        /// <summary>Key of member [Blur]. 成员 [Blur] 的 Key。</summary>
+        public const int @Blur = 1;
+#pragma warning restore 108
+    }
 }

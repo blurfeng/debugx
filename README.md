@@ -152,7 +152,7 @@ Debugx 的配置分为两处：`ProjectSettings`（影响整个项目）和 `Pre
 #### 调试成员设置 Member
 成员设置用于配置调试成员。这里有一些**预设成员**（见 [预设成员与 Key](#预设成员与-key)），它们不能被删除，只能有限地编辑。你可以在**自定义成员**中添加专属配置，按项目使用者区分。  
 每个成员可设置的主要属性：
-- `Key`：成员唯一标识，打印日志时使用。**每个成员记住自己的 Key 即可。**
+- `Key`：成员唯一标识，打印日志时使用。**每个成员记住自己的 Key 即可。** 需要传 Key 的代码里可以改用生成的常量 `DebugxLogger.Keys.Xxx`（`Xxx` 即签名，如 `DebugxLogger.Keys.Blur`），不用写数字。
 - `Signature`：签名 / 名称，同时用于生成 `DebugxLogger` 的方法名（如 `Blur` -> `LogBlur`）。
 - `Color`：日志颜色，便于在控制台中快速区分。
 - `Header`：可选的日志前缀标签。
@@ -216,7 +216,7 @@ Debugx 内置了几个固定的预设成员，它们的 Key 已保留，请勿�
 
 ### 运行时开关
 运行时可以通过代码动态控制打印：
-- `Debugx.SetMemberEnable(int key, bool enable)`：开关某个成员的日志（也可通过 `DebugxManager.Instance.SetMemberEnable(...)`）。
+- `Debugx.SetMemberEnable(int key, bool enable)`：开关某个成员的日志（也可通过 `DebugxManager.Instance.SetMemberEnable(...)`）。Key 可以用生成的常量，如 `Debugx.SetMemberEnable(DebugxLogger.Keys.Blur, false)`。
 - `Debugx.enableLog` / `Debugx.enableLogMember`：日志总开关 / 成员日志总开关。
 - `Debugx.logThisKeyMemberOnly`：设为某个 Key 后，仅打印该 Key 成员的日志（`0` 表示关闭该过滤）。
 

@@ -152,7 +152,7 @@ Debugx の設定は 2 か所に分かれています：`ProjectSettings`（プ�
 #### Member デバッグメンバー設定
 メンバー設定でデバッグメンバーを構成します。ここにはいくつかの**プリセットメンバー**（[プリセットメンバーと Key](#プリセットメンバーと-key) を参照）があり、削除できず、編集も限定的です。**カスタムメンバー**では、プロジェクト利用者ごとに専用の設定を追加できます。  
 メンバーごとに設定できる主な属性：
-- `Key`：メンバーの一意識別子。出力時に使用します。**各メンバーは自分の Key だけ覚えておけば十分です。**
+- `Key`：メンバーの一意識別子。出力時に使用します。**各メンバーは自分の Key だけ覚えておけば十分です。** Key が必要なコードでは、数値の代わりに生成された定数 `DebugxLogger.Keys.Xxx`（`Xxx` は署名。例：`DebugxLogger.Keys.Blur`）を使えます。
 - `Signature`：署名 / 名前。`DebugxLogger` のメソッド名の生成にも使われます（例：`Blur` -> `LogBlur`）。
 - `Color`：ログの色。コンソールでメンバーを素早く見分けられます。
 - `Header`：任意のログ接頭ラベル。
@@ -216,7 +216,7 @@ Debugx にはいくつかの固定プリセットメンバーが組み込まれ�
 
 ### 実行時スイッチ
 実行時にコードから出力を動的に制御できます：
-- `Debugx.SetMemberEnable(int key, bool enable)`：特定メンバーのログを切り替え（`DebugxManager.Instance.SetMemberEnable(...)` でも可）。
+- `Debugx.SetMemberEnable(int key, bool enable)`：特定メンバーのログを切り替え（`DebugxManager.Instance.SetMemberEnable(...)` でも可）。Key には生成された定数も使えます。例：`Debugx.SetMemberEnable(DebugxLogger.Keys.Blur, false)`。
 - `Debugx.enableLog` / `Debugx.enableLogMember`：ログのメインスイッチ / メンバーログのメインスイッチ。
 - `Debugx.logThisKeyMemberOnly`：ある Key に設定すると、その Key のメンバーのログのみ出力（`0` でこのフィルタを無効化）。
 

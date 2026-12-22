@@ -152,7 +152,7 @@ Default values for the various global switches. The master switches are shown he
 #### Member Settings
 Member settings configure the debug members. There are some **preset members** (see [Preset Members & Keys](#preset-members--keys)) that cannot be deleted and can only be edited in a limited way. You can add your own configs under **custom members**, distinguished per project user.  
 Main properties per member:
-- `Key`: the member's unique identifier, used when printing. **Each member only needs to remember their own Key.**
+- `Key`: the member's unique identifier, used when printing. **Each member only needs to remember their own Key.** Code that needs a Key can use the generated constant `DebugxLogger.Keys.Xxx` (`Xxx` is the Signature, e.g. `DebugxLogger.Keys.Blur`) instead of the number.
 - `Signature`: the name, also used to generate the `DebugxLogger` method name (e.g. `Blur` -> `LogBlur`).
 - `Color`: the log color, to quickly tell members apart in the console.
 - `Header`: an optional log prefix label.
@@ -216,7 +216,7 @@ Use **positive integer** Keys for custom members (only `Key > 0` is treated as a
 
 ### Runtime Switches
 You can control printing dynamically from code at runtime:
-- `Debugx.SetMemberEnable(int key, bool enable)`: toggle a member's logs (also available via `DebugxManager.Instance.SetMemberEnable(...)`).
+- `Debugx.SetMemberEnable(int key, bool enable)`: toggle a member's logs (also available via `DebugxManager.Instance.SetMemberEnable(...)`). The key can be a generated constant, e.g. `Debugx.SetMemberEnable(DebugxLogger.Keys.Blur, false)`.
 - `Debugx.enableLog` / `Debugx.enableLogMember`: the master log switch / member-log master switch.
 - `Debugx.logThisKeyMemberOnly`: when set to a Key, only that Key member's logs are printed (`0` disables this filter).
 
