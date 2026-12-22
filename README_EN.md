@@ -241,10 +241,13 @@ From left to right the toolbar provides the following controls (secondary contro
 - **Clear**: clear logs immediately. Its dropdown to the right lets you check **auto-clear timings** — on entering Play / on recompile / on build (all on by default, matching the native Console).
 - **Collapse**: collapse repeated logs from the same member with identical content, showing the count as a badge on the right.
 - **Error Pause**: pause playback when an Error / exception occurs (Play mode only).
-- **Members**: filter by member, multi-select; includes `All`, each member's `[key] signature`, plus the `Admin` / `Unregistered` / `Uncategorized` pseudo-members.
+- **Members**: filter by member, multi-select; includes `All`, each member's `[key] signature`, plus the `Admin` / `Unregistered` / `Uncategorized` pseudo-members; each entry shows how many logs it has.
+- **Net**: filter by network tag; click to cycle All → Server → Client. The choice is kept for the next time. Logs carry a tag once game code has called `Debugx.SetServerCheck`.
 - **Editor**: show / hide the expandable [Editor Panel](#editor-panel) below — the view options, in-game Console toggle, runtime switches, test toggles and UI language all live there.
 - **Search box**: live text filtering with the matches highlighted; by default a case-insensitive substring match. Click the magnifier to switch on **Regular Expression**, **Match Case** and **Search Stack Trace**; these options are kept for the next time, the search text is not. While a regex is invalid or too slow, the search text turns red, the tooltip says why, and the search uses plain text.
 - **Log / Warning / Error**: three type toggles with **counts**, at the far right of the toolbar; click to toggle whether that level is shown (counts over 999 show as `999+`).
+
+Once logs have been dropped since the last Clear (the buffer is full, or logs arrive too fast), `Dropped logs: N` shows above the list.
 
 ![](Documents/console_editor_toolbar_1.png)
 <!-- Screenshot placeholder: close-up of the editor Console toolbar, with each button labeled -->
@@ -255,6 +258,7 @@ From left to right the toolbar provides the following controls (secondary contro
 - When a log has a [`context` object](#print-methods), a **single-click** also highlights the object in the Hierarchy / Project window, and clicking the row again highlights it again; a collapsed row highlights the object of its oldest log. Moving with the arrow keys, or selecting several rows with `Ctrl/Cmd` or `Shift`, doesn't highlight.
 - In the detail pane, the `path:line` at the end of a stack frame that carries source info is shown as a **hyperlink**; clicking it opens that file and line in an external editor.
 - **Multi-select copy** is supported: `Ctrl/Cmd + C` copies the selected items (with stack), `Ctrl/Cmd + Shift + C` copies only the message; the right-click menu offers both as well.
+- Drag the divider between the list and the detail pane to resize them; the height is kept across domain reloads and reopening the window.
 - The list **auto-scrolls to the newest when pinned to the bottom**; scrolling up pauses auto-scroll, and scrolling back to the bottom resumes it.
 - Logs are **persisted across recompiles / domain reloads** (cleared after an editor restart); compile errors are mirrored in automatically, and on consecutive compile failures only the latest batch is kept (matching the native Console).
 
@@ -264,6 +268,7 @@ Click **Editor** in the toolbar to expand it. This panel gathers the view option
 - **Enable in-game Console**: whether to auto-create the [In-Game Runtime Overlay](#in-game-runtime-overlay) on the next entry into Play (off by default; affects **editor Play mode only** — on device you must enable it in code, see that section).
 - **Runtime switches** (Play mode only): `EnableLog` (master log switch), `EnableLogMember` (member-log master switch), `Only this key` (print only the member with the given Key, `0` = off). These rewrite `Debugx`'s runtime state live. (Set per-member switches in `Preferences -> Debugx` or in game code.)
 - **Test toggles**: `Awake test log` / `Start test log` / `Update test log`, to quickly confirm Debugx is working.
+- **Open Log Folder**: opens the folder of the log files (`Logs` under the project root).
 - **UI Language**: switch between 中 / EN.
 
 ![](Documents/console_editor_2.png)

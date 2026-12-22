@@ -31,6 +31,16 @@ namespace DebugxLog.Tests
             Assert.AreEqual(RuntimeInitializeLoadType.AfterSceneLoad, attr.loadType);
         }
 
+        // P2-7: the Editor Console's "Open Log Folder" shows the folder the manager writes to.
+        // P2-7：Editor Console 的“打开日志文件夹”打开的就是管理器写日志的目录。
+        [Test]
+        public void LogDirectory_IsTheOneTheEditorConsoleOpens()
+        {
+#if UNITY_EDITOR
+            Assert.AreEqual(DebugxManager.EditorLogDirectory, DebugxLog.Tools.LogOutput.DirectoryPath);
+#endif
+        }
+
         [UnityTest]
         public IEnumerator SubclassInScene_GetsCreateCalled()
         {

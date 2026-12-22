@@ -121,11 +121,7 @@ namespace DebugxLog
 #if UNITY_EDITOR
             // The editor rewrites the Log output path to the "Logs" folder of the project.
             // 编辑器时重写Log输出路径到项目Logs文件夹下。
-            // 取工程根目录（dataPath 的父目录）再拼 Logs，避免 string.Replace 把路径中更靠前的其它 "Assets" 一并替换。
-            // Take the project root (parent of dataPath) then append "Logs", so string.Replace can't also rewrite
-            // another "Assets" occurring earlier in the path.
-            string projectRoot = Directory.GetParent(Application.dataPath).FullName;
-            LogOutput.DirectoryPath = Path.Combine(projectRoot, "Logs");
+            LogOutput.DirectoryPath = EditorLogDirectory;
 #elif UNITY_STANDALONE_WIN
             // Next to the game, unless it is installed where it can't write (e.g. under Program Files): file logging would
             // fail there, so use persistentDataPath instead.
@@ -141,6 +137,17 @@ namespace DebugxLog
 
             LogOutput.RecordStart();
         }
+
+#if UNITY_EDITOR
+        /// <summary>
+        /// The folder of the log files in the editor: "Logs" under the project root. Unlike
+        /// <see cref="LogOutput.DirectoryPath"/> it has a value before entering Play Mode.
+        /// 编辑器中日志文件所在的目录：工程根目录下的 "Logs"。与 <see cref="LogOutput.DirectoryPath"/> 不同，进入 Play 之前就有值。
+        /// </summary>
+        // The parent of dataPath, not string.Replace, which could also rewrite an "Assets" earlier in the path.
+        // 取 dataPath 的父目录，而不是 string.Replace：后者会把路径中更靠前的 "Assets" 一并替换。
+        public static string EditorLogDirectory => Path.Combine(Directory.GetParent(Application.dataPath).FullName, "Logs");
+#endif
 
 #if !UNITY_EDITOR && UNITY_STANDALONE_WIN
         // Whether a file can be created in directory. 能否在该目录里创建文件。

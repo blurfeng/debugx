@@ -80,6 +80,10 @@ namespace DebugxLog.Console.Editor
         private ToolbarToggle _collapseToggle, _errorPauseToggle;
         private ToolbarPopupSearchField _searchField; // its magnifier opens the search options. 点放大镜打开搜索选项。
         private SearchError _shownSearchError; // the filter's state the search box was last updated for. 搜索框上次更新时过滤器的状态。
+        private Label _droppedLabel; // "N logs dropped" above the list, hidden while N is 0. 列表上方的“已丢弃 N 条”，N 为 0 时隐藏。
+        private long _droppedBaseline; // the store's drop counters at the last Clear. 上次清空时 store 的丢弃计数。
+        private long _shownDropped;
+        private long Dropped => _store.Buffer.DroppedCount + _store.DroppedByBackpressure - _droppedBaseline;
         // Centered "No results for …" overlay shown over the list when an active search matches nothing.
         // 搜索有内容但无匹配时，覆盖在列表上居中显示的 “No results for …” 提示。
         private Label _noResultsLabel;
@@ -113,6 +117,7 @@ namespace DebugxLog.Console.Editor
         private void OnEnable()
         {
             _store = new DebugxLogStore(BufferCapacityPref);
+            _droppedBaseline = 0; // Unity carries private fields across a domain reload; the new store counts from 0. 域重载会保留私有字段，而新 store 从 0 计数。
             LoadPrefs();
             SeedPersistedSequence(); // before Start: logs captured from then on get ids past the kept ones. 先于 Start：之后捕获的日志序号排在留存日志之后。
             _store.Start();
@@ -169,8 +174,17 @@ namespace DebugxLog.Console.Editor
             _editorPanel = BuildEditorPanel();
             root.Add(_editorPanel);
 
+            _droppedLabel = new Label();
+            _droppedLabel.style.display = DisplayStyle.None;
+            _droppedLabel.style.flexShrink = 0;
+            _droppedLabel.style.paddingLeft = 6;
+            _droppedLabel.style.color = DebugxConsoleStyle.HintColor;
+            _shownDropped = 0;
+            root.Add(_droppedLabel);
+
             var split = new TwoPaneSplitView(1, DebugxConsoleStyle.DetailPaneHeight, TwoPaneSplitViewOrientation.Vertical);
             split.style.flexGrow = 1;
+            split.viewDataKey = "debugx-console-split"; // keeps the dragged height across reloads and reopening. 拖动后的高度跨重载、关窗保留。
             split.Add(BuildListPane());
 
             // The visible divider is the detail pane's TOP BORDER: it sits exactly on the list/detail boundary, moves with
@@ -262,6 +276,9 @@ namespace DebugxLog.Console.Editor
             _memberButton.Add(_memberNameLabel);
             _memberButton.Add(_memberCaretLabel);
             leftGroup.Add(_memberButton);
+
+            _netButton = new ToolbarButton(CycleNetTag);
+            leftGroup.Add(_netButton);
 
             _editorPanelToggle = MakeToggle(string.Empty, false, evt =>
             {
@@ -401,6 +418,7 @@ namespace DebugxLog.Console.Editor
             // PickingMode.Ignore 让点击穿透到列表自身的空白区处理逻辑。
             var wrapper = new VisualElement();
             wrapper.style.flexGrow = 1;
+            wrapper.style.minHeight = DebugxConsoleStyle.ListMinHeight; // a saved detail height can't squeeze the list away. 保存的详情高度不能把列表挤没。
             wrapper.Add(_listView);
 
             _noResultsLabel = new Label { enableRichText = false, pickingMode = PickingMode.Ignore };
@@ -1042,6 +1060,20 @@ namespace DebugxLog.Console.Editor
             SetCountIcon(_logButton, s.LogCount, _iconLog, _iconLogGray);
             SetCountIcon(_warnButton, s.WarningCount, _iconWarn, _iconWarnGray);
             SetCountIcon(_errorButton, s.ErrorCount, _iconError, _iconErrorGray);
+            UpdateDroppedLabel();
+        }
+
+        // Builds the text only when the number changes. 仅在数字变化时拼字符串。
+        private void UpdateDroppedLabel()
+        {
+            if (_droppedLabel == null) return;
+            long dropped = Dropped;
+            if (dropped == _shownDropped) return;
+            _shownDropped = dropped;
+            _droppedLabel.text = L($"已丢弃 {dropped} 条日志", $"Dropped logs: {dropped}");
+            _droppedLabel.tooltip = L("自上次清空起丢弃的日志：缓冲已满时丢最旧的；日志来得太快时丢新来的。",
+                "Logs dropped since the last Clear: the oldest ones when the buffer is full, new ones when they arrive too fast.");
+            _droppedLabel.style.display = dropped > 0 ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
         private static void SetCountIcon(VisualElement btn, int count, Texture colored, Texture gray)
@@ -1070,8 +1102,11 @@ namespace DebugxLog.Console.Editor
             _errorPauseToggle.text = L("错误暂停", "Error Pause");
             _memberNameLabel.text = L("成员", "Members");
             _editorPanelToggle.text = L("编辑器", "Editor");
+            UpdateNetButtonText();
             BuildSearchMenu();
             UpdateSearchState();
+            _shownDropped = -1; // re-localize. 重新本地化。
+            UpdateDroppedLabel();
 
             ApplyToolbarLayout();
 
@@ -1100,6 +1135,7 @@ namespace DebugxLog.Console.Editor
             float errorPause = Wc(DebugxConsoleStyle.ErrorPauseWidth);
             float runtime = Wc(DebugxConsoleStyle.EditorWidth);
             float members = Wc(DebugxConsoleStyle.MembersWidth);
+            float net = Wc(DebugxConsoleStyle.NetWidth);
             float countMin = Wc(DebugxConsoleStyle.CountWidth);
 
             // Clear + divider + dropdown arrow styled together to match the native Clear dropdown.
@@ -1109,6 +1145,7 @@ namespace DebugxLog.Console.Editor
             StyleItem(_errorPauseToggle, errorPause);
             StyleItem(_editorPanelToggle, runtime);
             StyleMemberDropdown(_memberButton, _memberNameLabel, _memberCaretLabel, members);
+            StyleItem(_netButton, net);
 
             // Count buttons: width grows with the number, but never below CountWidth.
             // 计数按钮：宽度随数字增长，但不小于 CountWidth。
@@ -1130,7 +1167,7 @@ namespace DebugxLog.Console.Editor
             // resolvedStyle 实时预留（见 CountsWidth）。此处若固定估算，大数字会溢出并裁掉计数。
             _wBase = clear + clearDropdown + collapse;
             _wSearch = DebugxConsoleStyle.SearchMinWidth + DebugxConsoleStyle.SearchRightSpace;
-            _wFilters = members;
+            _wFilters = members + net;
             _wEditorGroup = runtime + errorPause;
 
             UpdateResponsive();
@@ -1280,8 +1317,8 @@ namespace DebugxLog.Console.Editor
         }
 
         // Progressively hide optional groups when the toolbar is too narrow:
-        // search -> Members -> (Editor + Error Pause).
-        // 工具栏过窄时依次隐藏可选分组：搜索栏 -> 成员 -> (编辑器 + 错误暂停)。
+        // search -> (Members + Net) -> (Editor + Error Pause).
+        // 工具栏过窄时依次隐藏可选分组：搜索栏 -> (成员 + 网络标签) -> (编辑器 + 错误暂停)。
         private void UpdateResponsive()
         {
             if (_toolbar == null) return;
@@ -1311,6 +1348,7 @@ namespace DebugxLog.Console.Editor
             // The search area's left divider only makes sense while the search is visible. 搜索区左侧分隔线仅在搜索可见时显示。
             _searchContainer.style.borderLeftWidth = showSearch ? DebugxConsoleStyle.ToolbarDividerWidth : 0f;
             SetVisible(_memberButton, showFilters);
+            SetVisible(_netButton, showFilters);
             SetVisible(_editorPanelToggle, showEditorPanel);
             SetVisible(_errorPauseToggle, showEditorPanel);
         }
@@ -1366,6 +1404,7 @@ namespace DebugxLog.Console.Editor
         {
             if (_store == null) return;
             _store.Clear();
+            _droppedBaseline = _store.Buffer.DroppedCount + _store.DroppedByBackpressure;
             bool nativeCleared = NativeConsoleRedirect.ClearNativeIfEnabled(); // also resets the editor status-bar message. 同时重置编辑器状态栏文字。
             ResetNativeMirrorCursor();    // after the native clear above, so its remaining rows aren't mirrored again. 在上面的原生清空之后，使其剩余行不被再次镜像。
             // After the cursor reset, which notices a native clear made elsewhere. 在游标重置之后：它能察觉别处做的原生清空。
@@ -1501,6 +1540,7 @@ namespace DebugxLog.Console.Editor
             _criteria.ShowWarning = EditorPrefs.GetBool(PrefPrefix + "ShowWarning", true);
             _criteria.ShowError = EditorPrefs.GetBool(PrefPrefix + "ShowError", true);
             _criteria.OnlyDebugx = EditorPrefs.GetBool(PrefPrefix + "OnlyDebugx", false);
+            _criteria.NetTagMode = (NetTagFilterMode)EditorPrefs.GetInt(PrefPrefix + "NetTagMode", (int)NetTagFilterMode.All);
             _criteria.Search.UseRegex = EditorPrefs.GetBool(PrefPrefix + "SearchRegex", false);
             _criteria.Search.CaseSensitive = EditorPrefs.GetBool(PrefPrefix + "SearchMatchCase", false);
             _criteria.Search.SearchStackTrace = EditorPrefs.GetBool(PrefPrefix + "SearchStack", false);
@@ -1532,6 +1572,7 @@ namespace DebugxLog.Console.Editor
             EditorPrefs.SetBool(PrefPrefix + "ShowWarning", _criteria.ShowWarning);
             EditorPrefs.SetBool(PrefPrefix + "ShowError", _criteria.ShowError);
             EditorPrefs.SetBool(PrefPrefix + "OnlyDebugx", _criteria.OnlyDebugx);
+            EditorPrefs.SetInt(PrefPrefix + "NetTagMode", (int)_criteria.NetTagMode);
             EditorPrefs.SetBool(PrefPrefix + "SearchRegex", _criteria.Search.UseRegex);
             EditorPrefs.SetBool(PrefPrefix + "SearchMatchCase", _criteria.Search.CaseSensitive);
             EditorPrefs.SetBool(PrefPrefix + "SearchStack", _criteria.Search.SearchStackTrace);

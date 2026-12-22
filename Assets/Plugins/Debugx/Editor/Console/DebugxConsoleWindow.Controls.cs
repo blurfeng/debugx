@@ -16,6 +16,7 @@ namespace DebugxLog.Console.Editor
     public partial class DebugxConsoleWindow
     {
         private ToolbarButton _memberButton;
+        private ToolbarButton _netButton;
         private ToolbarToggle _editorPanelToggle;
         private VisualElement _editorPanel;
         private bool _editorPanelVisible;
@@ -32,15 +33,30 @@ namespace DebugxLog.Console.Editor
             });
             menu.AddSeparator(string.Empty);
 
+            foreach (KeyValuePair<int, string> item in MemberMenuItems())
+            {
+                int key = item.Key;
+                menu.AddItem(new GUIContent(item.Value), IsMemberVisible(key), () => ToggleMember(key));
+            }
+
+            menu.ShowAsContext();
+        }
+
+        // The members in the menu (key, text), each with its number of logs in the buffer.
+        // 菜单里的各成员（key，文字），带各自在缓冲里的日志条数。
+        private List<KeyValuePair<int, string>> MemberMenuItems()
+        {
+            var items = new List<KeyValuePair<int, string>>();
+            void Add(int key, string name) =>
+                items.Add(new KeyValuePair<int, string>(key, $"{name} ({_store.Statistics.CountForMember(key)})"));
+
             DebugxProjectSettings settings = DebugxProjectSettings.Instance;
             if (settings != null && settings.members != null)
             {
                 foreach (DebugxMemberInfo m in settings.members)
                 {
                     if (m == null) continue;
-                    int key = m.key;
-                    string sig = string.IsNullOrEmpty(m.signature) ? "Member" : m.signature;
-                    menu.AddItem(new GUIContent($"[{key}] {sig}"), IsMemberVisible(key), () => ToggleMember(key));
+                    Add(m.key, $"[{m.key}] {(string.IsNullOrEmpty(m.signature) ? "Member" : m.signature)}");
                 }
             }
 
@@ -52,19 +68,10 @@ namespace DebugxLog.Console.Editor
             // 不可恢复地隐藏它们。Admin = LogAdm 通道（key 0）；Unregistered = 未知 key 的日志；Uncategorized = 非 Debugx 日志。
             //（运行时 Console 从缓冲派生这些项，故此举使两个前端保持一致。）
             if (settings != null && settings.AdminInfo != null)
-            {
-                DebugxMemberInfo admin = settings.AdminInfo;
-                menu.AddItem(new GUIContent($"[{admin.key}] {admin.signature}"),
-                    IsMemberVisible(admin.key), () => ToggleMember(admin.key));
-            }
-
-            menu.AddItem(new GUIContent(L("未注册", "Unregistered")),
-                IsMemberVisible(DebugxRawLog.UnregisteredKey), () => ToggleMember(DebugxRawLog.UnregisteredKey));
-
-            menu.AddItem(new GUIContent(L("未分类", "Uncategorized")),
-                IsMemberVisible(DebugxLogEntry.UncategorizedKey), () => ToggleMember(DebugxLogEntry.UncategorizedKey));
-
-            menu.ShowAsContext();
+                Add(settings.AdminInfo.key, $"[{settings.AdminInfo.key}] {settings.AdminInfo.signature}");
+            Add(DebugxRawLog.UnregisteredKey, L("未注册", "Unregistered"));
+            Add(DebugxLogEntry.UncategorizedKey, L("未分类", "Uncategorized"));
+            return items;
         }
 
         private bool IsMemberVisible(int key)
@@ -88,6 +95,33 @@ namespace DebugxLog.Console.Editor
         // Shared with the runtime Console so both narrow the same member universe (pseudo-members included).
         // 与运行时 Console 共用，使两边收窄的是同一个成员全集（含伪成员）。
         private static HashSet<int> BuildAllMemberKeySet() => LogFilterCriteria.CreateAllMemberKeySet();
+
+        // ---------- Net tag filter ----------
+
+        // All -> Server -> Client, like the runtime Console. 全部→Server→Client，与运行时 Console 一致。
+        private void CycleNetTag()
+        {
+            switch (_criteria.NetTagMode)
+            {
+                case NetTagFilterMode.All: _criteria.NetTagMode = NetTagFilterMode.Server; break;
+                case NetTagFilterMode.Server: _criteria.NetTagMode = NetTagFilterMode.Client; break;
+                default: _criteria.NetTagMode = NetTagFilterMode.All; break;
+            }
+            UpdateNetButtonText();
+            OnCriteriaChanged();
+        }
+
+        private void UpdateNetButtonText()
+        {
+            switch (_criteria.NetTagMode)
+            {
+                case NetTagFilterMode.Server: _netButton.text = L("网络:服务端", "Net: S"); break;
+                case NetTagFilterMode.Client: _netButton.text = L("网络:客户端", "Net: C"); break;
+                default: _netButton.text = L("网络:全部", "Net: All"); break;
+            }
+            _netButton.tooltip = L("按网络标签过滤：全部 / 仅 Server / 仅 Client。游戏代码调用过 Debugx.SetServerCheck 后日志才带标签。",
+                "Filter by network tag: All / Server only / Client only. Logs carry a tag once game code has called Debugx.SetServerCheck.");
+        }
 
         // ---------- Clear dropdown (native-style Clear-on options) ----------
 
@@ -310,6 +344,13 @@ namespace DebugxLog.Console.Editor
             update.RegisterValueChangedCallback(evt => DebugxStaticData.EnableUpdateTestLog = evt.newValue);
             _editorPanel.Add(update);
 
+            var openLogs = new Button(OpenLogFolder) { name = "open-log-folder", text = L("打开日志文件夹", "Open Log Folder") };
+            openLogs.tooltip = DebugxManager.EditorLogDirectory;
+            openLogs.style.alignSelf = Align.FlexStart;
+            openLogs.style.marginTop = 8;
+            openLogs.style.marginLeft = 3;
+            _editorPanel.Add(openLogs);
+
             // --- UI language (moved here from the toolbar): a single button showing the current language; click toggles. ---
             // ToggleLanguage re-localizes the toolbar and (deferred) rebuilds this panel — see ApplyLanguage.
             // --- 界面语言（从顶部栏移来）：一个显示当前语言的按钮，点击切换。ToggleLanguage 会重新本地化工具栏并（延迟）重建本面板，见 ApplyLanguage。 ---
@@ -329,6 +370,15 @@ namespace DebugxLog.Console.Editor
             langRow.Add(langButton);
 
             _editorPanel.Add(langRow);
+        }
+
+        // The folder is created by the first recording; before that it is made here, so there is something to open.
+        // 目录在第一次写日志时才创建；在那之前由这里建好，使之有东西可打开。
+        private static void OpenLogFolder()
+        {
+            string directory = DebugxManager.EditorLogDirectory;
+            System.IO.Directory.CreateDirectory(directory);
+            EditorUtility.OpenWithDefaultApp(directory);
         }
     }
 }

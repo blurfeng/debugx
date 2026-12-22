@@ -61,6 +61,7 @@ namespace DebugxLog.Console.Editor
         private class PersistPayload
         {
             public List<PersistedEntry> entries = new List<PersistedEntry>();
+            public long dropped; // logs dropped since the last Clear. 上次清空以来丢弃的条数。
         }
 
         // Dump the buffer (excluding compile entries) to SessionState. Called from OnDisable.
@@ -70,7 +71,7 @@ namespace DebugxLog.Console.Editor
             if (_store == null) return;
 
             LogRingBuffer buf = _store.Buffer;
-            var payload = new PersistPayload();
+            var payload = new PersistPayload { dropped = Dropped };
 
             // Walk newest -> oldest, keep up to MaxPersistEntries non-compile entries, then reverse back to oldest -> newest.
             // 从最新到最旧遍历，保留至多 MaxPersistEntries 条非编译条目，再反转回 最旧->最新。
@@ -123,6 +124,7 @@ namespace DebugxLog.Console.Editor
         {
             if (_store == null || _keptLogs == null) return;
             foreach (PersistedEntry p in _keptLogs.entries) _store.Buffer.Add(FromPersisted(p));
+            _droppedBaseline -= _keptLogs.dropped;
             _keptLogs = null;
             _store.MarkViewDirty();
         }

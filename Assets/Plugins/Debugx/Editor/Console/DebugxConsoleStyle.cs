@@ -51,6 +51,7 @@ namespace DebugxLog.Console.Editor
         public static LangWidth ErrorPauseWidth = new LangWidth(74f, 56f);
         public static LangWidth EditorWidth = new LangWidth(44f, 44f);
         public static LangWidth MembersWidth = new LangWidth(76f, 48f);
+        public static LangWidth NetWidth = new LangWidth(56f, 72f);
         public static LangWidth CountWidth = new LangWidth(34f, 34f);
         /// <summary>Search field preferred (flex-basis) width. 搜索栏首选（flex-basis）宽度。</summary>
         public static readonly float SearchWidth = 160f;
@@ -67,6 +68,8 @@ namespace DebugxLog.Console.Editor
 
         // ---- List row ----
         public static readonly float ListItemHeight = 20f;
+        /// <summary>The list keeps at least this height, whatever height the detail pane was dragged to. 无论详情面板拖到多高，列表至少保留的高度。</summary>
+        public static readonly float ListMinHeight = 60f;
         public static readonly float RowIconSize = 16f;
         public static readonly float RowIconMarginRight = 4f;
         /// <summary>Width of the optional timestamp column. 可选时间戳列的宽度。</summary>
