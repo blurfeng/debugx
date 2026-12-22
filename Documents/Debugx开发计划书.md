@@ -21,7 +21,7 @@
   - Sonnet · Low 或 Haiku：做法已经定死，几乎不会错 —— 机械替换、文案、文档整理。
 - **分工**：一项一个会话，大的项可以分几个会话，或开几个子会话并行（按文件分工，两个会话不改同一个文件；`CHANGELOG.md` 与三语 README 这类公用文件放到最后改、改前重读）。负责人由用户定，写在总览“模型”列的后面（`模型 · 深度 · 名字`）；写着别人名字的项要动先问。
 - **开工**：先读 `CLAUDE.md`、本文件的“当前进度”、这一项的详情，以及它点到的审查报告条目。改了 `DebugxDll~/` 的，照 `CLAUDE.md` 的 DLL 工作流重建并拷回；DLL 版本号一个未发布周期只升一次，之后的改动追加到该版本的更新日志。用户看得到的变化，在同一项里更新 CHANGELOG 与三语 README。
-- **验证**：能自动测的补进 `Assets/Tests/`（EditMode ／ PlayMode）；编译与跑测在仓库外的临时工程里做（做法见 P2-1），用户的编辑器开着本工程时不对仓库跑 batchmode；用 UnityMCP 在用户的编辑器里跑过 PlayMode 测试后，查 `git status`，还原被改写的 `ProjectSettings/EditorSettings.asset`；只能手动确认的界面行为，写出操作步骤与预期结果交给用户。
+- **验证**：能自动测的补进 `Assets/Tests/`（EditMode ／ PlayMode）；编译与跑测用 `Tools~/compile-and-test.ps1`，它在仓库外的临时工程里跑（用法见脚本开头），用户的编辑器开着本工程时不对仓库跑 batchmode；用 UnityMCP 在用户的编辑器里跑过 PlayMode 测试后，查 `git status`，还原被改写的 `ProjectSettings/EditorSettings.asset`；只能手动确认的界面行为，写出操作步骤与预期结果交给用户。
 - **git**：照 `CLAUDE.md`，AI 不主动提交、推送、切分支，都在 `dev` 上做；用户在会话里明确要求时才提交，只提交这一项的改动。
 
 ## 总览
@@ -41,8 +41,8 @@
 | 进度 | 开发项 | 内容 | 模型 | 估算 |
 |---|---|---|---|---|
 | ✅ | P2-14 | 代码生成器写只读文件时失败。归档：[P2-14](开发记录/P2-14/Debugx-P2-14-归档.md) | Opus · Medium | — |
-| ⬜ | P2-1 | 本机一键编译与跑测脚本（2022.3 与 Unity 6） | Sonnet · High | 1 |
-| ⬜ | P2-2 | 写日志文件失败的报告进不了 Debugx Console | Opus · High | 1 |
+| 🔍 | P2-1 | 本机一键编译与跑测脚本（2022.3 与 Unity 6）。归档：[P2-1](开发记录/P2-1/Debugx-P2-1-归档.md) | Sonnet · High | 1 |
+| 🔄 | P2-2 | 写日志文件失败的报告进不了 Debugx Console | Opus · High | 1 |
 | ⬜ | P2-3 | 日志文件增强：文件头信息、大小上限、游戏内显示路径 | Opus · High | 1 |
 | ⬜ | P2-4 | 日志支持 context，在 Editor Console 单击日志高亮对应物体 | Opus · Max | 2 |
 | ⬜ | P2-5 | 生成成员 Key 常量 | Sonnet · Medium | 1 |
@@ -70,12 +70,12 @@ P2 发布后进入，届时再细化。
 
 （每次整节覆盖，不追加；几个人或几个会话同时在做的，写上谁）
 
-最后更新 2026-12-23。当前阶段：**P2 功能优化**，范围与先后已定，还没开工。
+最后更新 2026-12-23。当前阶段：**P2 功能优化**，无人值守连续开发中：主会话逐项开子会话，同一时间只有一个会话写文件；每项做完由主会话核对、在本地 `dev` 提交一次，停在 🔍 等用户验收，不推送、不发布。
 
-- 正在做：无。
-- 下一步：P2-1，之后按总览的先后逐项做。
+- 正在做：P2-2（子会话）。P2-1 已做完，等用户验收。
+- 下一步：P2-3 ~ P2-7 按总览的先后做，再做 P2-R 的整体审查；都做完后重新审查 P3 的内容，一起交用户验收。
 - 阻塞 / 等待：无。
-- 开新会话：按 `Documents/Debugx开发计划书.md` 执行 P2-1
+- 开新会话：接手这次连续开发时，先看 `git log` 与总览的进度，再按 `Documents/Debugx开发计划书.md` 执行下一个 ⬜ 的项
 
 ## 开发项详情
 
@@ -100,7 +100,7 @@ P2 的各项已写到可以开工，“开发时定”的细节开工前逐条�
 - **现状**：P1-7 测试发现的原有问题（用户定挪到 P2，2026-12-12）。写入失败多半发生在日志回调里（如磁盘写满），回调里打的报告不会传给托管的订阅者，两个 Debugx Console 都看不到，只在原生 Console 与 Editor.log、Player.log 里。
 - **改法**：把报告推迟到回调之外再发。推荐在 `RecordStart`（主线程）记下 `SynchronizationContext.Current`，`LogCallBack` 里失败时用它 `Post` 报告，下一帧在主线程打出，**不用给 DLL 加公开入口**；拿不到时照旧直接报告。`Flush` 与 `RecordOver` 本来就在回调之外，不改。
 - **不可取**：“在回调里报告时不记为已报告”会让每次失败都再报一次，退回审查第 6 条修过的问题。
-- **文件**：`LogOutput.cs`（DLL）。
+- **文件**：`LogOutput.cs`（DLL）。DLL 版本在这一项升到 2.5.0.0，P2-3、P2-4 的 DLL 改动追加到同一版本的更新日志。
 - **测试**：`LogOutputTests` 补“回调里失败，下一帧能被 `logMessageReceivedThreaded` 订阅者收到，且只有一条”。推荐做法还没试过，先写这条测试；不成立再退回加公开入口。
 
 ### P2-3 日志文件增强
@@ -113,23 +113,24 @@ P2 的各项已写到可以开工，“开发时定”的细节开工前逐条�
 - **不含**：JSON Lines 与系统分享（已定不做，见“决策记录”）。
 - **文件**：`LogOutput.cs`（DLL）；`DebugxRuntimeConsole.Source.cs`。与 P2-2 改同一个 DLL 文件，排在它后面做。
 - **测试**：`LogOutputTests` 补文件头、没有日志时不留文件、超限滚动、滚动时写入失败只报一次；手动看游戏内的路径显示。
-- **开发时定**：大小上限（推荐 20 MB）。
+- **已定**（用户，2026-12-23）：单个文件上限 20 MB，连同 20 个存档，一个目录最多约 420 MB。
 
 ### P2-4 日志支持 context
 
 - **现状**：原生 `Debug.Log(msg, obj)` 单击日志会高亮对应物体，Debugx 没有。而且 `Debugx.Log(1, msg, obj)`、`DebugxLogger.LogBlur(msg, obj)` 现在能编译：`UnityEngine.Object` 会隐式转成 `bool`，被当成 `showTime` 传进去，迁移时出错也不报。
 - **改法**：
   - DLL 的 `Log` ／ `LogWarning` ／ `LogError`（key 与 signature 两族）各加一个带 `UnityEngine.Object context` 的重载，透传给 `unityLogger.Log(type, message, context)`，这样原生 Console 也能高亮。加了重载后，上面的误传会自动变成正确用法。
-  - `DebugxRawLog` 带上物体的 instanceID，保留现有的两个构造函数；`DebugxLogEntry` 与 Editor Console 的持久化条目同步加字段。
+  - `DebugxRawLog` 加 `Context` 字段（`UnityEngine.Object` 引用，没有时为 null），保留现有的两个构造函数。采集器把引用随条目带到主线程，`Pump` 取走条目时换成 ID 存进 `DebugxLogEntry` 并放掉引用，Console 不长期引用物体；Editor Console 的持久化条目同步加字段。
   - 生成器给每个成员的三个方法各加一个重载，默认值与 DLL 一致。
   - Editor Console 单击条目时 `EditorGUIUtility.PingObject`，物体已销毁就什么都不做。
 - **约束**：
-  - `GetInstanceID()` 只能在主线程调（2022.3 与 6000.3 都会检查），后台线程打的日志不能因此抛异常。
+  - `GetInstanceID()` 只能在主线程调（2022.3 与 6000.3 都会检查），所以 DLL 不取 ID，由主线程的 `Pump` 取；后台线程打的日志不能抛异常，单击也要能高亮。
+  - `EditorUtility.InstanceIDToObject(int)` 在 6000.3 已标过时（改用 `EntityIdToObject`），用到时按版本分开写；`EditorGUIUtility.PingObject(int)` 与 `GetInstanceID()` 在两个版本都没有过时。
   - 游戏内 Console 不做：`PingObject` 只有编辑器里有。
   - 普通 `Debug.Log(msg, obj)` 的物体拿不到（日志回调不带 context），不在范围内。
 - **文件**：`Debugx.cs`、`DebugxRawLog.cs`（DLL）；`DebugxLogCollector.cs`、`DebugxLogEntry.cs`；`DebugxConsoleWindow.cs`、`.Persistence.cs`；`DebugxLoggerCodeGenerator.cs`。
-- **测试**：自动测重载选择、`showTime` 不受影响、后台线程带 context 不抛异常、生成的代码；手动测单击高亮、物体销毁后单击、域重载后单击。
-- **开发时定**：后台线程的日志怎么处理（推荐：照常打印并透传，但不记 instanceID）。
+- **测试**：自动测重载选择、`showTime` 不受影响、后台线程带 context 不抛异常且能换到 ID、生成的代码；手动测单击高亮、物体销毁后单击、域重载后单击。
+- **已定**（用户，2026-12-23）：`DebugxRawLog` 带物体引用，不带 instanceID；后台线程的日志因此也能高亮。
 
 ### P2-5 生成成员 Key 常量
 
@@ -247,6 +248,9 @@ P2 的各项已写到可以开工，“开发时定”的细节开工前逐条�
 | 2026-12-23 | 取消 P2-15、P2-16：没有遇到过实际案例，修不彻底或收益很小；作为已知限制写在 [P1-2](开发记录/P1-2/Debugx-P1-2-归档.md)、[P1-5](开发记录/P1-5/Debugx-P1-5-归档.md) 的归档里，碰到再改 | 用户 |
 | 2026-12-23 | 日志文件不做 JSON Lines（写文件时只有文本，拿不到成员信息，要在 DLL 里再做一套配对）与系统分享（Unity 没有内置接口，两个平台都要写原生插件，用显示路径加复制代替） | 用户 |
 | 2026-12-23 | 不加 Verbose 级：Unity 的 `LogType` 没有这一级，要改动公开 API 和两个 Console 的级别过滤；可以单建一个默认关闭的成员代替 | 用户 |
+| 2026-12-23 | P2 无人值守连续开发：每项开一个子会话（模型与深度照总览），主会话核对后每项提交一次，不推送；P2 做完后重新审查 P3 的内容 | 用户 |
+| 2026-12-23 | `DebugxRawLog` 带物体引用，不带 instanceID：ID 在主线程的 `Pump` 里换，后台线程的日志也能高亮；Unity 以后改 ID 接口时只改 Unity 侧源码，不用重建 DLL | 用户 |
+| 2026-12-23 | P2 的 DLL 改动合用一个版本：2.4.0.3 → 2.5.0.0，因为 P2-4 是新功能 | AI，开工前已告知用户 |
 
 ### 遗留与新需求
 
@@ -254,4 +258,5 @@ P2 的各项已写到可以开工，“开发时定”的细节开工前逐条�
 
 ### 待确认
 
+- **P2-1**：`CLAUDE.md`“测试 / 运行”里的脚本用法没写上，写入时被自动模式的权限检查拦下；要加的文字在 [P2-1 归档](开发记录/P2-1/Debugx-P2-1-归档.md)的“实际做法”里，等用户决定加不加。
 - **3.0.0 还没实测的**：[手动验证清单](开发记录/手动验证清单.md)第 26 项（移动端切到后台时写盘，要真机，与 P3-1 一起测）、第 27 项（装在只读目录的 Windows 包）；导出的 `.unitypackage` 没有在新工程里试装。
