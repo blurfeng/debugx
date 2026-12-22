@@ -75,6 +75,68 @@ namespace DebugxLog.Tests
             Assert.IsNull(ConsoleListUtil.FindHits("abc", Query(""), hits));
             Assert.IsNull(ConsoleListUtil.FindHits(null, Query("b"), hits));
         }
+
+        private static string Hits(string rich, SearchQuery query, List<int> starts, List<int> lengths, List<int> richIndex = null)
+        {
+            var filter = new LogFilter();
+            filter.SetCriteria(new LogFilterCriteria { Search = query });
+            return ConsoleListUtil.FindHits(rich, filter, starts, lengths, richIndex);
+        }
+
+        [Test]
+        public void FindHits_Regex_GivesEachMatchItsLength()
+        {
+            const string rich = "<b>hp 7</b> < <color=red>120</color>";
+            var starts = new List<int>();
+            var lengths = new List<int>();
+            var richIndex = new List<int>();
+
+            Assert.AreEqual("hp 7 < 120", Hits(rich, Query(@"\d+", regex: true), starts, lengths, richIndex));
+            CollectionAssert.AreEqual(new[] { 3, 7 }, starts);
+            CollectionAssert.AreEqual(new[] { 1, 3 }, lengths);
+            Assert.AreEqual(rich.IndexOf("120", StringComparison.Ordinal), richIndex[7]);
+            Assert.AreEqual(rich.Length, richIndex[7 + 3]);
+
+            Assert.IsNotNull(Hits("a HP", Query("hp$", regex: true), starts, lengths));
+            Assert.IsNull(Hits("a HP", Query("hp$", regex: true, caseSensitive: true), starts, lengths));
+            Assert.AreEqual(0, starts.Count);
+            Assert.AreEqual(0, lengths.Count);
+        }
+
+        [Test]
+        public void FindHits_Regex_SkipsEmptyMatches_JoinsTouchingOnes()
+        {
+            var starts = new List<int>();
+            var lengths = new List<int>();
+
+            Assert.IsNotNull(Hits("baac", Query("a*", regex: true), starts, lengths));
+            CollectionAssert.AreEqual(new[] { 1 }, starts);
+            CollectionAssert.AreEqual(new[] { 2 }, lengths);
+
+            Assert.IsNull(Hits("bbb", Query("a*", regex: true), starts, lengths), "only empty matches");
+
+            Assert.IsNotNull(Hits(new string('b', 5000), Query(".", regex: true), starts, lengths));
+            CollectionAssert.AreEqual(new[] { 0 }, starts);
+            CollectionAssert.AreEqual(new[] { 5000 }, lengths);
+        }
+
+        [Test]
+        public void FindHits_WithFilter_PlainAndInvalidRegex()
+        {
+            var starts = new List<int>();
+            var lengths = new List<int>();
+
+            Assert.IsNotNull(Hits("<b>aa</b>aa", Query("aa"), starts, lengths));
+            CollectionAssert.AreEqual(new[] { 0, 2 }, starts);
+            CollectionAssert.AreEqual(new[] { 2, 2 }, lengths);
+
+            Assert.IsNotNull(Hits("f(x)", Query("(x", regex: true), starts, lengths));
+            CollectionAssert.AreEqual(new[] { 1 }, starts);
+            CollectionAssert.AreEqual(new[] { 2 }, lengths);
+
+            Assert.IsNull(Hits("abc", Query(""), starts, lengths));
+            Assert.IsNull(Hits(null, Query("b"), starts, lengths));
+        }
     }
 
     public class ListSelectionKeeperTests

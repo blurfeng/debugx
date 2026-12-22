@@ -78,7 +78,8 @@ namespace DebugxLog.Console.Editor
         private ToolbarButton _clearDropdownButton;
         private Label _memberNameLabel, _memberCaretLabel; // Members button split into text + independently-sized caret. Members 按钮拆成文字 + 可独立调大小的三角。
         private ToolbarToggle _collapseToggle, _errorPauseToggle;
-        private ToolbarSearchField _searchField;
+        private ToolbarPopupSearchField _searchField; // its magnifier opens the search options. 点放大镜打开搜索选项。
+        private SearchError _shownSearchError; // the filter's state the search box was last updated for. 搜索框上次更新时过滤器的状态。
         // Centered "No results for …" overlay shown over the list when an active search matches nothing.
         // 搜索有内容但无匹配时，覆盖在列表上居中显示的 “No results for …” 提示。
         private Label _noResultsLabel;
@@ -270,10 +271,10 @@ namespace DebugxLog.Console.Editor
             });
             leftGroup.Add(_editorPanelToggle);
 
-            _searchField = new ToolbarSearchField();
+            _searchField = new ToolbarPopupSearchField();
             _searchField.RegisterValueChangedCallback(evt =>
             {
-                _criteria.Search = new SearchQuery { Text = evt.newValue };
+                _criteria.Search.Text = evt.newValue;
                 OnCriteriaChanged();
             });
 
@@ -485,9 +486,8 @@ namespace DebugxLog.Console.Editor
             rt.Rich = ConsoleListUtil.RowText(e.RichText);
             // Search matches get a blue background drawn behind them (list rows only; IMGUI can't render <mark>).
             // 搜索命中处在其后绘制蓝色底（仅列表行；IMGUI 不支持 <mark>）。
-            rt.Visible = ConsoleListUtil.FindHits(rt.Rich, _criteria.Search, rt.Hits);
-            rt.HitLength = _criteria.Search.IsEmpty ? 0 : _criteria.Search.Text.Length;
-            rt.HitWidthsMeasured = false; // new text / hits: measure again on the next repaint. 新文本/命中：下次重绘时重新测量。
+            rt.Visible = ConsoleListUtil.FindHits(rt.Rich, _store.Filter, rt.Hits, rt.HitLengths);
+            rt.HitWidths.Clear(); // new text / hits: measure again on the next repaint. 新文本/命中：下次重绘时重新测量。
             text.MarkDirtyRepaint(); // IMGUIContainer only redraws when marked dirty. IMGUIContainer 仅在标脏后重绘。
 
             var badge = element.Q<Label>("badge");
@@ -513,16 +513,18 @@ namespace DebugxLog.Console.Editor
             public string Visible;
             /// <summary>Search hit starts in <see cref="Visible"/>. 搜索命中在 <see cref="Visible"/> 中的起点。</summary>
             public readonly List<int> Hits = new List<int>();
-            /// <summary>Length of every hit (the search text's). 每个命中的长度（即搜索文本的长度）。</summary>
-            public int HitLength;
+            /// <summary>Length of each hit. 每个命中的长度。</summary>
+            public readonly List<int> HitLengths = new List<int>();
             /// <summary>
-            /// Measured text widths before each hit's start / end (x, y), filled on the first repaint after a bind. They only
-            /// depend on the text and the style, so repaints (every tick during a log flood) don't re-measure.
-            /// 每个命中起点/终点之前的文本宽度（x, y），绑定后首次重绘时测量。它们只取决于文本与样式，故重绘（日志刷屏时每帧都有）不再重复测量。
+            /// Measured text widths before the start / end (x, y) of the hits drawn so far since the last bind; hits past the
+            /// right edge are not measured. They only depend on the text and the style, so repaints (every tick during a log
+            /// flood) don't re-measure.
+            /// 上次绑定后画到过的各命中起点/终点之前的文本宽度（x, y）；超出右边缘的命中不测量。它们只取决于文本与样式，故重绘（日志刷屏时
+            /// 每帧都有）不再重复测量。
             /// </summary>
             public readonly List<Vector2> HitWidths = new List<Vector2>();
-            /// <summary>Whether <see cref="HitWidths"/> is valid, and the skin it was measured with. 宽度是否有效，及测量时的皮肤。</summary>
-            public bool HitWidthsMeasured, HitWidthsProSkin;
+            /// <summary>The skin <see cref="HitWidths"/> was measured with. 测量 <see cref="HitWidths"/> 时的皮肤。</summary>
+            public bool HitWidthsProSkin;
         }
 
         private static GUIStyle s_rowStyle, s_rowMeasureStyle, s_rowTimeStyle;
@@ -560,18 +562,19 @@ namespace DebugxLog.Console.Editor
             {
                 // Hit x-offsets are measured on the tag-stripped text: exact for <color>, ~1px off after <b>/<i>.
                 // 命中横向偏移在去标签文本上测量：<color> 下精确，<b>/<i> 之后约有 1px 偏差。
-                if (!rt.HitWidthsMeasured || rt.HitWidthsProSkin != s_rowStyleProSkin)
+                if (rt.HitWidthsProSkin != s_rowStyleProSkin)
                 {
                     rt.HitWidths.Clear();
-                    foreach (int h in rt.Hits)
-                        rt.HitWidths.Add(new Vector2(MeasureRowText(rt.Visible, h), MeasureRowText(rt.Visible, h + rt.HitLength)));
-                    rt.HitWidthsMeasured = true;
                     rt.HitWidthsProSkin = s_rowStyleProSkin;
                 }
 
                 float textX = r.x + s_rowStyle.padding.left, textRight = r.xMax - s_rowStyle.padding.right;
-                foreach (Vector2 w in rt.HitWidths)
+                for (int i = 0; i < rt.Hits.Count; i++)
                 {
+                    if (i == rt.HitWidths.Count)
+                        rt.HitWidths.Add(new Vector2(MeasureRowText(rt.Visible, rt.Hits[i]),
+                            MeasureRowText(rt.Visible, rt.Hits[i] + rt.HitLengths[i])));
+                    Vector2 w = rt.HitWidths[i];
                     float x0 = textX + w.x;
                     if (x0 >= textRight) break;
                     float x1 = Mathf.Min(textX + w.y, textRight);
@@ -809,8 +812,11 @@ namespace DebugxLog.Console.Editor
 
             // Reading history in a full buffer: every new log evicts the oldest and shifts every row, so the rows being read
             // would keep sliding away. Only the counts follow; the list catches up once scrolled back to the bottom.
+            // Except when highlighting gave the search regex up: the rows still follow it.
             // 缓冲已满时上翻查看历史：每条新日志都会挤掉最旧的一条、让所有行前移，正在看的行会一直滑走。此时只更新计数，滚回底部后列表再补刷。
-            if (!_stickToBottom && ListCanScroll() && _store.Buffer.Count >= _store.Capacity)
+            // 高亮时放弃了搜索正则则除外：列表还是按正则过滤的。
+            if (!_stickToBottom && ListCanScroll() && _store.Buffer.Count >= _store.Capacity
+                && _store.Filter.SearchError == _shownSearchError)
             {
                 _lastRebuildTime = now;
                 // Only when logs came in: a recount walks the whole buffer. 仅在有新日志时：重算要遍历整个缓冲。
@@ -837,6 +843,7 @@ namespace DebugxLog.Console.Editor
         {
             SavePrefs();
             ApplyCriteriaToStore();
+            UpdateSearchState();
             ForceRefresh();
         }
 
@@ -926,6 +933,10 @@ namespace DebugxLog.Console.Editor
             // Remember the whole selection (and the primary row) before the rows are rebuilt: see ListSelectionKeeper.
             // 重建行列表前记下整份选中（以及主选中行）：见 ListSelectionKeeper。
             _selection.Capture(_rows, _listView.selectedIndices, _selectedIndex, _store.CollapseMode);
+
+            // Before the rows are bound: binding can give the regex up too, which the next tick then shows and refilters for.
+            // 在绑定行之前：绑定时也可能放弃正则，留给下一帧显示并重新过滤。
+            if (_store.Filter.SearchError != _shownSearchError) UpdateSearchState();
 
             _rows.Clear();
             IReadOnlyList<CollapsedRow> src = _store.Rows;
@@ -1059,6 +1070,8 @@ namespace DebugxLog.Console.Editor
             _errorPauseToggle.text = L("错误暂停", "Error Pause");
             _memberNameLabel.text = L("成员", "Members");
             _editorPanelToggle.text = L("编辑器", "Editor");
+            BuildSearchMenu();
+            UpdateSearchState();
 
             ApplyToolbarLayout();
 
@@ -1488,6 +1501,9 @@ namespace DebugxLog.Console.Editor
             _criteria.ShowWarning = EditorPrefs.GetBool(PrefPrefix + "ShowWarning", true);
             _criteria.ShowError = EditorPrefs.GetBool(PrefPrefix + "ShowError", true);
             _criteria.OnlyDebugx = EditorPrefs.GetBool(PrefPrefix + "OnlyDebugx", false);
+            _criteria.Search.UseRegex = EditorPrefs.GetBool(PrefPrefix + "SearchRegex", false);
+            _criteria.Search.CaseSensitive = EditorPrefs.GetBool(PrefPrefix + "SearchMatchCase", false);
+            _criteria.Search.SearchStackTrace = EditorPrefs.GetBool(PrefPrefix + "SearchStack", false);
             _clearOnPlay = EditorPrefs.GetBool(PrefPrefix + "ClearOnPlay", true);
             _clearOnRecompile = EditorPrefs.GetBool(PrefPrefix + "ClearOnRecompile", true);
             _clearOnBuild = EditorPrefs.GetBool(PrefPrefix + "ClearOnBuild", true);
@@ -1516,6 +1532,9 @@ namespace DebugxLog.Console.Editor
             EditorPrefs.SetBool(PrefPrefix + "ShowWarning", _criteria.ShowWarning);
             EditorPrefs.SetBool(PrefPrefix + "ShowError", _criteria.ShowError);
             EditorPrefs.SetBool(PrefPrefix + "OnlyDebugx", _criteria.OnlyDebugx);
+            EditorPrefs.SetBool(PrefPrefix + "SearchRegex", _criteria.Search.UseRegex);
+            EditorPrefs.SetBool(PrefPrefix + "SearchMatchCase", _criteria.Search.CaseSensitive);
+            EditorPrefs.SetBool(PrefPrefix + "SearchStack", _criteria.Search.SearchStackTrace);
             EditorPrefs.SetBool(PrefPrefix + "ClearOnPlay", _clearOnPlay);
             EditorPrefs.SetBool(PrefPrefix + "ClearOnRecompile", _clearOnRecompile);
             EditorPrefs.SetBool(PrefPrefix + "ClearOnBuild", _clearOnBuild);

@@ -257,7 +257,9 @@ namespace DebugxLog.Console.Runtime
             // user actions still refresh at once (ForceRefresh).
             // 列表往上翻时不刷新：缓冲满后每条新日志都会挤掉最旧的一条、让所有行前移，正在看的历史会一直滑走。回到底部后补刷；
             // 用户操作仍立即刷新（ForceRefresh）。
-            if (_uiBuilt && _visible && (_stickToBottom || !ListCanScroll())
+            // Except when highlighting gave the search regex up: the rows still follow it. 高亮时放弃了搜索正则则除外：列表还是按正则过滤的。
+            if (_uiBuilt && _visible
+                && (_stickToBottom || !ListCanScroll() || _store.Filter.SearchError != _shownSearchError)
                 && Time.unscaledTime - _lastRebuildTime >= RebuildInterval && _store.TryRebuildView())
             {
                 _lastRebuildTime = Time.unscaledTime;
@@ -273,6 +275,7 @@ namespace DebugxLog.Console.Runtime
             BuildUI(root);
             UpdateCountButtonStates();
             ApplyCriteria();
+            UpdateSearchState();
             ApplyVisible();
             _uiBuilt = true;
         }

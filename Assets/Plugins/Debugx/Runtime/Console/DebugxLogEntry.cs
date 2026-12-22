@@ -111,6 +111,10 @@ namespace DebugxLog.Console
         /// </summary>
         public long ContextId { get; internal set; }
 
+        // Result of the last search this entry was matched against; owned by LogFilter. 上一次搜索对本条目的匹配结果；由 LogFilter 读写。
+        internal int SearchId;
+        internal bool SearchHit;
+
         /// <summary>
         /// Sentinel member key for non-Debugx ("Uncategorized") logs.
         /// 非 Debugx（“未分类”）日志的哨兵成员 key。

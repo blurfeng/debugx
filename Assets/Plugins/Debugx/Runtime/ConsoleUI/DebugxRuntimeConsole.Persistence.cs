@@ -6,13 +6,13 @@ namespace DebugxLog.Console.Runtime
     /// Debugx runtime Console — view-option persistence. The runtime Console lives on a play-only GameObject rebuilt from
     /// scratch every launch, so (unlike the Editor Console, which persists via EditorPrefs) its toolbar state would
     /// otherwise reset each run. This partial mirrors the Editor Console's LoadPrefs/SavePrefs through DebugxStaticData's
-    /// prefs (EditorPrefs in the editor, PlayerPrefs in builds), keeping the same scope: severity filters, Debugx-Only, the timestamp column, collapse, plus
+    /// prefs (EditorPrefs in the editor, PlayerPrefs in builds), keeping the same scope: severity filters, Debugx-Only, the search options, the timestamp column, collapse, plus
     /// the runtime-only net-tag filter. Search text and the member filter are deliberately NOT persisted, matching the
     /// Editor Console. Loaded in OnEnable (before the toolbar is built) and saved on teardown (OnDisable) and when the app
     /// is paused (OnApplicationPause, so a backgrounded-then-killed mobile app still keeps changes).
     /// Debugx 运行时 Console —— 视图选项持久化。运行时 Console 挂在仅 Play 的 GameObject 上、每次启动从零重建，故（不同于用
     /// EditorPrefs 持久化的 Editor 版）其工具栏状态本会每次运行重置。本 partial 经 DebugxStaticData 的偏好存储（编辑器中为 EditorPrefs，打包后为 PlayerPrefs）对齐 Editor 版的
-    /// LoadPrefs/SavePrefs，范围一致：严重级别过滤、仅 Debugx、时间戳列、折叠，以及运行时特有的网络标签过滤。搜索文本与成员
+    /// LoadPrefs/SavePrefs，范围一致：严重级别过滤、仅 Debugx、搜索选项、时间戳列、折叠，以及运行时特有的网络标签过滤。搜索文本与成员
     /// 过滤刻意不持久化，与 Editor 版一致。于 OnEnable 加载（早于工具栏构建），于拆卸（OnDisable）及应用暂停（OnApplicationPause，
     /// 使移动端“后台被杀”也能保留改动）时保存。
     /// </summary>
@@ -40,6 +40,9 @@ namespace DebugxLog.Console.Runtime
             _criteria.ShowWarning = PrefGetBool(PrefPrefix + "ShowWarning", _criteria.ShowWarning);
             _criteria.ShowError = PrefGetBool(PrefPrefix + "ShowError", _criteria.ShowError);
             _criteria.OnlyDebugx = PrefGetBool(PrefPrefix + "OnlyDebugx", _criteria.OnlyDebugx);
+            _criteria.Search.UseRegex = PrefGetBool(PrefPrefix + "SearchRegex", _criteria.Search.UseRegex);
+            _criteria.Search.CaseSensitive = PrefGetBool(PrefPrefix + "SearchMatchCase", _criteria.Search.CaseSensitive);
+            _criteria.Search.SearchStackTrace = PrefGetBool(PrefPrefix + "SearchStack", _criteria.Search.SearchStackTrace);
             _showTimestamp = PrefGetBool(PrefPrefix + "ShowTimestamp", _showTimestamp);
             _criteria.NetTagMode = (NetTagFilterMode)DebugxStaticData.PrefsGetInt(PrefPrefix + "NetTagMode", (int)_criteria.NetTagMode);
 
@@ -57,6 +60,9 @@ namespace DebugxLog.Console.Runtime
             PrefSetBool(PrefPrefix + "ShowWarning", _criteria.ShowWarning);
             PrefSetBool(PrefPrefix + "ShowError", _criteria.ShowError);
             PrefSetBool(PrefPrefix + "OnlyDebugx", _criteria.OnlyDebugx);
+            PrefSetBool(PrefPrefix + "SearchRegex", _criteria.Search.UseRegex);
+            PrefSetBool(PrefPrefix + "SearchMatchCase", _criteria.Search.CaseSensitive);
+            PrefSetBool(PrefPrefix + "SearchStack", _criteria.Search.SearchStackTrace);
             PrefSetBool(PrefPrefix + "ShowTimestamp", _showTimestamp);
             DebugxStaticData.PrefsSetInt(PrefPrefix + "NetTagMode", (int)_criteria.NetTagMode);
             if (_store != null)

@@ -95,6 +95,8 @@ namespace DebugxLog.Console.Editor
         // ---- Colors ----
         /// <summary>Bottom border color of the editor panel. 编辑面板底部边框颜色。</summary>
         public static Color EditorPanelBorderColor = new Color(0f, 0f, 0f, 0.3f);
+        /// <summary>Search text color while its regex is not in use (invalid or too slow). 搜索正则未生效（写错或太慢）时的搜索文字颜色。</summary>
+        public static Color SearchErrorColor = new Color(0.9f, 0.3f, 0.25f);
         /// <summary>Muted color for hint text. 提示文字的柔和颜色。</summary>
         public static Color HintColor = new Color(0.6f, 0.6f, 0.6f);
         /// <summary>Color of the list/detail splitter hairline. Dark gray and static (no hover recolor), like the native Console. 列表/详情分隔线颜色。深灰、静态（悬停不变色），仿原生 Console。</summary>

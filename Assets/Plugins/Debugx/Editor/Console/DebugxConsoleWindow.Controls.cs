@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEditor;
 using UnityEditor.UIElements;
@@ -100,6 +101,53 @@ namespace DebugxLog.Console.Editor
             menu.AddItem(new GUIContent(L("构建时清空", "Clear on Build")), _clearOnBuild,
                 () => { _clearOnBuild = !_clearOnBuild; SavePrefs(); });
             menu.ShowAsContext();
+        }
+
+        // ---------- Search options ----------
+
+        // The menu of the search box's magnifier; rebuilt when the language changes. 搜索框放大镜的菜单；切换语言时重建。
+        private void BuildSearchMenu()
+        {
+            DropdownMenu menu = _searchField.menu;
+            menu.ClearItems();
+            AddOption(L("正则表达式", "Regular Expression"), () => _criteria.Search.UseRegex, on => _criteria.Search.UseRegex = on);
+            AddOption(L("区分大小写", "Match Case"), () => _criteria.Search.CaseSensitive, on => _criteria.Search.CaseSensitive = on);
+            AddOption(L("搜索堆栈", "Search Stack Trace"), () => _criteria.Search.SearchStackTrace, on => _criteria.Search.SearchStackTrace = on);
+
+            void AddOption(string text, Func<bool> get, Action<bool> set) => menu.AppendAction(text,
+                _ => { set(!get()); OnCriteriaChanged(); },
+                _ => get() ? DropdownMenuAction.Status.Checked : DropdownMenuAction.Status.Normal);
+        }
+
+        // Tooltip and text color of the search box: the options that are on (they persist, the text doesn't), and why the regex
+        // is not in use. 搜索框的 tooltip 与文字颜色：已开启的选项（选项会保留，搜索文字不会），以及正则为何没有生效。
+        private void UpdateSearchState()
+        {
+            LogFilter filter = _store.Filter;
+            _shownSearchError = filter.SearchError;
+
+            var on = new List<string>();
+            if (_criteria.Search.UseRegex) on.Add(L("正则表达式", "Regular Expression"));
+            if (_criteria.Search.CaseSensitive) on.Add(L("区分大小写", "Match Case"));
+            if (_criteria.Search.SearchStackTrace) on.Add(L("搜索堆栈", "Search Stack Trace"));
+            string tip = on.Count > 0
+                ? L("已开启：", "On: ") + string.Join(L("、", ", "), on) + "\n"
+                : string.Empty;
+            tip += L("点放大镜设置搜索选项。", "Click the magnifier for search options.");
+
+            switch (_shownSearchError)
+            {
+                case SearchError.InvalidRegex:
+                    tip = L("正则写错，已按普通文本搜索：", "Invalid regex, searching as plain text: ") + filter.InvalidRegexMessage + "\n" + tip;
+                    break;
+                case SearchError.RegexTooSlow:
+                    tip = L("这个正则太慢，已按普通文本搜索。", "This regex is too slow, searching as plain text.") + "\n" + tip;
+                    break;
+            }
+            _searchField.tooltip = tip;
+            _searchField.Q(TextField.textInputUssName).style.color = _shownSearchError == SearchError.None
+                ? new StyleColor(StyleKeyword.Null)
+                : DebugxConsoleStyle.SearchErrorColor;
         }
 
         // ---------- Runtime source switches + Test (absorbed from the old DebugxConsole) ----------

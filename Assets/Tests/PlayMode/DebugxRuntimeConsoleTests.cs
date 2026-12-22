@@ -151,5 +151,54 @@ namespace DebugxLog.Tests
                 if (Directory.Exists(directory)) Directory.Delete(directory, true);
             }
         }
+
+        // P2-6: hits of different lengths are marked, and the hint is shown only while the regex isn't in use.
+        // P2-6：长短不一的命中都有标记；提示只在正则没有生效时显示。
+        [Test]
+        public void Search_MarksRegexHits_AndHintsWhenTheRegexIsNotUsed()
+        {
+            var go = new GameObject("SearchProbe");
+            go.SetActive(false); // Awake must not run: only the search row is needed. 不让 Awake 执行：只用到搜索行。
+            try
+            {
+                var console = go.AddComponent<DebugxRuntimeConsole>();
+                object Call(string name, params object[] args)
+                {
+                    MethodInfo m = typeof(DebugxRuntimeConsole).GetMethod(name, InstanceFlags);
+                    Assert.IsNotNull(m, $"DebugxRuntimeConsole.{name} not found; update this test after renaming it.");
+                    return m.Invoke(console, args);
+                }
+
+                var store = new DebugxLogStore(16);
+                Field("_store", InstanceFlags).SetValue(console, store);
+                Call("BuildSearchRow");
+                var hint = (Label)Call("BuildSearchHint");
+                void Search(string text)
+                {
+                    store.SetFilterCriteria(new LogFilterCriteria { Search = new SearchQuery { Text = text, UseRegex = true } });
+                    Call("UpdateSearchState");
+                }
+
+                Search(@"\d+");
+                Assert.AreEqual(DisplayStyle.None, hint.style.display.value);
+                string open = "<mark=#" + ConsoleListUtil.SearchHighlightHex + ">";
+                Assert.AreEqual($"<b>hp {open}7</mark> of</b> {open}120</mark>", Call("ApplySearchHighlight", "<b>hp 7 of</b> 120"));
+
+                Search("(");
+                Assert.AreEqual(DisplayStyle.Flex, hint.style.display.value);
+                StringAssert.Contains(store.Filter.InvalidRegexMessage, hint.text);
+
+                Search("^(a+)+$");
+                Assert.AreEqual(DisplayStyle.None, hint.style.display.value);
+                Call("ApplySearchHighlight", new string('a', 60) + "!");
+                Call("UpdateSearchState");
+                Assert.AreEqual(DisplayStyle.Flex, hint.style.display.value);
+                StringAssert.Contains("too slow", hint.text);
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+            }
+        }
     }
 }

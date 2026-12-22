@@ -23,6 +23,7 @@ namespace DebugxLog.Console
         private LogCollapser.Mode _collapseMode = LogCollapser.Mode.Off;
         private int _lastRebuiltBufferVersion = -1;
         private bool _viewDirty = true;
+        private SearchError _rebuiltSearchError;
 
         /// <summary>The ring buffer of all captured entries. 全部已捕获条目的环形缓冲。</summary>
         public LogRingBuffer Buffer { get; }
@@ -91,13 +92,15 @@ namespace DebugxLog.Console
         public void MarkViewDirty() => _viewDirty = true;
 
         /// <summary>
-        /// Rebuild <see cref="Rows"/> and <see cref="Statistics"/> only if the buffer changed or the view was marked
-        /// dirty. Returns true if a rebuild happened. Cheap to call every tick.
-        /// 仅当缓冲变化或视图被标脏时，重建 <see cref="Rows"/> 与 <see cref="Statistics"/>。发生重建返回 true。每帧调用开销很低。
+        /// Rebuild <see cref="Rows"/> and <see cref="Statistics"/> only if the buffer changed, the view was marked dirty, or
+        /// the search regex was given up since (highlighting can find it too slow). Returns true if a rebuild happened. Cheap
+        /// to call every tick.
+        /// 仅当缓冲变化、视图被标脏，或此后放弃了搜索正则（高亮时也可能发现它太慢）时，重建 <see cref="Rows"/> 与
+        /// <see cref="Statistics"/>。发生重建返回 true。每帧调用开销很低。
         /// </summary>
         public bool TryRebuildView()
         {
-            if (!_viewDirty && Buffer.Version == _lastRebuiltBufferVersion)
+            if (!_viewDirty && Buffer.Version == _lastRebuiltBufferVersion && Filter.SearchError == _rebuiltSearchError)
                 return false;
 
             RebuildView();
@@ -108,13 +111,19 @@ namespace DebugxLog.Console
 
         private void RebuildView()
         {
-            _visibleScratch.Clear();
-            int n = Buffer.Count;
-            for (int i = 0; i < n; i++)
+            // Start over when the regex is given up midway, so every row follows the same rule.
+            // 途中放弃正则时从头再来，使每一行都按同一规则。
+            do
             {
-                DebugxLogEntry e = Buffer[i];
-                if (Filter.IsVisible(e)) _visibleScratch.Add(e);
-            }
+                _rebuiltSearchError = Filter.SearchError;
+                _visibleScratch.Clear();
+                int n = Buffer.Count;
+                for (int i = 0; i < n && Filter.SearchError == _rebuiltSearchError; i++)
+                {
+                    DebugxLogEntry e = Buffer[i];
+                    if (Filter.IsVisible(e)) _visibleScratch.Add(e);
+                }
+            } while (Filter.SearchError != _rebuiltSearchError);
 
             _collapser.Build(_visibleScratch, _collapseMode, _rows);
             Statistics.Recompute(Buffer);

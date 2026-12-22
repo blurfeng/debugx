@@ -1,9 +1,23 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Text.RegularExpressions;
 
 namespace DebugxLog.Console
 {
+    /// <summary>
+    /// Why a regex search is matching as plain text instead. 正则搜索为何改按普通文本匹配。
+    /// </summary>
+    public enum SearchError
+    {
+        /// <summary>No problem. 没有问题。</summary>
+        None,
+        /// <summary>The text is not a valid regex, see <see cref="LogFilter.InvalidRegexMessage"/>. 正则写错，见 <see cref="LogFilter.InvalidRegexMessage"/>。</summary>
+        InvalidRegex,
+        /// <summary>Matching took too long. 匹配太慢。</summary>
+        RegexTooSlow,
+    }
+
     /// <summary>
     /// Applies a <see cref="LogFilterCriteria"/> to entries. Holds the criteria plus a compiled search regex (recompiled
     /// only when the query changes), and exposes <see cref="IsVisible"/> for the display to test each buffer entry.
@@ -15,17 +29,37 @@ namespace DebugxLog.Console
     {
         private LogFilterCriteria _criteria = new LogFilterCriteria();
 
-        // Cached search state so we don't recompile/reallocate per entry.
-        // 缓存的搜索状态，避免逐条重编译/分配。
-        private string _searchText;
-        private bool _searchUseRegex;
-        private bool _searchCaseSensitive;
-        private bool _searchStack;
-        private Regex _searchRegex;
-        private bool _searchEmpty = true;
+        // Longest one regex match may take. 单次正则匹配的时限。
+        private static readonly TimeSpan MatchTimeout = TimeSpan.FromMilliseconds(200);
+        // Regex time that may build up before the regex is given up: many matches just under the timeout would add up to
+        // minutes. Time spent outside the regex pays it back at a quarter, so a long session doesn't use it up.
+        // 正则用时累计到此值就放弃该正则：很多条都“差一点超时”，加起来会卡几分钟。不在匹配的时间按四分之一抵扣，长时间使用不会耗尽。
+        private static readonly long RegexTimeBudget = Stopwatch.Frequency; // 1 s
+
+        private SearchQuery _query;
+        private Regex _regex; // null: match as plain text. null 表示按普通文本匹配。
+        private long _regexTime, _lastMatchEnd;
+
+        // Identifies the current way of matching across all filters. Entries remember their result under it, so a refresh only
+        // matches new entries. 标识当前的匹配方式，所有过滤器间不重复。条目据此记住结果，刷新时只需匹配新条目。
+        private int _searchId;
+        private static int s_lastSearchId;
 
         /// <summary>The active criteria. 当前生效的条件。</summary>
         public LogFilterCriteria Criteria => _criteria;
+
+        /// <summary>
+        /// Why the regex search is matching as plain text instead, until the search changes. It can turn to
+        /// <see cref="SearchError.RegexTooSlow"/> while matching.
+        /// 正则搜索为何改按普通文本匹配，直到搜索改变。匹配途中可能变为 <see cref="SearchError.RegexTooSlow"/>。
+        /// </summary>
+        public SearchError SearchError { get; private set; }
+
+        /// <summary>What is wrong with the regex (.NET's text, English); null unless it is invalid. 正则哪里写错（.NET 给出的英文）；没写错时为 null。</summary>
+        public string InvalidRegexMessage { get; private set; }
+
+        /// <summary>The search in effect. 生效中的搜索。</summary>
+        internal SearchQuery Query => _query;
 
         /// <summary>
         /// Set the active criteria and refresh the cached search state.
@@ -39,27 +73,81 @@ namespace DebugxLog.Console
 
         private void RebuildSearch(SearchQuery q)
         {
-            _searchText = q.Text;
-            _searchUseRegex = q.UseRegex;
-            _searchCaseSensitive = q.CaseSensitive;
-            _searchStack = q.SearchStackTrace;
-            _searchEmpty = q.IsEmpty;
-            _searchRegex = null;
+            // Other filters changed: keep the results, and don't retry a regex that was too slow.
+            // 改的是其他过滤条件：保留已有结果，也不重试太慢的正则。
+            if (q.Equals(_query)) return;
 
-            if (!_searchEmpty && _searchUseRegex)
+            _query = q;
+            _regex = null;
+            _regexTime = 0;
+            _searchId = ++s_lastSearchId;
+            SearchError = SearchError.None;
+            InvalidRegexMessage = null;
+            if (q.IsEmpty || !q.UseRegex) return;
+
+            try
             {
-                try
-                {
-                    var options = _searchCaseSensitive ? RegexOptions.None : RegexOptions.IgnoreCase;
-                    _searchRegex = new Regex(_searchText, options);
-                }
-                catch (ArgumentException)
-                {
-                    // Invalid regex: fall back to substring matching.
-                    // 非法正则：回退为子串匹配。
-                    _searchRegex = null;
-                }
+                // CultureInvariant: like OrdinalIgnoreCase, 'i' matches 'I' under a Turkish culture too.
+                // CultureInvariant：与 OrdinalIgnoreCase 一致，土耳其语区域下 'i' 也匹配 'I'。
+                _regex = new Regex(q.Text,
+                    RegexOptions.CultureInvariant | (q.CaseSensitive ? RegexOptions.None : RegexOptions.IgnoreCase), MatchTimeout);
             }
+            catch (ArgumentException e)
+            {
+                SearchError = SearchError.InvalidRegex;
+                // Without the regex itself, which the search box shows. 去掉正则本身，搜索框里就有。
+                InvalidRegexMessage = e.Message.Replace($"parsing \"{q.Text}\" - ", string.Empty);
+            }
+        }
+
+        // Add the time since start to the budget; past it, give the regex up. 把 start 以来的用时计入累计；超出就放弃该正则。
+        private void ChargeRegexTime(long start)
+        {
+            long end = Stopwatch.GetTimestamp();
+            _regexTime = Math.Max(0, _regexTime - (start - _lastMatchEnd) / 4) + (end - start);
+            _lastMatchEnd = end;
+            if (_regexTime > RegexTimeBudget) GiveUpRegex();
+        }
+
+        private void GiveUpRegex()
+        {
+            _regex = null;
+            _searchId = ++s_lastSearchId; // results so far followed the regex. 此前的结果是按正则得出的。
+            SearchError = SearchError.RegexTooSlow;
+        }
+
+        /// <summary>
+        /// Every regex match in <paramref name="text"/>, touching ones joined, empty ones left out. False when there is no
+        /// regex, or it turned out too slow: match as plain text.
+        /// <paramref name="text"/> 中的全部正则命中，相连的合并，空的略去。没有正则或它太慢时返回 false：改按普通文本匹配。
+        /// </summary>
+        internal bool FindRegexHits(string text, List<int> starts, List<int> lengths)
+        {
+            if (_regex == null) return false;
+            try
+            {
+                long start = Stopwatch.GetTimestamp();
+                for (Match m = _regex.Match(text); m.Success; m = m.NextMatch())
+                {
+                    int last = starts.Count - 1;
+                    if (last >= 0 && starts[last] + lengths[last] == m.Index) lengths[last] += m.Length;
+                    else if (m.Length > 0)
+                    {
+                        starts.Add(m.Index);
+                        lengths.Add(m.Length);
+                    }
+
+                    ChargeRegexTime(start);
+                    if (_regex == null) return false;
+                    start = _lastMatchEnd;
+                }
+                ChargeRegexTime(start);
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                GiveUpRegex();
+            }
+            return _regex != null;
         }
 
         /// <summary>
@@ -93,17 +181,30 @@ namespace DebugxLog.Console
                 case NetTagFilterMode.Client: if (e.NetTag != NetTag.Client) return false; break;
             }
 
-            if (!_searchEmpty && !MatchesSearch(e)) return false;
+            if (!_query.IsEmpty && !MatchesSearch(e)) return false;
 
             return true;
         }
 
         private bool MatchesSearch(DebugxLogEntry e)
         {
+            if (e.SearchId != _searchId)
+            {
+                int id = _searchId;
+                bool hit = MatchesAnyText(e);
+                if (_searchId != id) hit = MatchesAnyText(e); // the regex was given up midway. 途中放弃了正则。
+                e.SearchHit = hit;
+                e.SearchId = _searchId;
+            }
+            return e.SearchHit;
+        }
+
+        private bool MatchesAnyText(DebugxLogEntry e)
+        {
             if (MatchesText(e.PlainText)) return true;
             if (!string.IsNullOrEmpty(e.MemberSignature) && MatchesText(e.MemberSignature)) return true;
             if (MatchesText(e.Header)) return true; // the row shows the member's header too. 行里也显示成员的 header。
-            if (_searchStack && MatchesText(e.StackTrace)) return true;
+            if (_query.SearchStackTrace && MatchesText(e.StackTrace)) return true;
             return false;
         }
 
@@ -111,13 +212,26 @@ namespace DebugxLog.Console
         {
             if (string.IsNullOrEmpty(text)) return false;
 
-            if (_searchRegex != null)
-                return _searchRegex.IsMatch(text);
+            if (_regex != null)
+            {
+                try
+                {
+                    long start = Stopwatch.GetTimestamp();
+                    bool hit = _regex.IsMatch(text);
+                    ChargeRegexTime(start);
+                    return hit;
+                }
+                catch (RegexMatchTimeoutException)
+                {
+                    GiveUpRegex();
+                    return false; // MatchesSearch starts over. 由 MatchesSearch 重新匹配。
+                }
+            }
 
-            StringComparison cmp = _searchCaseSensitive
+            StringComparison cmp = _query.CaseSensitive
                 ? StringComparison.Ordinal
                 : StringComparison.OrdinalIgnoreCase;
-            return text.IndexOf(_searchText, cmp) >= 0;
+            return text.IndexOf(_query.Text, cmp) >= 0;
         }
     }
 }

@@ -54,9 +54,9 @@ namespace DebugxLog.Console
         /// <summary>
         /// Find the search's matches in the VISIBLE text of <paramref name="richText"/>: recognized rich-text tags (the ones the
         /// search ignores) are skipped, any other '&lt;' (List&lt;int&gt;, hp &lt;= 0) is text. Matches don't overlap. A regex search
-        /// is not highlighted (the search boxes only ever set plain text).
+        /// finds nothing here: use the overload that takes the <see cref="LogFilter"/>.
         /// 在 <paramref name="richText"/> 的可见文本中查找搜索命中：跳过已识别的富文本标签（即搜索忽略的那些），其他 '&lt;'
-        /// （List&lt;int&gt;、hp &lt;= 0）都是文本。命中互不重叠。正则搜索不高亮（搜索框只设纯文本）。
+        /// （List&lt;int&gt;、hp &lt;= 0）都是文本。命中互不重叠。正则搜索在这里没有命中：用接收 <see cref="LogFilter"/> 的重载。
         /// </summary>
         /// <param name="richText">The rich text to search. 待搜索的富文本。</param>
         /// <param name="query">The active search. 当前搜索。</param>
@@ -72,6 +72,50 @@ namespace DebugxLog.Console
             richIndex?.Clear();
             if (string.IsNullOrEmpty(richText) || query.IsEmpty || query.UseRegex) return null;
 
+            string hay = VisibleText(richText, richIndex), needle = query.Text;
+            StringComparison cmp = query.CaseSensitive ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+            for (int idx = hay.IndexOf(needle, cmp); idx >= 0; idx = hay.IndexOf(needle, idx + needle.Length, cmp))
+                hitStarts.Add(idx);
+            return hitStarts.Count > 0 ? hay : null;
+        }
+
+        /// <summary>
+        /// The same for the search <paramref name="filter"/> applies, with a regex too: it reuses the filter's compiled regex and
+        /// time limits. A regex found too slow here is given up for the whole filter (see <see cref="LogFilter.SearchError"/>)
+        /// and the plain-text matches are returned.
+        /// 同上，但按 <paramref name="filter"/> 生效中的搜索查找，也支持正则：沿用过滤器已编译的正则与时限。在这里发现正则太慢时，整个过滤器
+        /// 都放弃它（见 <see cref="LogFilter.SearchError"/>），并返回按普通文本的命中。
+        /// </summary>
+        /// <param name="richText">The rich text to search. 待搜索的富文本。</param>
+        /// <param name="filter">The filter whose search is highlighted. 要高亮其搜索的过滤器。</param>
+        /// <param name="hitStarts">Cleared, then filled with each match's start in the visible text. 先清空，再填入每个命中在可见文本中的起点。</param>
+        /// <param name="hitLengths">Cleared, then filled with each match's length, never 0. Touching regex matches are one hit.
+        /// 先清空，再填入每个命中的长度，不会为 0。相连的正则命中合为一处。</param>
+        /// <param name="richIndex">As in the other overload. 同另一重载。</param>
+        /// <returns>The visible text, or null when nothing matched (or the search is empty). 可见文本；无命中（或搜索为空）时为 null。</returns>
+        public static string FindHits(string richText, LogFilter filter, List<int> hitStarts, List<int> hitLengths, List<int> richIndex = null)
+        {
+            hitStarts.Clear();
+            hitLengths.Clear();
+            richIndex?.Clear();
+            SearchQuery query = filter.Query;
+            if (string.IsNullOrEmpty(richText) || query.IsEmpty) return null;
+
+            if (query.UseRegex && filter.SearchError == SearchError.None)
+            {
+                string hay = VisibleText(richText, richIndex);
+                if (filter.FindRegexHits(hay, hitStarts, hitLengths)) return hitStarts.Count > 0 ? hay : null;
+                hitLengths.Clear(); // given up midway. 途中放弃了正则。
+            }
+
+            query.UseRegex = false;
+            string visible = FindHits(richText, query, hitStarts, richIndex);
+            for (int i = 0; i < hitStarts.Count; i++) hitLengths.Add(query.Text.Length);
+            return visible;
+        }
+
+        private static string VisibleText(string richText, List<int> richIndex)
+        {
             var visible = new StringBuilder(richText.Length);
             for (int i = 0; i < richText.Length;)
             {
@@ -81,12 +125,7 @@ namespace DebugxLog.Console
                 visible.Append(richText[i++]);
             }
             richIndex?.Add(richText.Length); // a match ending at the last visible char closes here. 命中止于最后一个可见字符时在此闭合。
-
-            string hay = visible.ToString(), needle = query.Text;
-            StringComparison cmp = query.CaseSensitive ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
-            for (int idx = hay.IndexOf(needle, cmp); idx >= 0; idx = hay.IndexOf(needle, idx + needle.Length, cmp))
-                hitStarts.Add(idx);
-            return hitStarts.Count > 0 ? hay : null;
+            return visible.ToString();
         }
     }
 

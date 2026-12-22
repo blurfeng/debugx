@@ -28,6 +28,8 @@ namespace DebugxLog.Console.Runtime
         private Label _detailMessage;
         private VisualElement _stackContainer;
         private TextField _searchField;
+        private Label _searchHint; // why the search regex is not in use, under the search row. 搜索正则为何没有生效，显示在搜索行下方。
+        private SearchError _shownSearchError; // the filter's state the hint was last updated for. 提示上次更新时过滤器的状态。
         private Button _copyButton; // shows how many rows a capped Copy-all took (see CopySelected). 显示有上限的“复制全部”复制了多少行（见 CopySelected）。
         // Centered "No results for …" overlay shown over the list when an active search matches nothing.
         // 搜索有内容但无匹配时，覆盖在列表上居中显示的 “No results for …” 提示。
@@ -127,6 +129,7 @@ namespace DebugxLog.Console.Runtime
 
             panel.Add(BuildToolbar());
             panel.Add(BuildSearchRow());
+            panel.Add(BuildSearchHint());
 
             // Manual vertical layout instead of TwoPaneSplitView: the split view's drag handle uses a resize cursor,
             // which at runtime spams "Runtime cursors other than the default cursor need to be defined using a texture".
@@ -292,11 +295,58 @@ namespace DebugxLog.Console.Runtime
             _searchField.style.minWidth = 40; // shrink instead of overflowing on narrow panels. 窄面板时收缩而非溢出。
             _searchField.RegisterValueChangedCallback(evt =>
             {
-                _criteria.Search = new SearchQuery { Text = evt.newValue };
+                _criteria.Search.Text = evt.newValue;
                 OnCriteriaChanged();
             });
             container.Add(_searchField);
+
+            // Regex, match case, search stack traces; dimmed while off, like the count buttons.
+            // 正则、区分大小写、搜索堆栈；关闭时变暗，与计数按钮一致。
+            container.Add(BuildSearchOption(".*", () => _criteria.Search.UseRegex, on => _criteria.Search.UseRegex = on));
+            container.Add(BuildSearchOption("Aa", () => _criteria.Search.CaseSensitive, on => _criteria.Search.CaseSensitive = on));
+            container.Add(BuildSearchOption("Stack", () => _criteria.Search.SearchStackTrace, on => _criteria.Search.SearchStackTrace = on));
             return container;
+        }
+
+        private Button BuildSearchOption(string text, Func<bool> get, Action<bool> set)
+        {
+            var btn = new Button { text = text };
+            StyleToolbarButton(btn);
+            btn.style.flexShrink = 0; // the field gives way instead. 由输入框让出宽度。
+            SetActiveOpacity(btn, get());
+            btn.clicked += () =>
+            {
+                set(!get());
+                SetActiveOpacity(btn, get());
+                OnCriteriaChanged();
+            };
+            return btn;
+        }
+
+        private VisualElement BuildSearchHint()
+        {
+            _searchHint = new Label { enableRichText = false };
+            _searchHint.style.color = DebugxRuntimeConsoleStyle.ErrorColor;
+            _searchHint.style.fontSize = DebugxRuntimeConsoleStyle.FontSizeSmall;
+            _searchHint.style.whiteSpace = WhiteSpace.Normal;
+            _searchHint.style.flexShrink = 0;
+            _searchHint.style.paddingLeft = 4;
+            _searchHint.style.paddingRight = 4;
+            return _searchHint;
+        }
+
+        private void UpdateSearchState()
+        {
+            LogFilter filter = _store.Filter;
+            _shownSearchError = filter.SearchError;
+            bool ok = _shownSearchError == SearchError.None;
+            _searchHint.text = _shownSearchError == SearchError.InvalidRegex
+                ? $"Invalid regex, searching as plain text: {filter.InvalidRegexMessage}"
+                : "This regex is too slow, searching as plain text.";
+            _searchHint.style.display = ok ? DisplayStyle.None : DisplayStyle.Flex;
+            _searchField.Q(TextField.textInputUssName).style.color = ok
+                ? new StyleColor(StyleKeyword.Null)
+                : DebugxRuntimeConsoleStyle.ErrorColor;
         }
 
         // ---------- List pane ----------
@@ -535,6 +585,7 @@ namespace DebugxLog.Console.Runtime
         private void OnCriteriaChanged()
         {
             ApplyCriteria();
+            UpdateSearchState();
             ForceRefresh();
             // The detail pane's search highlight is built from the current query (ApplySearchHighlight), but the
             // survived-primary path in ReconcileSelection deliberately does NOT re-render the detail (the entry is
@@ -568,6 +619,11 @@ namespace DebugxLog.Console.Runtime
             // 重建行列表前记下整份选中（以及主选中行）：见 ListSelectionKeeper。
             _selection.Capture(_rows, _listView.selectedIndices, _selectedIndex, _store.CollapseMode);
 
+            // Before the rows are bound: binding can give the regex up too, which the next Update then shows and refilters for.
+            // 在绑定行之前：绑定时也可能放弃正则，留给下一次 Update 显示并重新过滤。
+            bool regexGivenUp = _store.Filter.SearchError != _shownSearchError;
+            if (regexGivenUp) UpdateSearchState();
+
             _rows.Clear();
             IReadOnlyList<CollapsedRow> src = _store.Rows;
             for (int i = 0; i < src.Count; i++)
@@ -576,6 +632,7 @@ namespace DebugxLog.Console.Runtime
             _listView.RefreshItems();
             UpdateCounts();
             ReconcileSelection();
+            if (regexGivenUp) RefreshSelectedDetail(); // its highlight still follows the regex. 它的高亮还是按正则的。
 
             // Tail: auto-scroll to newest only while stuck to the bottom (scrolling up pauses it). 贴底时才自动滚到最新（上滚暂停）。
             EnsureListScrollHook();
@@ -937,11 +994,13 @@ namespace DebugxLog.Console.Runtime
             }
         }
 
-        // Wrap the active search's matches with a <mark> highlight (see Apply; hits are found by the shared
-        // ConsoleListUtil.FindHits, the same rule the Editor Console uses).
-        // 给当前搜索命中套上 <mark> 高亮（见 Apply；命中由共享的 ConsoleListUtil.FindHits 查找，与 Editor 版 Console 规则相同）。
+        // Wrap the active search's matches with a <mark> highlight (hits are found by the shared ConsoleListUtil.FindHits, the
+        // same rule the Editor Console uses).
+        // 给当前搜索命中套上 <mark> 高亮（命中由共享的 ConsoleListUtil.FindHits 查找，与 Editor 版 Console 规则相同）。
         private string ApplySearchHighlight(string richText) =>
-            Apply(richText, _criteria.Search, ConsoleListUtil.SearchHighlightHex);
+            ConsoleListUtil.FindHits(richText, _store.Filter, s_hitStarts, s_hitLengths, s_richIndex) == null
+                ? richText
+                : MarkHits(richText, ConsoleListUtil.SearchHighlightHex);
 
         // A native-Console-style count button: severity icon + a count label, toggling that type's filter. Falls back to
         // a color-tinted number when the icon is missing. Mirrors the Editor Console's MakeCountButton.
@@ -1083,8 +1142,9 @@ namespace DebugxLog.Console.Runtime
             return b;
         }
         
-        // Scratch for Apply (UI thread only). Apply 的临时表（仅 UI 线程）。
+        // Scratch for the highlighting (UI thread only). 高亮用的临时表（仅 UI 线程）。
         private static readonly List<int> s_hitStarts = new List<int>();
+        private static readonly List<int> s_hitLengths = new List<int>();
         private static readonly List<int> s_richIndex = new List<int>();
 
         /// <summary>
@@ -1103,14 +1163,20 @@ namespace DebugxLog.Console.Runtime
         public static string Apply(string richText, SearchQuery query, string highlightHex)
         {
             if (ConsoleListUtil.FindHits(richText, query, s_hitStarts, s_richIndex) == null) return richText;
+            s_hitLengths.Clear();
+            for (int i = 0; i < s_hitStarts.Count; i++) s_hitLengths.Add(query.Text.Length);
+            return MarkHits(richText, highlightHex);
+        }
 
-            int length = query.Text.Length;
+        // Splice the <mark> tags around the hits in the scratch lists. 在临时表里的各处命中两侧拼入 <mark> 标签。
+        private static string MarkHits(string richText, string highlightHex)
+        {
             string open = "<mark=#" + highlightHex + ">";
             var outSb = new StringBuilder(richText.Length + 16);
             int cursor = 0; // how far into richText we've copied; hits don't overlap, so it never passes the next one. 已复制到 richText 的位置；命中不重叠，故不会越过下一个命中。
-            foreach (int start in s_hitStarts)
+            for (int i = 0; i < s_hitStarts.Count; i++)
             {
-                int ro = s_richIndex[start], rc = s_richIndex[start + length];
+                int ro = s_richIndex[s_hitStarts[i]], rc = s_richIndex[s_hitStarts[i] + s_hitLengths[i]];
                 outSb.Append(richText, cursor, ro - cursor).Append(open).Append(richText, ro, rc - ro).Append("</mark>");
                 cursor = rc;
             }
