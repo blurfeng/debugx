@@ -4,6 +4,13 @@
 # 只用 Unity.exe 命令行打开临时工程，不碰已经开着的编辑器。
 #
 #   powershell -ExecutionPolicy Bypass -File Tools~\compile-and-test.ps1 [-Version 6000.3.28f1] [-WorkDir F:\dbxv]
+#       [-Build [-Backend IL2CPP]]
+#
+# -Build also builds a Windows 64-bit player from every throwaway project and runs it once (Tools~\smoke\), which is the
+# only check of #if !UNITY_EDITOR code. Mono unless -Backend IL2CPP (slower). The player writes its PlayerPrefs and
+# persistentDataPath under the company "SmokeVerify"; both are removed afterwards.
+# -Build 另外给每个临时工程打一个 Windows 64 位包并运行一次（Tools~\smoke\），#if !UNITY_EDITOR 的代码只有这样才查得到。
+# 默认 Mono，-Backend IL2CPP 较慢。包的 PlayerPrefs 与 persistentDataPath 记在公司名 SmokeVerify 下，跑完删掉。
 #
 # Exit code 0 = every step passed; 1 = anything else. 退出码 0 = 每一步都通过；其余情况都是 1。
 # It uses the committed DebugxLog.dll: after changing DebugxDll~/, rebuild and copy the DLL first.
@@ -18,7 +25,9 @@ param(
     # Folder that holds the Hub editor installs. Hub 安装编辑器的目录。
     [string]$EditorRoot,
     # Per step. 每一步的超时。
-    [double]$TimeoutMinutes = 20
+    [double]$TimeoutMinutes = 20,
+    [switch]$Build,
+    [ValidateSet('Mono', 'IL2CPP')][string]$Backend = 'Mono'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -31,6 +40,11 @@ $WorkDir = [IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresol
 if (($WorkDir.TrimEnd('\') + '\').StartsWith($repo.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
     throw "工作目录必须在仓库外：$WorkDir"
 }
+if ($PSBoundParameters.ContainsKey('Backend') -and -not $Build) { throw '-Backend 只和 -Build 一起用' }
+# Player.log contains the player's path, and the build without DEBUG_X must not mention the plugin.
+# Player.log 里有包的路径，而不定义 DEBUG_X 的包不能出现插件名。
+if ($Build -and $WorkDir -match 'debugx') { throw "-Build 时工作目录的路径里不能含 debugx：$WorkDir" }
+$company = 'SmokeVerify'
 
 # "-File ... -Version a,b" arrives as one string. -File 方式传 a,b 时收到的是一个字符串。
 $Version = @($Version | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)
@@ -57,6 +71,18 @@ $groups = [ordered]@{
         @{ Id = 'playmode'; Name = 'PlayMode'; Platform = 'PlayMode' }
     )
 }
+if ($Build) {
+    # The DEBUG_X build has a project of its own, so it doesn't wait for the tests. DEBUG_X 的打包单独用一个工程，不用等跑测。
+    $groups['-build'] = @()
+    foreach ($suffix in '-nodefine', '-build') {
+        $define = $suffix -eq '-build'
+        $label = if ($define) { 'DEBUG_X' } else { '无 DEBUG_X' }
+        $groups[$suffix] += @{ Id = 'build'; Name = "打包（$Backend，$label）"; Kind = 'build'; Define = $define }
+        # The player runs for seconds; a hung one should not take the whole step timeout.
+        # 包只跑几秒，卡住时不必等满整个超时。
+        $groups[$suffix] += @{ Id = 'run'; Name = "运行（$Backend，$label）"; Kind = 'run'; Define = $define; Minutes = 2 }
+    }
+}
 
 function Initialize-Project($proj, $ver) {
     # Assets is deleted below, so refuse any folder this script did not create.
@@ -71,6 +97,10 @@ function Initialize-Project($proj, $ver) {
     # keep their timestamps, so Unity does not reimport them.
     # 整个重拷，仓库里删掉的文件这里也会消失。Library 保留，没改过的文件时间戳不变，Unity 不会重新导入。
     if (Test-Path -LiteralPath "$proj\Assets") { Remove-Item -LiteralPath "$proj\Assets" -Recurse -Force }
+    # A -Build run leaves its player settings here. -Build 会在这里留下打包设置。
+    if (Test-Path -LiteralPath "$proj\ProjectSettings\ProjectSettings.asset") {
+        Remove-Item -LiteralPath "$proj\ProjectSettings\ProjectSettings.asset" -Force
+    }
     New-Item -ItemType Directory -Force -Path "$proj\Assets\Plugins" | Out-Null
     foreach ($dir in 'Plugins\Debugx', 'DebugxSettings', 'Tests') {
         Copy-Item -LiteralPath "$repo\Assets\$dir" -Destination "$proj\Assets\$dir" -Recurse -Force
@@ -97,9 +127,21 @@ function Initialize-Project($proj, $ver) {
 "@
 }
 
+function Get-PersistentPath($run) { "$env:USERPROFILE\AppData\LocalLow\$company\$($run.Product)" }
+
+# Everything the player (and the editor that built it) stored outside the work dir.
+# 包（以及打它的编辑器）存在工作目录之外的东西。
+function Clear-PlayerData($run) {
+    foreach ($path in (Get-PersistentPath $run), "$env:TEMP\$company\$($run.Product)",
+        "HKCU:\Software\$company\$($run.Product)", "HKCU:\Software\Unity\UnityEditor\$company\$($run.Product)") {
+        if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
+    }
+}
+
 function Start-Step($run) {
     $step = $run.Queue.Dequeue()
     $proj = $run.Proj
+    $exe = $run.Exe
     $run.Step = $step
     $run.Log = "$proj\logs\$($step.Id).log"
     $run.Xml = if ($step.Platform) { "$proj\logs\$($step.Id).xml" } else { $null }
@@ -108,28 +150,47 @@ function Start-Step($run) {
         if ($old -and (Test-Path -LiteralPath $old)) { Remove-Item -LiteralPath $old -Force }
     }
 
-    $unityArgs = @('-batchmode', '-nographics', '-projectPath', "`"$proj`"", '-logFile', "`"$($run.Log)`"")
-    if ($step.Platform) {
-        # No -quit with -runTests. 跑测不能加 -quit。
-        $unityArgs += '-runTests', '-testPlatform', $step.Platform, '-testResults', "`"$($run.Xml)`""
-    } else {
-        $unityArgs += '-quit'
-        if ($step.Define) {
-            Set-Content -LiteralPath "$proj\Assets\csc.rsp" -Value '-define:DEBUG_X' -Encoding ASCII
-        } else {
-            Remove-Item -LiteralPath "$proj\Assets\csc.rsp", "$proj\Assets\csc.rsp.meta" -Force -ErrorAction SilentlyContinue
-        }
-        # Force a full recompile; otherwise a reused project compiles nothing and reports no warnings.
-        # 强制全量重编译；否则复用的工程什么都不编，警告也不会再打印。
+    if (-not $run.Results.Count) {
+        # The project's first step: set the macro, and force a full recompile; otherwise a reused project compiles nothing
+        # and reports no warnings.
+        # 工程的第一步：设好宏，并强制全量重编译；否则复用的工程什么都不编，警告也不会再打印。
+        if ($step.Define) { Set-Content -LiteralPath "$proj\Assets\csc.rsp" -Value '-define:DEBUG_X' -Encoding ASCII }
         foreach ($cache in "$proj\Library\Bee", "$proj\Library\ScriptAssemblies") {
             if (Test-Path -LiteralPath $cache) { Remove-Item -LiteralPath $cache -Recurse -Force }
         }
     }
 
+    $unityArgs = @('-batchmode', '-nographics', '-projectPath', "`"$proj`"", '-logFile', "`"$($run.Log)`"")
+    if ($step.Kind -eq 'run') {
+        Clear-PlayerData $run
+        $exe = "$proj\build\Smoke.exe"
+        $unityArgs = @('-batchmode', '-nographics', '-logFile', "`"$($run.Log)`"")
+    } elseif ($step.Kind -eq 'build') {
+        # Added only now, so the compile step never sees them. 到这一步才放进去，编译那一步看不到它们。
+        New-Item -ItemType Directory -Force -Path "$proj\Assets\Smoke\Editor" | Out-Null
+        Copy-Item -LiteralPath "$PSScriptRoot\smoke\SmokeTest.cs" -Destination "$proj\Assets\Smoke"
+        Copy-Item -LiteralPath "$PSScriptRoot\smoke\SmokeBuilder.cs" -Destination "$proj\Assets\Smoke\Editor"
+        $asset = "$proj\Assets\DebugxSettings\Resources\DebugxProjectSettings.asset"
+        [IO.File]::WriteAllText($asset, ([IO.File]::ReadAllText($asset) -replace 'logOutput: 0', 'logOutput: 1'))
+        # An old player must never be the one that runs. 绝不能跑到上次的旧包。
+        if (Test-Path -LiteralPath "$proj\build") { Remove-Item -LiteralPath "$proj\build" -Recurse -Force }
+        $unityArgs += '-quit', '-executeMethod', 'SmokeBuilder.Build', '-smokeOut', "`"$proj\build\Smoke.exe`"",
+            '-smokeBackend', $Backend, '-smokeCompany', $company, '-smokeProduct', $run.Product
+    } elseif ($step.Platform) {
+        # No -quit with -runTests. 跑测不能加 -quit。
+        $unityArgs += '-runTests', '-testPlatform', $step.Platform, '-testResults', "`"$($run.Xml)`""
+    } else {
+        $unityArgs += '-quit'
+    }
+
     Write-Host "[$($run.Version)] 开始：$($step.Name)"
     $run.Started = Get-Date
-    $run.Proc = Start-Process -FilePath $run.Exe -ArgumentList $unityArgs -PassThru
+    $run.Proc = Start-Process -FilePath $exe -ArgumentList $unityArgs -PassThru
     $null = $run.Proc.Handle # Without this PowerShell 5.1 loses ExitCode. 否则 5.1 拿不到 ExitCode。
+}
+
+function Get-StepMinutes($step) {
+    if ($step.Minutes) { [Math]::Min($step.Minutes, $TimeoutMinutes) } else { $TimeoutMinutes }
 }
 
 function Stop-Tree($proc) {
@@ -137,6 +198,53 @@ function Stop-Tree($proc) {
     if (-not $proc.HasExited) {
         & taskkill.exe /PID $proc.Id /T /F | Out-Null
         $null = $proc.WaitForExit(10000)
+    }
+}
+
+function Test-Build($run, $result, $lines) {
+    if (-not ($lines -cmatch '^SMOKEBUILD result=Succeeded errors=0 ')) {
+        $result.Problems += @('打包没有成功（日志里没有 result=Succeeded errors=0）') + @($lines -cmatch '^SMOKEBUILD result=' )
+    }
+    # The build report repeats compiler messages with a prefix: strip it so each one counts once.
+    # 打包报告会带前缀重复编译器的消息：去掉前缀，一条只算一次。
+    $own = '(Plugins[\\/]Debugx|DebugxSettings)[\\/]'
+    $pluginWarnings = @($lines -match "$own.*\bwarning\b|\bwarning\b.*$own" -replace '^SMOKEBUILD-MSG \w+ \[[^\]]*\] ', '' | Sort-Object -Unique)
+    if ($pluginWarnings.Count) {
+        # Compiler warnings are listed with the step already. 编译器警告在这一步下面本来就会列出。
+        $result.Problems += @("插件自己的警告 $($pluginWarnings.Count) 条") + @($pluginWarnings | Where-Object { $result.Warnings -notcontains $_ })
+    }
+    if (-not (Test-Path -LiteralPath "$($run.Proj)\build\Smoke.exe")) { $result.Problems += '没有打出 exe' }
+    elseif ((Test-Path -LiteralPath "$($run.Proj)\build\GameAssembly.dll") -ne ($Backend -eq 'IL2CPP')) {
+        $result.Problems += "打出来的包不是 $Backend 后端"
+    }
+}
+
+function Test-Player($run, $result, $lines) {
+    $exceptions = @(@($lines -cnotmatch '^SMOKE-FAIL') -cmatch 'Exception\b' | Select-Object -First 10)
+    if ($exceptions.Count) { $result.Problems += @('Player.log 里有异常：') + $exceptions }
+    $result.Problems += @($lines -cmatch 'SMOKE-FAIL')
+    if (-not ($lines -cmatch 'SMOKE-done')) { $result.Problems += '冒烟脚本没有跑完' }
+
+    # The build folder is new and the persistent data was removed before the run, so every file here is from this run.
+    # 包目录是新打的、持久化目录运行前删过，这里的文件都是本次运行写的。
+    $files = @(Get-ChildItem -LiteralPath @("$($run.Proj)\build", (Get-PersistentPath $run) | Where-Object { Test-Path -LiteralPath $_ }) -Recurse -File -Filter 'DebugxLog*.log')
+    $result.Counts = "退出码 $($run.Proc.ExitCode) / 日志文件 $($files.Count) 个"
+
+    if (-not $run.Step.Define) {
+        if ($files.Count) { $result.Problems += @('不定义 DEBUG_X 却写了日志文件：') + @($files.FullName) }
+        $hits = @($lines -match 'debugx' | Select-Object -First 5)
+        if ($hits.Count) { $result.Problems += @('Player.log 里出现了 debugx：') + $hits }
+        return
+    }
+    if (-not $files.Count) { $result.Problems += '没有写出日志文件'; return }
+    $text = ''
+    foreach ($file in $files) {
+        $content = [IO.File]::ReadAllText($file.FullName)
+        if (-not $content.StartsWith('==== Debugx Log ====')) { $result.Problems += "日志文件没有文件头：$($file.FullName)" }
+        $text += $content
+    }
+    foreach ($mark in 'awake', 'log', 'warning', 'error', 'context', 'thread') {
+        if ($text -notmatch "SMOKE-$mark\b") { $result.Problems += "日志文件里缺少 SMOKE-$mark" }
     }
 }
 
@@ -148,12 +256,13 @@ function Complete-Step($run, $timedOut) {
     }
     $lines = @()
     if (Test-Path -LiteralPath $run.Log) { $lines = @(Get-Content -LiteralPath $run.Log -Encoding UTF8) }
-    else { $result.Problems += '没有日志（Unity 没启动起来）' }
-    $result.Errors = @($lines -match '\berror CS\d+' | Sort-Object -Unique)
-    $result.Warnings = @($lines -match '\bwarning CS\d+' | Sort-Object -Unique)
+    else { $result.Problems += '没有日志（程序没启动起来）' }
+    $compiler = @($lines -cnotmatch '^SMOKEBUILD')
+    $result.Errors = @($compiler -match '\berror CS\d+' | Sort-Object -Unique)
+    $result.Warnings = @($compiler -match '\bwarning CS\d+' | Sort-Object -Unique)
 
-    if ($timedOut) { $result.Problems += "超时（$TimeoutMinutes 分钟），已结束进程" }
-    elseif ($run.Proc.ExitCode -ne 0) { $result.Problems += "Unity 退出码 $($run.Proc.ExitCode)" }
+    if ($timedOut) { $result.Problems += "超时（$(Get-StepMinutes $step) 分钟），已结束进程" }
+    elseif ($run.Proc.ExitCode -ne 0) { $result.Problems += "$(if ($step.Kind -eq 'run') { '包' } else { 'Unity' }) 退出码 $($run.Proc.ExitCode)" }
     if ($result.Errors.Count) { $result.Problems += "编译错误 $($result.Errors.Count) 条" }
 
     if ($step.Platform) {
@@ -171,6 +280,11 @@ function Complete-Step($run, $timedOut) {
                 $result.Problems += "失败用例：$($case.fullname) —— $message"
             }
         }
+    } elseif ($step.Kind -eq 'build') {
+        Test-Build $run $result $lines
+    } elseif ($step.Kind -eq 'run') {
+        Test-Player $run $result $lines
+        Clear-PlayerData $run
     } else {
         $expected = $alwaysAssemblies
         if ($step.Define) { $expected += $debugxAssemblies }
@@ -191,12 +305,12 @@ function Complete-Step($run, $timedOut) {
     $state = if ($result.Problems.Count) { '失败' } else { '通过' }
     Write-Host "[$($run.Version)] $state：$($step.Name)（$($result.Seconds) 秒）"
 
-    # Tests cannot run if the DEBUG_X compile failed; report them as failed instead of starting Unity.
-    # DEBUG_X 编译没过就跑不了测试，直接记失败。
-    if ($step.Define -and $result.Problems.Count) {
+    # Nothing after a failed compile or build can run; report it as failed instead of starting it.
+    # 编译或打包没过，后面的步骤跑不了，直接记失败。
+    if (-not $step.Platform -and $result.Problems.Count) {
         while ($run.Queue.Count) {
             $skipped = $run.Queue.Dequeue()
-            $run.Results += , @{ Name = $skipped.Name; Problems = @('未运行：DEBUG_X 编译失败'); Errors = @(); Warnings = @(); Seconds = 0 }
+            $run.Results += , @{ Name = $skipped.Name; Problems = @("未运行：$($step.Name)失败"); Errors = @(); Warnings = @(); Seconds = 0 }
         }
     }
 }
@@ -206,7 +320,7 @@ $runs = @(foreach ($ver in $Version) {
     $exe = $roots | ForEach-Object { "$_\$ver\Editor\Unity.exe" } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
     if (-not $exe) { throw "找不到 Unity $ver 的编辑器，查过：$($roots -join '；')。用 -EditorRoot 指定。" }
     foreach ($suffix in $groups.Keys) {
-        $run = @{ Version = $ver; Exe = $exe; Proj = "$WorkDir\$ver$suffix"; Queue = New-Object Collections.Queue; Results = @(); Proc = $null }
+        $run = @{ Version = $ver; Exe = $exe; Proj = "$WorkDir\$ver$suffix"; Product = "Smoke-$ver$suffix"; Queue = New-Object Collections.Queue; Results = @(); Proc = $null }
         Initialize-Project $run.Proj $ver
         foreach ($step in $groups[$suffix]) { $run.Queue.Enqueue($step) }
         $run
@@ -220,7 +334,7 @@ try {
                 if ($run.Queue.Count) { Start-Step $run }
                 continue
             }
-            $timedOut = -not $run.Proc.HasExited -and ((Get-Date) - $run.Started).TotalMinutes -gt $TimeoutMinutes
+            $timedOut = -not $run.Proc.HasExited -and ((Get-Date) - $run.Started).TotalMinutes -gt (Get-StepMinutes $run.Step)
             if ($timedOut) { Stop-Tree $run.Proc }
             if ($timedOut -or $run.Proc.HasExited) { Complete-Step $run $timedOut }
         }
@@ -229,6 +343,12 @@ try {
 } finally {
     # Ctrl+C or a script error must not leave our Unity running. 中断或脚本出错时不能留下自己启动的 Unity。
     foreach ($run in $runs) { if ($run.Proc) { Stop-Tree $run.Proc } }
+    if ($Build) {
+        foreach ($run in $runs) { Clear-PlayerData $run }
+        foreach ($path in "$env:USERPROFILE\AppData\LocalLow\$company", "$env:TEMP\$company", "HKCU:\Software\$company", "HKCU:\Software\Unity\UnityEditor\$company") {
+            if ((Test-Path -LiteralPath $path) -and -not (Get-ChildItem -LiteralPath $path -Force)) { Remove-Item -LiteralPath $path -Force }
+        }
+    }
 }
 
 $failed = 0

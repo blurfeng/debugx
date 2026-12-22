@@ -1,0 +1,46 @@
+// Copied into an Editor folder of the throwaway project by compile-and-test.ps1 -Build.
+// 由 compile-and-test.ps1 -Build 拷进临时工程的 Editor 目录。
+using System;
+using UnityEditor;
+using UnityEditor.Build;
+using UnityEditor.Build.Reporting;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+
+public static class SmokeBuilder
+{
+    public static void Build()
+    {
+        string[] args = Environment.GetCommandLineArgs();
+        string Arg(string name) => args[Array.IndexOf(args, name) + 1];
+
+        PlayerSettings.companyName = Arg("-smokeCompany");
+        PlayerSettings.productName = Arg("-smokeProduct");
+        bool il2cpp = string.Equals(Arg("-smokeBackend"), "IL2CPP", StringComparison.OrdinalIgnoreCase);
+        PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, il2cpp ? ScriptingImplementation.IL2CPP : ScriptingImplementation.Mono2x);
+
+        var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene);
+        new GameObject("Smoke").AddComponent<SmokeTest>();
+#if !DEBUG_X
+        // A manager placed in a scene must not write a log file either. 场景里放的管理器也不能写日志文件。
+        new GameObject("Manager").AddComponent<DebugxLog.DebugxManager>();
+#endif
+        EditorSceneManager.SaveScene(scene, "Assets/Smoke/Smoke.unity");
+
+        BuildReport report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+        {
+            scenes = new[] { scene.path },
+            locationPathName = Arg("-smokeOut"),
+            target = BuildTarget.StandaloneWindows64,
+            options = BuildOptions.CleanBuildCache,
+        });
+
+        BuildSummary summary = report.summary;
+        Debug.Log($"SMOKEBUILD result={summary.result} errors={summary.totalErrors} warnings={summary.totalWarnings}");
+        foreach (BuildStep step in report.steps)
+        foreach (BuildStepMessage message in step.messages)
+            if (message.type != LogType.Log) Debug.Log($"SMOKEBUILD-MSG {message.type} [{step.name}] {message.content}");
+
+        EditorApplication.Exit(summary.result == BuildResult.Succeeded ? 0 : 2);
+    }
+}
