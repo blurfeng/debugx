@@ -23,7 +23,9 @@ namespace DebugxLog.Console.Editor
     /// </summary>
     public partial class DebugxConsoleWindow : EditorWindow
     {
-        private const string PrefPrefix = "Debugx.Console.";
+        // Not const: the tests swap it, to stay out of the user's preferences (ConsoleWindowTestBase lists the keys to remove).
+        // 不用 const：测试会临时换掉它，不碰用户的偏好（要删的键列在 ConsoleWindowTestBase 里）。
+        private static string PrefPrefix = "Debugx.Console.";
 
         // Logs kept by default; the oldest are dropped beyond this (per-user, Editor panel > View > Buffer Capacity).
         // 默认保留的日志条数；超出后丢弃最旧的（按用户设置，Editor 面板 > 视图 > 缓冲容量）。
@@ -117,7 +119,11 @@ namespace DebugxLog.Console.Editor
         private void OnEnable()
         {
             _store = new DebugxLogStore(BufferCapacityPref);
-            _droppedBaseline = 0; // Unity carries private fields across a domain reload; the new store counts from 0. 域重载会保留私有字段，而新 store 从 0 计数。
+            // Unity carries private fields across a domain reload. The new store counts from 0, and nothing is selected in it.
+            // 域重载会保留私有字段。新 store 从 0 计数，且没有选中项。
+            _droppedBaseline = 0;
+            _selectedIndex = -1;
+            _detailCombinedText = string.Empty;
             LoadPrefs();
             SeedPersistedSequence(); // before Start: logs captured from then on get ids past the kept ones. 先于 Start：之后捕获的日志序号排在留存日志之后。
             _store.Start();
@@ -421,7 +427,8 @@ namespace DebugxLog.Console.Editor
             wrapper.style.minHeight = DebugxConsoleStyle.ListMinHeight; // a saved detail height can't squeeze the list away. 保存的详情高度不能把列表挤没。
             wrapper.Add(_listView);
 
-            _noResultsLabel = new Label { enableRichText = false, pickingMode = PickingMode.Ignore };
+            // Shows the search text, where 2022.3 would turn "\n" and "\t" into line breaks and tabs. 显示搜索词，否则 2022.3 会把 "\n"、"\t" 变成换行和制表符。
+            _noResultsLabel = new Label { enableRichText = false, parseEscapeSequences = false, pickingMode = PickingMode.Ignore };
             _noResultsLabel.style.position = Position.Absolute;
             _noResultsLabel.style.left = 0;
             _noResultsLabel.style.right = 0;
@@ -1019,12 +1026,15 @@ namespace DebugxLog.Console.Editor
             // RefreshView 在改行的同一帧同步调用 ScrollToItem，早于 ScrollView 重算内容高度/scroller.highValue，故会差最新一行——
             // 且日志流一停就不再触发 RefreshView、永久停在差一点处。待内容几何真正重算后（highValue 已刷新）再补一次，落到真正底部。
             _listScroll.contentContainer.RegisterCallback<GeometryChangedEvent>(OnListContentGeometryChanged);
+            // The view can get shorter while the content stays the same, e.g. when the "N logs dropped" line appears above it.
+            // 内容不变时视口也可能变矮，如上方出现“已丢弃 N 条”时。
+            _listScroll.contentViewport.RegisterCallback<GeometryChangedEvent>(OnListContentGeometryChanged);
         }
 
-        // Fires after the list content has been laid out (e.g. new rows added). Only tails when stuck to the bottom, so a
-        // user who scrolled up to read history is left alone. Scrolling shifts the content by transform, not layout, so it
-        // does not re-trigger this — no feedback loop.
-        // 列表内容完成布局后触发（如新增行）。仅在贴底时尾随，故上滚查看历史的用户不受打扰。滚动改的是 transform 而非布局，
+        // Fires after the list content or its viewport has been laid out (e.g. new rows added). Only tails when stuck to the
+        // bottom, so a user who scrolled up to read history is left alone. Scrolling shifts the content by transform, not
+        // layout, so it does not re-trigger this — no feedback loop.
+        // 列表内容或视口完成布局后触发（如新增行）。仅在贴底时尾随，故上滚查看历史的用户不受打扰。滚动改的是 transform 而非布局，
         // 不会再次触发本回调——无反馈环。
         private void OnListContentGeometryChanged(GeometryChangedEvent evt)
         {
@@ -1552,7 +1562,7 @@ namespace DebugxLog.Console.Editor
             // writing it, so it is left alone and only a per-project marker says the move was done.
             // 旧版本把 Error Pause 存为本窗口自己的设置；若曾开启，按项目一次性迁移到原生标志：旧键由本机所有项目共用，仍用旧版本的项目
             // 会一直写它，故旧键不动，只用按项目区分的标记记下已迁移。
-            const string errorPauseMoved = PrefPrefix + "ErrorPauseMoved";
+            string errorPauseMoved = PrefPrefix + "ErrorPauseMoved";
             if (DebugxStaticData.PrefsGetInt(errorPauseMoved, 0) == 0)
             {
                 if (EditorPrefs.GetBool(PrefPrefix + "ErrorPause", false)) NativeConsoleRedirect.ErrorPause = true;

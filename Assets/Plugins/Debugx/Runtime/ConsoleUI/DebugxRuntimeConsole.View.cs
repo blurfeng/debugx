@@ -325,7 +325,7 @@ namespace DebugxLog.Console.Runtime
 
         private VisualElement BuildSearchHint()
         {
-            _searchHint = new Label { enableRichText = false };
+            _searchHint = new Label { enableRichText = false, parseEscapeSequences = false }; // quotes the regex. 会引用正则原文。
             _searchHint.style.color = DebugxRuntimeConsoleStyle.ErrorColor;
             _searchHint.style.fontSize = DebugxRuntimeConsoleStyle.FontSizeSmall;
             _searchHint.style.whiteSpace = WhiteSpace.Normal;
@@ -382,7 +382,7 @@ namespace DebugxLog.Console.Runtime
             wrapper.style.flexGrow = 1;
             wrapper.Add(_listView);
 
-            _noResultsLabel = new Label { enableRichText = false, pickingMode = PickingMode.Ignore };
+            _noResultsLabel = new Label { enableRichText = false, parseEscapeSequences = false, pickingMode = PickingMode.Ignore };
             _noResultsLabel.style.position = Position.Absolute;
             _noResultsLabel.style.left = 0;
             _noResultsLabel.style.right = 0;
@@ -441,7 +441,9 @@ namespace DebugxLog.Console.Runtime
             net.style.unityFontStyleAndWeight = FontStyle.Bold;
             net.style.display = DisplayStyle.None;
 
-            var msg = new Label { name = "msg", enableRichText = true };
+            // Log text is shown as is: by default a Label on 2022.3 turns the "\n" and "\t" in "C:\new\temp" into line breaks and tabs.
+            // 日志原样显示：2022.3 的 Label 默认会把 "C:\new\temp" 里的 "\n"、"\t" 变成换行和制表符。
+            var msg = new Label { name = "msg", enableRichText = true, parseEscapeSequences = false };
             msg.style.flexGrow = 1;
             msg.style.overflow = Overflow.Hidden;
             msg.style.whiteSpace = WhiteSpace.NoWrap;
@@ -536,7 +538,7 @@ namespace DebugxLog.Console.Runtime
             // Gentler wheel step: UI Toolkit's default scrolls this small pane too far per notch. 更平缓的滚轮步长：UI Toolkit 默认每格把这块小面板滚太多。
             scroll.mouseWheelScrollSize = DebugxRuntimeConsoleStyle.DetailWheelScrollSize;
 
-            _detailMessage = new Label { enableRichText = true };
+            _detailMessage = new Label { enableRichText = true, parseEscapeSequences = false };
             _detailMessage.style.whiteSpace = WhiteSpace.Normal;
             _detailMessage.style.color = DebugxRuntimeConsoleStyle.TextColor;
             _detailMessage.style.paddingLeft = 6;
@@ -571,7 +573,7 @@ namespace DebugxLog.Console.Runtime
             foreach (StackFrameInfo frame in frames)
             {
                 if (frame.HideInCallstack) continue; // [HideInCallstack] forwarder frames are always dropped. [HideInCallstack] 转发帧始终剔除。
-                var line = new Label(frame.RawLine) { enableRichText = false };
+                var line = new Label(frame.RawLine) { enableRichText = false, parseEscapeSequences = false };
                 line.style.whiteSpace = WhiteSpace.Normal;
                 line.style.color = DebugxRuntimeConsoleStyle.TextColor;
                 line.style.paddingTop = 1;

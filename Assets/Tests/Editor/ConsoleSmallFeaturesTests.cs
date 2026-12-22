@@ -5,48 +5,25 @@ using System.Reflection;
 using DebugxLog.Console;
 using DebugxLog.Console.Editor;
 using NUnit.Framework;
-using UnityEditor;
 using UnityEditor.UIElements;
 using UnityEngine;
 using UnityEngine.TestTools;
 using UnityEngine.UIElements;
-using Object = UnityEngine.Object;
 
 namespace DebugxLog.Tests
 {
-    // P2-7: net tag button, member counts, dropped count and the log folder. The window's preferences are put back.
-    // P2-7：网络标签按钮、成员条数、丢弃数与日志目录。测完还原窗口的偏好。
-    public class ConsoleSmallFeaturesTests
+    // P2-7: net tag button, member counts, dropped count and the log folder.
+    // P2-7：网络标签按钮、成员条数、丢弃数与日志目录。
+    public class ConsoleSmallFeaturesTests : ConsoleWindowTestBase
     {
         private const BindingFlags Private = BindingFlags.NonPublic | BindingFlags.Instance;
-        private const string Prefix = "Debugx.Console.";
-        private const string PersistKey = Prefix + "PersistedLogs"; // DebugxConsoleWindow.PersistKey
 
-        private int? _netTag;
-        private bool? _chinese;
-        private string _persisted;
         private DebugxConsoleWindow _window;
-
-        [SetUp]
-        public void SetUp()
-        {
-            _netTag = EditorPrefs.HasKey(Prefix + "NetTagMode") ? EditorPrefs.GetInt(Prefix + "NetTagMode") : (int?)null;
-            _chinese = EditorPrefs.HasKey(Prefix + "LangChinese") ? EditorPrefs.GetBool(Prefix + "LangChinese") : (bool?)null;
-            EditorPrefs.DeleteKey(Prefix + "NetTagMode");
-            EditorPrefs.DeleteKey(Prefix + "LangChinese");
-            _persisted = SessionState.GetString(PersistKey, string.Empty);
-            SessionState.EraseString(PersistKey);
-        }
 
         [TearDown]
         public void TearDown()
         {
-            if (_window) Object.DestroyImmediate(_window);
-            if (_netTag.HasValue) EditorPrefs.SetInt(Prefix + "NetTagMode", _netTag.Value);
-            else EditorPrefs.DeleteKey(Prefix + "NetTagMode");
-            if (_chinese.HasValue) EditorPrefs.SetBool(Prefix + "LangChinese", _chinese.Value);
-            else EditorPrefs.DeleteKey(Prefix + "LangChinese");
-            SessionState.SetString(PersistKey, _persisted);
+            Close(_window);
         }
 
         // Opens (or reopens) the window, with capture stopped so only the test's entries are in it.
@@ -54,11 +31,12 @@ namespace DebugxLog.Tests
         private void Open()
         {
             LogAssert.ignoreFailingMessages = true; // batch mode without a graphics device logs errors for shown windows. 没有图形设备的批处理模式下显示窗口会报错。
-            if (_window) Object.DestroyImmediate(_window);
+            Close(_window);
             _window = ScriptableObject.CreateInstance<DebugxConsoleWindow>();
             _window.Show();
             if (Field<ToolbarButton>("_netButton") == null) _window.CreateGUI();
             Store.Stop();
+            Store.Pump(); // or a later Clear would let in the logs still queued. 否则之后的清空会放进还在排队的日志。
         }
 
         private T Field<T>(string name)
@@ -166,6 +144,33 @@ namespace DebugxLog.Tests
             Add(1);
             Call("ForceRefresh");
             Assert.AreEqual(DisplayStyle.None, Dropped.style.display.value);
+        }
+
+        // A domain reload keeps the window's private fields but not its list selection; OnDisable + OnEnable stand in for it.
+        // 域重载会保留窗口的私有字段，但不保留列表的选中；这里用 OnDisable + OnEnable 代替它。
+        [Test]
+        public void Reload_LeavesNoDetailTextOfTheOldSelection()
+        {
+            Open();
+            Store.Clear();
+            Add(1);
+            Call("ForceRefresh");
+            Field<ListView>("_listView").SetSelection(0);
+            Assert.AreEqual("m", Field<string>("_detailCombinedText"));
+
+            Call("OnDisable");
+            Call("OnEnable");
+            Store.Stop();
+            Assert.AreEqual(-1, Field<int>("_selectedIndex"));
+            Assert.IsEmpty(Field<string>("_detailCombinedText"));
+        }
+
+        // The label shows the search text, which may hold backslashes. 该 Label 显示搜索词，其中可能有反斜杠。
+        [Test]
+        public void NoResultsLabel_ShowsBackslashesAsTheyAre()
+        {
+            Open();
+            Assert.IsFalse(Field<Label>("_noResultsLabel").parseEscapeSequences);
         }
 
         [Test]

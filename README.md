@@ -168,7 +168,10 @@ Debugx 的配置分为两处：`ProjectSettings`（影响整个项目）和 `Pre
 
 日志文件的输出位置：
 - **编辑器**：项目根目录的 `Logs` 文件夹。
-- **发布版本**：按平台存储到对应目录。PC 平台通常在 `C:\Users\用户名\AppData\LocalLow\公司名\项目名` 目录下；移动平台位于对应的持久化数据目录。
+- **发布版本**：
+  - Windows：游戏 exe 旁边的 `<游戏名>_Data` 文件夹；该处不可写时（如装在 Program Files 下）改用 `C:\Users\用户名\AppData\LocalLow\公司名\项目名`。
+  - Android：持久化数据目录（`Application.persistentDataPath`）下的 `Log` 文件夹。
+  - 其他平台（iOS、macOS、Linux 等）：持久化数据目录。
 
 正在写日志文件时，游戏内 Console 的 `Settings` 弹层底部会显示这个目录，并可一键复制路径。
 

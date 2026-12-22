@@ -121,11 +121,22 @@ namespace DebugxLog.Console
         /// </summary>
         public const int UncategorizedKey = int.MinValue + 1;
 
+        // Kept for assemblies compiled against 3.0.0. 为对着 3.0.0 编译的程序集保留。
         public DebugxLogEntry(
             LogType logType, string richText, string plainText, string stackTrace,
             int memberKey, string memberSignature, string colorHex, string header,
             NetTag netTag, bool isDebugx, LogEntryCategory category,
-            DateTime timestamp, long sequenceId, long contextId = 0)
+            DateTime timestamp, long sequenceId)
+            : this(logType, richText, plainText, stackTrace, memberKey, memberSignature, colorHex, header,
+                netTag, isDebugx, category, timestamp, sequenceId, 0)
+        {
+        }
+
+        public DebugxLogEntry(
+            LogType logType, string richText, string plainText, string stackTrace,
+            int memberKey, string memberSignature, string colorHex, string header,
+            NetTag netTag, bool isDebugx, LogEntryCategory category,
+            DateTime timestamp, long sequenceId, long contextId)
         {
             LogType = logType;
             RichText = richText;

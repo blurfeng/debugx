@@ -81,13 +81,16 @@ namespace DebugxLog
             }
 
             _instance = this;
-            // DontDestroyOnLoad keeps root objects only: a manager on a child is destroyed with its scene, which stops the log
-            // file and resets the runtime switches. Unity's own warning doesn't say that.
-            // DontDestroyOnLoad 只对根物体生效：挂在子物体上的管理器会随场景销毁，文件录制随之停止、运行时开关被重置。Unity 自带的警告不会说明这些。
+            // DontDestroyOnLoad works on root objects only, and warns on others. DontDestroyOnLoad 只对根物体生效，对其他物体会打警告。
+            if (transform.parent == null) DontDestroyOnLoad(this);
+
+#if DEBUG_X // Without the macro nothing is logged, so no log file either. 没有宏时不打日志，也就不写日志文件。
+            // A manager on a child is destroyed with its scene, which stops the log file and resets the runtime switches.
+            // 挂在子物体上的管理器会随场景销毁，文件录制随之停止、运行时开关被重置。
             if (transform.parent != null)
                 UnityEngine.Debug.LogWarning("[Debugx] DebugxManager is on a child GameObject, so it is destroyed when its scene unloads: the log file stops and the runtime switches reset. Put it on a root GameObject. DebugxManager 挂在子物体上，切场景时会被销毁：文件录制会停止，运行时开关会被重置。请把它放在根物体上。");
-            DontDestroyOnLoad(this);
             StartLogging();
+#endif
 
             // Where the log file goes, when file output is on (Preferences > Debugx > LogOutput) and logging isn't switched off
             // with Debugx.enableLog.
@@ -155,7 +158,8 @@ namespace DebugxLog
         {
             try
             {
-                string probe = Path.Combine(directory, ".debugx_write_probe");
+                // A unique name: another game instance may be probing at the same time. 名字唯一：另一个游戏实例可能同时在探测。
+                string probe = Path.Combine(directory, ".debugx_write_probe-" + System.Guid.NewGuid().ToString("N"));
                 File.WriteAllText(probe, string.Empty);
                 File.Delete(probe);
                 return true;

@@ -4,7 +4,6 @@ using System.Reflection;
 using DebugxLog.Console;
 using DebugxLog.Console.Editor;
 using NUnit.Framework;
-using UnityEditor;
 using UnityEditor.UIElements;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -12,52 +11,24 @@ using UnityEngine.UIElements;
 
 namespace DebugxLog.Tests
 {
-    // P2-6: the Editor Console's search box. The window is shown so its field sends change events; its preferences are put back.
-    // P2-6：Editor Console 的搜索框。显示窗口，搜索框才会派发变化事件；测完还原窗口的偏好。
-    public class ConsoleSearchOptionsTests
+    // P2-6: the Editor Console's search box. The window is shown so its field sends change events.
+    // P2-6：Editor Console 的搜索框。显示窗口，搜索框才会派发变化事件。
+    public class ConsoleSearchOptionsTests : ConsoleWindowTestBase
     {
         private const BindingFlags Private = BindingFlags.NonPublic | BindingFlags.Instance;
-        private const string Prefix = "Debugx.Console.";
-        private const string PersistKey = Prefix + "PersistedLogs"; // DebugxConsoleWindow.PersistKey
 
-        private static readonly string[] BoolPrefs =
-        {
-            "ShowLog", "ShowWarning", "ShowError", "OnlyDebugx", "SearchRegex", "SearchMatchCase", "SearchStack", "ClearOnPlay",
-            "ClearOnRecompile", "ClearOnBuild", "LangChinese", "ShowTimestamp", "StackScriptOnly", "Collapse",
-        };
-
-        private readonly Dictionary<string, bool> _prefs = new Dictionary<string, bool>();
-        private string _persisted;
         private DebugxConsoleWindow _window;
-
-        [SetUp]
-        public void SetUp()
-        {
-            _prefs.Clear();
-            foreach (string key in BoolPrefs)
-                if (EditorPrefs.HasKey(Prefix + key)) _prefs[key] = EditorPrefs.GetBool(Prefix + key);
-            foreach (string key in new[] { "SearchRegex", "SearchMatchCase", "SearchStack", "LangChinese" })
-                EditorPrefs.DeleteKey(Prefix + key);
-            _persisted = SessionState.GetString(PersistKey, string.Empty);
-            SessionState.EraseString(PersistKey);
-        }
 
         [TearDown]
         public void TearDown()
         {
-            if (_window) Object.DestroyImmediate(_window);
-            foreach (string key in BoolPrefs)
-            {
-                if (_prefs.TryGetValue(key, out bool value)) EditorPrefs.SetBool(Prefix + key, value);
-                else EditorPrefs.DeleteKey(Prefix + key);
-            }
-            SessionState.SetString(PersistKey, _persisted);
+            Close(_window);
         }
 
         private void Open()
         {
             LogAssert.ignoreFailingMessages = true; // batch mode without a graphics device logs errors for shown windows. 没有图形设备的批处理模式下显示窗口会报错。
-            if (_window) Object.DestroyImmediate(_window);
+            Close(_window);
             _window = ScriptableObject.CreateInstance<DebugxConsoleWindow>();
             _window.Show();
             if (Box == null) _window.CreateGUI();

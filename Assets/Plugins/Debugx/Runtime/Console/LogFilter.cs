@@ -38,6 +38,14 @@ namespace DebugxLog.Console
 
         private SearchQuery _query;
         private Regex _regex; // null: match as plain text. null 表示按普通文本匹配。
+#if UNITY_EDITOR || ENABLE_MONO
+        // Plain text ignoring case, as a regex: Mono's OrdinalIgnoreCase search takes 2-5 times as long on stack traces, with the
+        // same matches. Null when stack traces aren't searched: on messages alone it gains nothing. Not under IL2CPP, where the
+        // regex is the slower one for short texts.
+        // 用正则做不区分大小写的普通文本匹配：在堆栈上 Mono 的 OrdinalIgnoreCase 查找要慢 2 ~ 5 倍，命中相同。
+        // 不搜索堆栈时为 null：只搜消息没有收益。IL2CPP 下不用：短词反而是正则更慢。
+        private Regex _plainRegex;
+#endif
         private long _regexTime, _lastMatchEnd;
 
         // Identifies the current way of matching across all filters. Entries remember their result under it, so a refresh only
@@ -83,6 +91,11 @@ namespace DebugxLog.Console
             _searchId = ++s_lastSearchId;
             SearchError = SearchError.None;
             InvalidRegexMessage = null;
+#if UNITY_EDITOR || ENABLE_MONO
+            _plainRegex = q.SearchStackTrace && !q.CaseSensitive && !q.IsEmpty
+                ? new Regex(Regex.Escape(q.Text), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+                : null;
+#endif
             if (q.IsEmpty || !q.UseRegex) return;
 
             try
@@ -167,18 +180,22 @@ namespace DebugxLog.Console
 
             if (_criteria.OnlyDebugx && !e.IsDebugx) return false;
 
-            // Member-key filter. Compile messages are editor tooling output, not a Debugx member, so they are exempt
+            // Member-key and net-tag filters. Compile messages are editor tooling output, not a Debugx member, so they are exempt
             // (governed by the severity toggles / search instead) — otherwise unchecking "Uncategorized", whose sentinel
-            // key they share, would also hide compiler errors. Admin (key 0) and Unregistered ARE first-class filter keys.
-            // 成员 key 过滤。编译消息是编辑器工具输出、并非 Debugx 成员，故豁免（改由 严重级别/搜索 控制）——否则取消勾选“未分类”
-            //（与其共用哨兵 key）会连带隐藏编译错误。Admin（key 0）与 未注册 则是一等过滤 key。
-            HashSet<int> keys = _criteria.VisibleMemberKeys;
-            if (keys != null && e.Category != LogEntryCategory.Compile && !keys.Contains(e.MemberKey)) return false;
-
-            switch (_criteria.NetTagMode)
+            // key they share, or picking Server / Client would also hide compiler errors. Admin (key 0) and Unregistered ARE
+            // first-class filter keys.
+            // 成员 key 与网络标签过滤。编译消息是编辑器工具输出、并非 Debugx 成员，故豁免（改由 严重级别/搜索 控制）——否则取消勾选
+            // “未分类”（与其共用哨兵 key）或选了 Server / Client 会连带隐藏编译错误。Admin（key 0）与 未注册 则是一等过滤 key。
+            if (e.Category != LogEntryCategory.Compile)
             {
-                case NetTagFilterMode.Server: if (e.NetTag != NetTag.Server) return false; break;
-                case NetTagFilterMode.Client: if (e.NetTag != NetTag.Client) return false; break;
+                HashSet<int> keys = _criteria.VisibleMemberKeys;
+                if (keys != null && !keys.Contains(e.MemberKey)) return false;
+
+                switch (_criteria.NetTagMode)
+                {
+                    case NetTagFilterMode.Server: if (e.NetTag != NetTag.Server) return false; break;
+                    case NetTagFilterMode.Client: if (e.NetTag != NetTag.Client) return false; break;
+                }
             }
 
             if (!_query.IsEmpty && !MatchesSearch(e)) return false;
@@ -227,6 +244,10 @@ namespace DebugxLog.Console
                     return false; // MatchesSearch starts over. 由 MatchesSearch 重新匹配。
                 }
             }
+
+#if UNITY_EDITOR || ENABLE_MONO
+            if (_plainRegex != null) return _plainRegex.IsMatch(text);
+#endif
 
             StringComparison cmp = _query.CaseSensitive
                 ? StringComparison.Ordinal

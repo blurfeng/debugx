@@ -168,7 +168,10 @@ Log output starts recording when the project starts running, and stops and write
 
 Where log files are written:
 - **Editor**: the `Logs` folder in the project root.
-- **Release builds**: stored in a platform-specific directory. On PC this is usually `C:\Users\UserName\AppData\LocalLow\CompanyName\ProductName`; on mobile it's the corresponding persistent data directory.
+- **Release builds**:
+  - Windows: the `<GameName>_Data` folder next to the game's exe; if that can't be written to (e.g. installed under Program Files), `C:\Users\UserName\AppData\LocalLow\CompanyName\ProductName`.
+  - Android: the `Log` folder in the persistent data directory (`Application.persistentDataPath`).
+  - Other platforms (iOS, macOS, Linux, …): the persistent data directory.
 
 While a log file is being written, the bottom of the in-game Console's `Settings` popup shows this directory, with a button that copies the path.
 
@@ -295,7 +298,7 @@ Once the conditions are met, the overlay auto-creates after the first scene load
 > [!NOTE]
 > The backquote key and three-finger gesture work with both the legacy **Input Manager** and the new **Input System**. If your project only enables the new Input System, the scene needs an `EventSystem` (with an Input System UI Input Module); otherwise the overlay's buttons don't receive clicks.
 
-The overlay's features are largely the same as the editor version (adapted for touch): `Clear`, `Copy`, `Collapse`, `Debugx Only`, `Members` member filtering, `Time` timestamps, `Net` network tag (cycles All / Server / Client), `Log / Warning / Error` type filtering with counts, and search (matches highlighted; `.*`, `Aa` and `Stack` next to the search box switch regex, match case and searching stack traces). With nothing selected, `Copy` copies the newest 200 rows; when there are more, the button briefly shows how many it copied. `Clear` has to be held for one second (guards against accidental clears). In addition, the **Settings** popup provides runtime switches (`EnableLog` / `EnableLogMember` / `Only Key` plus per-member switches, directly rewriting real print behavior) and the buffer capacity. Selecting a log shows its message and stack text below (source navigation is not supported at runtime).  
+The overlay's features are largely the same as the editor version (adapted for touch): `Clear`, `Copy`, `Collapse`, `Debugx Only`, `Members` member filtering, `Time` timestamps, `Net` network tag (cycles All / Server / Client), `Log / Warning / Error` type filtering with counts, and search (matches highlighted; `.*`, `Aa` and `Stack` next to the search box switch regex, match case and searching stack traces). On desktop, `Ctrl+Click` toggles a row, `Shift+Click` selects a range, `Ctrl/Cmd+C` copies the selection with stack traces (add `Shift` for messages only), and clicking an empty area clears the selection; on touch, a tap selects a single row. With nothing selected, `Copy` copies the newest 200 rows; when there are more, the button briefly shows how many it copied. `Clear` has to be held for one second (guards against accidental clears). In addition, the **Settings** popup provides runtime switches (`EnableLog` / `EnableLogMember` / `Only Key` plus per-member switches, directly rewriting real print behavior) and the buffer capacity. Selecting a log shows its message and stack text below (source navigation is not supported at runtime).  
 ![](Documents/console_ingame_1.png)
 <!-- Screenshot placeholder: the in-game runtime overlay on device / in Play mode (toolbar + log list + detail) -->
 

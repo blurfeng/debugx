@@ -133,6 +133,8 @@
 // 5.修复上一次录制没有正常结束且写入流已损坏时，RecordStart 无法开始新的录制。
 // 6.Log / LogWarning / LogError（key 与 signature 两族）各新增一个带 UnityEngine.Object context 的重载，参数顺序同 Debug.Log(message, context)，透传给 unityLogger。此前 Debugx.Log(1, msg, obj) 也能编译，但 obj 被隐式转成 bool 当作 showTime；现在会选中新重载。已销毁的物体视为没有 context，在后台线程打日志也不会因此抛异常。
 // 7.DebugxRawLog 新增 Context（该日志的 context 物体引用，没有时为 null）与带该参数的构造函数，原有两个构造函数保留。
+// 8.修复两个游戏实例共用日志目录时，后启动的实例追加写入同一个 DebugxLog.log，日志被先启动的实例覆盖。现在 DebugxLog.log 无法存档或新建时，另写一个带时间戳的文件，并打一条 Warning 写明文件名。几个实例同时启动或退出、抢同一个带时间戳的文件名时，换下一个名字，不再报错。
+// 9.修复在 MonoBehaviour 的构造函数或字段初始化器里打的日志进不了日志文件，还会在下一行前留下残缺文字、使之后的日志订阅者收不到这条：此时不能读取 Time.frameCount，帧号改写 "-"。
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 #endregion

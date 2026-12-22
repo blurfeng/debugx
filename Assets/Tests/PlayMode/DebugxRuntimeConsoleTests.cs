@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Text.RegularExpressions;
@@ -138,8 +139,8 @@ namespace DebugxLog.Tests
                 settings.logOutput = true;
                 LogOutput.RecordStart();
                 rebuild.Invoke(console, null);
-                // No backslashes: a Label may read them as escape sequences. 不含反斜杠：Label 可能把它当成转义符。
-                Assert.AreEqual(directory.Replace('\\', '/'), list.Q<Label>("log-files-path").text);
+                Assert.AreEqual(directory, list.Q<Label>("log-files-path").text);
+                Assert.IsFalse(list.Q<Label>("log-files-path").parseEscapeSequences);
                 Assert.IsNotNull(list.Q<Button>("log-files-copy"));
             }
             finally
@@ -149,6 +150,44 @@ namespace DebugxLog.Tests
                 LogOutput.DirectoryPath = previousDirectory;
                 Object.DestroyImmediate(go);
                 if (Directory.Exists(directory)) Directory.Delete(directory, true);
+            }
+        }
+
+        // Labels on 2022.3 show "\n" and "\t" in the text as line breaks and tabs unless told not to: a log may hold "C:\new\temp".
+        // 2022.3 的 Label 默认把文本里的 "\n"、"\t" 显示成换行和制表符，须关掉：日志里可能有 "C:\new\temp"。
+        [Test]
+        public void LabelsWithLogText_ShowBackslashesAsTheyAre()
+        {
+            var go = new GameObject("BackslashProbe");
+            go.SetActive(false); // Awake must not run: only the builders are needed. 不让 Awake 执行：只用到各部分的构建方法。
+            try
+            {
+                var console = go.AddComponent<DebugxRuntimeConsole>();
+                object Call(string name, params object[] args)
+                {
+                    MethodInfo m = typeof(DebugxRuntimeConsole).GetMethod(name, InstanceFlags);
+                    Assert.IsNotNull(m, $"DebugxRuntimeConsole.{name} not found; update this test after renaming it.");
+                    return m.Invoke(console, args);
+                }
+
+                Field("_store", InstanceFlags).SetValue(console, new DebugxLogStore(16));
+                const string text = @"C:\new\temp";
+                var detail = (VisualElement)Call("BuildDetailPane");
+                Call("UpdateDetail", new DebugxLogEntry(LogType.Log, text, text, text, 1, null, null, null,
+                    NetTag.None, true, LogEntryCategory.Member, DateTime.Now, 1));
+                List<Label> labels = detail.Query<Label>().ToList();
+                Assert.AreEqual(2, labels.Count, "the message and one stack line");
+                foreach (Label label in labels) Assert.AreEqual(text, label.text);
+
+                labels.Add(((VisualElement)Call("MakeRow")).Q<Label>("msg"));
+                labels.Add((Label)Call("BuildSearchHint"));
+                Call("BuildListPane");
+                labels.Add((Label)Field("_noResultsLabel", InstanceFlags).GetValue(console));
+                foreach (Label label in labels) Assert.IsFalse(label.parseEscapeSequences, label.name + " \"" + label.text + "\"");
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
             }
         }
 

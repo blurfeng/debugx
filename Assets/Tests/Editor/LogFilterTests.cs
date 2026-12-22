@@ -87,6 +87,40 @@ namespace DebugxLog.Tests
             Assert.IsTrue(Hit(e, Criteria("z*", regex: true)), "a regex that matches nothing at all still matches");
         }
 
+        // A search with stack traces matches case-insensitive text another way: same hits, and never "too slow".
+        // 搜索堆栈时，不区分大小写的文本换了一种匹配方式：命中相同，也不会报“太慢”。
+        [Test]
+        public void SearchingStacks_MatchesTextLikeOrdinalIgnoreCase()
+        {
+            string[] texts = { @"C:\new\Temp", @"c:\NEW", "a+b (x) [1]", "A+B", "K", "k", "\u212A", "ſ", "S", "µ", "μ", "ς", "Σ", "İ", "ı", "I", "Straße", "é", "É", "日志 #1" };
+            var filter = new LogFilter();
+            foreach (string query in texts)
+            {
+                filter.SetCriteria(Criteria(query, stack: true));
+                foreach (string text in texts)
+                {
+                    bool expected = text.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+                    Assert.AreEqual(expected, filter.IsVisible(StackEntry("", text)), $"\"{query}\" in the stack \"{text}\"");
+                    Assert.AreEqual(expected, filter.IsVisible(StackEntry(text)), $"\"{query}\" in the message \"{text}\"");
+                }
+                Assert.AreEqual(SearchError.None, filter.SearchError);
+            }
+        }
+
+        // Compile errors carry no net tag, and must not disappear behind a kept Server / Client filter.
+        // 编译错误没有网络标签，不能被留存的 Server / Client 过滤藏掉。
+        [TestCase(NetTagFilterMode.Server)]
+        [TestCase(NetTagFilterMode.Client)]
+        public void NetTagFilter_KeepsCompileMessages(NetTagFilterMode mode)
+        {
+            var filter = new LogFilter();
+            filter.SetCriteria(new LogFilterCriteria { NetTagMode = mode });
+            DebugxLogEntry Untagged(LogEntryCategory category) => new DebugxLogEntry(LogType.Error, "e", "e", "",
+                DebugxLogEntry.UncategorizedKey, null, null, null, NetTag.None, false, category, DateTime.Now, 1);
+            Assert.IsTrue(filter.IsVisible(Untagged(LogEntryCategory.Compile)));
+            Assert.IsFalse(filter.IsVisible(Untagged(LogEntryCategory.Uncategorized)));
+        }
+
         // Turkish pairs 'I' with 'ı', not 'i'. 土耳其语里 'I' 的小写是 'ı'，不是 'i'。
         [Test]
         public void IgnoreCase_DoesNotDependOnTheCulture()

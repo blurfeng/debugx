@@ -59,6 +59,17 @@ namespace DebugxLog.Tests
 
         private static string Token(string name) => name + "-" + Guid.NewGuid().ToString("N");
 
+        // Assemblies compiled against 3.0.0 call the constructor without contextId. 对着 3.0.0 编译的程序集调用的是没有 contextId 的构造函数。
+        [Test]
+        public void EntryConstructor_Of300_IsKept()
+        {
+            Assert.IsNotNull(typeof(DebugxLogEntry).GetConstructor(new[]
+            {
+                typeof(LogType), typeof(string), typeof(string), typeof(string), typeof(int), typeof(string), typeof(string), typeof(string),
+                typeof(NetTag), typeof(bool), typeof(LogEntryCategory), typeof(DateTime), typeof(long),
+            }));
+        }
+
         private List<DebugxLogEntry> With(string token) => _entries.Where(e => e.RichText.Contains(token)).ToList();
 
         // Channel A fires, channel B is filtered out by unityLogger: leaves orphan metadata behind.

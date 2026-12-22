@@ -63,8 +63,9 @@ namespace DebugxLog.Tests
             yield return null;
         }
 
-        // A manager on a child GameObject is destroyed with its scene (DontDestroyOnLoad keeps roots only): Awake says so.
-        // 挂在子物体上的管理器会随场景销毁（DontDestroyOnLoad 只对根物体生效）：Awake 会给出警告。
+        // A manager on a child GameObject is destroyed with its scene (DontDestroyOnLoad keeps roots only): Awake says so, instead
+        // of Unity's own warning.
+        // 挂在子物体上的管理器会随场景销毁（DontDestroyOnLoad 只对根物体生效）：由 Awake 给出警告，而不是 Unity 自己的那条。
         [UnityTest]
         public IEnumerator ManagerOnChild_Warns()
         {
@@ -76,8 +77,13 @@ namespace DebugxLog.Tests
             var child = new GameObject(nameof(ProbeDebugxManager));
             child.transform.SetParent(root.transform);
             LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex(@"\[Debugx\] DebugxManager is on a child GameObject"));
+            int unityWarnings = 0;
+            Application.LogCallback count = (message, stack, type) => { if (message.Contains("DontDestroyOnLoad only works")) unityWarnings++; };
+            Application.logMessageReceived += count;
             var probe = child.AddComponent<ProbeDebugxManager>();
+            Application.logMessageReceived -= count;
             Assert.AreSame(probe, DebugxManager.Instance);
+            Assert.AreEqual(0, unityWarnings);
 
             Object.Destroy(root);
             yield return null;

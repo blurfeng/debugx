@@ -19,22 +19,19 @@ namespace DebugxLog.Tests
     // for the test that sends real events), and the Console's private members are reached by reflection.
     // P2-4：普通左键单击日志会高亮它的 context 物体，其他操作都不会。PingObject 会把请求的 ID 留在每个 Hierarchy 窗口的私有字段里，
     // 故每个测试各建一个并从中读回。窗口都不显示（发送真实事件的那条测试除外），Console 的私有成员经反射访问。
-    public class ConsoleContextPingTests
+    public class ConsoleContextPingTests : ConsoleWindowTestBase
     {
         private const BindingFlags Private = BindingFlags.NonPublic | BindingFlags.Instance;
-        private const string PersistKey = "Debugx.Console.PersistedLogs"; // DebugxConsoleWindow.PersistKey
 
         // An unregistered key, so the result doesn't depend on the project's members. 未注册的 key，结果不依赖工程的成员配置。
         private const int Key = 987657;
 
         private bool _enableLog, _enableLogMember, _allowUnregistered;
         private int _onlyKey;
-        private string _persisted;
         private EditorWindow _hierarchy;
         private object _sceneHierarchy;
         private FieldInfo _requestedId;
         private DebugxConsoleWindow _window;
-        private LogCollapser.Mode _collapse;
         private GameObject _a, _b;
 
         [SetUp]
@@ -54,10 +51,6 @@ namespace DebugxLog.Tests
             Debugx.enableLog = Debugx.enableLogMember = Debugx.allowUnregisteredMember = true;
             Debugx.logThisKeyMemberOnly = 0;
 
-            // The kept logs belong to the user's own window. 留存的日志属于用户自己的窗口。
-            _persisted = SessionState.GetString(PersistKey, string.Empty);
-            SessionState.EraseString(PersistKey);
-
             _a = new GameObject("ConsoleContextPingTests A");
             _b = new GameObject("ConsoleContextPingTests B");
             OpenWindow();
@@ -70,7 +63,6 @@ namespace DebugxLog.Tests
             if (_hierarchy) Object.DestroyImmediate(_hierarchy);
             if (_a) Object.DestroyImmediate(_a);
             if (_b) Object.DestroyImmediate(_b);
-            SessionState.SetString(PersistKey, _persisted);
             Debugx.enableLog = _enableLog;
             Debugx.enableLogMember = _enableLogMember;
             Debugx.allowUnregisteredMember = _allowUnregistered;
@@ -81,16 +73,12 @@ namespace DebugxLog.Tests
         {
             _window = ScriptableObject.CreateInstance<DebugxConsoleWindow>();
             _window.CreateGUI();
-            _collapse = Store.CollapseMode;
-            Store.CollapseMode = LogCollapser.Mode.Off;
             Filter(null);
         }
 
         private void CloseWindow()
         {
-            if (!_window) return;
-            Store.CollapseMode = _collapse; // the window saves it as the user's preference on closing. 窗口关闭时会把它存为用户偏好。
-            Object.DestroyImmediate(_window);
+            Close(_window);
         }
 
         private T Field<T>(string name)
@@ -117,7 +105,6 @@ namespace DebugxLog.Tests
             Call("ForceRefresh");
         }
 
-        // Applied to the store only: the window's own criteria hold the user's saved filters. 只作用于 store：窗口自己的条件里是用户保存的过滤设置。
         private void Filter(string search)
         {
             Store.SetFilterCriteria(new LogFilterCriteria { Search = new SearchQuery { Text = search } });

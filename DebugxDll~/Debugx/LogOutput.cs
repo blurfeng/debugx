@@ -46,8 +46,10 @@ namespace DebugxLog.Tools
             get { lock (_locker) return _writer != null; }
         }
 
-        // The file being written: DebugxLog.log, or an archive after a failed roll (see RollLogFile). Guarded by _locker.
-        // 正在写的文件：DebugxLog.log；换文件失败后可能是某个存档（见 RollLogFile）。由 _locker 保护。
+        // The file being written: DebugxLog.log, or a timestamped one when that couldn't be archived at start (see RecordStart)
+        // or after a failed roll (see RollLogFile). Guarded by _locker.
+        // 正在写的文件：DebugxLog.log；开始时无法将其存档（见 RecordStart）或换文件失败后（见 RollLogFile），则是带时间戳的文件。
+        // 由 _locker 保护。
         private static string _savePath;
         private static readonly System.Object _locker = new System.Object();
         private static readonly StringBuilder _logBuilder = new StringBuilder();
@@ -101,8 +103,10 @@ namespace DebugxLog.Tools
 
             string savePath = Path.Combine(DirectoryPath, FileNameFull);
 
-            // PC directory: C:\Users\UserName\AppData\LocalLow\DefaultCompany\ProjectName
-            // PC目录为：C:\Users\UserName\AppData\LocalLow\DefaultCompany\ProjectName
+            // DebugxManager sets the directory: the project's Logs folder in the editor, <GameName>_Data in a Windows build
+            // (persistentDataPath when that can't be written to), persistentDataPath/Log on Android, persistentDataPath elsewhere.
+            // 目录由 DebugxManager 设置：编辑器中为工程的 Logs 文件夹；Windows 包为 <游戏名>_Data（不可写时改用 persistentDataPath）；
+            // Android 为 persistentDataPath/Log；其他平台为 persistentDataPath。
 
             if (string.IsNullOrEmpty(savePath)) return;
 
@@ -118,6 +122,7 @@ namespace DebugxLog.Tools
             }
 
             string previousError = null;
+            string ownFileNotice = null;
             try
             {
                 // 在 _locker 内切换写入流并发布 _savePath，与可能来自后台线程的 LogCallBack 互斥；
@@ -141,23 +146,26 @@ namespace DebugxLog.Tools
                         _writer = null;
                     }
 
-                    // A log left by a session that never reached RecordOver (crash, killed process) would be wiped by
-                    // FileMode.Create: archive it first, named after its last write time (about when that session ended).
-                    // If it can't be moved (e.g. held by another game instance), append to it instead of truncating it.
-                    // 未走到 RecordOver 的会话（崩溃、进程被杀）留下的日志会被 FileMode.Create 清空：先按其最后写入时间
-                    // （约为该会话结束的时间）存档。若无法移动（如被另一个游戏实例占用），改为追加写入而不是清空。
-                    FileMode mode = FileMode.Create;
+                    // Archive a log left by a session that never reached RecordOver (crash, killed process), named after its
+                    // last write time (about when that session ended). If it can't be moved, another game instance is probably
+                    // writing it: write a timestamped file instead of sharing it, as each instance writes at its own position
+                    // and would overwrite the other's lines. CreateNew, as the other instance may be starting right now.
+                    // 未走到 RecordOver 的会话（崩溃、进程被杀）留下的日志，按其最后写入时间（约为该会话结束的时间）存档。若无法移动，
+                    // 多半是另一个游戏实例正在写它：另写一个带时间戳的文件，不共用，因为各实例按自己的位置写，会盖掉对方的内容。
+                    // 用 CreateNew，因为另一个实例可能也正在启动。
                     try
                     {
                         ArchiveLogFile(savePath, File.GetLastWriteTime(savePath));
+                        _writer = OpenWriter(savePath, FileMode.CreateNew);
                     }
                     catch (Exception ex)
                     {
-                        mode = FileMode.Append;
-                        UnityEngine.Debug.LogError("[Debugx] LogOutput.RecordStart 无法存档上次的日志，改为追加写入。" + ex.Message);
+                        savePath = UseTimestampedPath(_directoryPath, DateTime.Now, path => _writer = OpenWriter(path, FileMode.CreateNew));
+                        ownFileNotice = "[Debugx] LogOutput 无法存档或新建 " + FileNameFull + "（可能正被另一个游戏实例使用），本次日志写入 "
+                            + Path.GetFileName(savePath) + "。 " + FileNameFull + " can't be archived or created (another game instance"
+                            + " may be using it), so this recording writes to " + Path.GetFileName(savePath) + ". " + ex.Message;
                     }
 
-                    _writer = OpenWriter(savePath, mode);
                     _header = header;
                     _headerWritten = false;
                     _rollFailed = false;
@@ -172,6 +180,7 @@ namespace DebugxLog.Tools
             }
             finally { Report(previousError); }
 
+            if (ownFileNotice != null) UnityEngine.Debug.LogWarning(ownFileNotice);
             DeleteOldArchives(fileInfo.DirectoryName);
 
             _mainThreadId = Thread.CurrentThread.ManagedThreadId;
@@ -318,18 +327,33 @@ namespace DebugxLog.Tools
                 return null;
             }
 
-            string directory = fileInfo.DirectoryName;
-            string stampText = stamp.ToString("yyyy.MM.dd-HH.mm.ss", CultureInfo.InvariantCulture);
-            string archivedPath = Path.Combine(directory, $"{FileName}-{stampText}{FileType}");
-            int suffix = 1;
-            while (File.Exists(archivedPath))
-            {
-                archivedPath = Path.Combine(directory, $"{FileName}-{stampText}-{suffix}{FileType}");
-                suffix++;
-            }
+            return UseTimestampedPath(fileInfo.DirectoryName, stamp, path => File.Move(logPath, path));
+        }
 
-            File.Move(logPath, archivedPath);
-            return archivedPath;
+        // Create a file at an unused DebugxLog-<time>[-N].log in directory with create, and return its path. Another game instance
+        // may take the name between the check and create: then go on to the next one. Any other failure is thrown,
+        // after two more tries: the name can be free again by now, when that instance has renamed its file in turn.
+        // 用 create 在 directory 中一个未被占用的 DebugxLog-<时间>[-N].log 处生成文件，返回其路径。检查之后、create 之前，这个名字可能被
+        // 另一个游戏实例抢先占用：此时换下一个名字。其他失败再试两次后照常抛出：那个实例可能紧接着又把它的文件改了名，这时名字已经空出来了。
+        private static string UseTimestampedPath(string directory, DateTime stamp, Action<string> create)
+        {
+            string stampText = stamp.ToString("yyyy.MM.dd-HH.mm.ss", CultureInfo.InvariantCulture);
+            int taken = 0, failed = 0;
+            for (int suffix = 0; ; suffix++)
+            {
+                string path = Path.Combine(directory, $"{FileName}-{stampText}{(suffix == 0 ? "" : "-" + suffix)}{FileType}");
+                if (File.Exists(path)) continue;
+                try
+                {
+                    create(path);
+                    return path;
+                }
+                catch (IOException)
+                {
+                    // The limits guard against looping forever. 上限用来防止死循环。
+                    if (File.Exists(path) ? ++taken >= 100 : ++failed >= 3) throw;
+                }
+            }
         }
 
         // Call inside _locker, on any thread: archive the full file and start a new one. Returns the text to report, or null.
@@ -400,7 +424,13 @@ namespace DebugxLog.Tools
 
                 string strTime = DateTime.Now.ToString("MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
                 _logBuilder.Append('[').Append(strTime).Append("][");
-                if (Thread.CurrentThread.ManagedThreadId == _mainThreadId) _logBuilder.Append(Time.frameCount);
+                if (Thread.CurrentThread.ManagedThreadId == _mainThreadId)
+                {
+                    // Not readable inside a MonoBehaviour's constructor or field initializer, even on the main thread.
+                    // 在 MonoBehaviour 的构造函数或字段初始化器里，即使是主线程也不能读取。
+                    try { _logBuilder.Append(Time.frameCount); }
+                    catch (UnityException) { _logBuilder.Append('-'); }
+                }
                 else _logBuilder.Append('-');
                 _logBuilder.Append(']').Append(message);
 
@@ -425,8 +455,8 @@ namespace DebugxLog.Tools
                     {
                         // 锁内 _writer 为空即表示录制已停止，直接跳过写入。
                         // A null _writer here means recording has stopped, so the line is simply skipped.
-                        // Position is kept in memory by FileStream (no file system call) and starts at the end when appending.
-                        // Position 由 FileStream 记在内存里（不查文件系统）；追加写入时从文件末尾算起。
+                        // Position is kept in memory by FileStream (no file system call).
+                        // Position 由 FileStream 记在内存里（不查文件系统）。
                         if (_writer != null && !_rollFailed && _writer.BaseStream.Position >= MaxLogFileSize)
                         {
                             report = RollLogFile();

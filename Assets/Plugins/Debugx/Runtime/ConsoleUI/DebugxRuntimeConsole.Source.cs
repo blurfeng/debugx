@@ -229,9 +229,8 @@ namespace DebugxLog.Console.Runtime
             }
             _sourceListContainer.Add(titleRow);
 
-            // Shown with '/': on Unity 2022.3 a Label turns the "\n" and "\t" in "C:\new\temp" into line breaks and tabs.
-            // 用 '/' 显示：Unity 2022.3 的 Label 会把 "C:\new\temp" 里的 "\n"、"\t" 变成换行和制表符。
-            var path = new Label(recording ? directory.Replace('\\', '/') : "Not writing a log file.") { name = "log-files-path", enableRichText = false };
+            var path = new Label(recording ? directory : "Not writing a log file.")
+                { name = "log-files-path", enableRichText = false, parseEscapeSequences = false };
             path.style.color = DebugxRuntimeConsoleStyle.TimestampColor;
             path.style.fontSize = DebugxRuntimeConsoleStyle.FontSizeSmall;
             path.style.whiteSpace = WhiteSpace.Normal;

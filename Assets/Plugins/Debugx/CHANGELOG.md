@@ -2,10 +2,10 @@
 
 ## [Unreleased]
 ### Added
-- **Log file output**: each log file starts with the app version, Unity version, device model, OS, memory and resolution. The header is written together with the first log, so a run without logs still leaves no file. (`DebugxLog.dll` 2.5.0.0)
+- **Log file output**: each log file starts with the app version, Unity version, device model, OS, memory and resolution. The header is written together with the first log, so a run that logs nothing (such as with `Debugx.enableLog` off) still leaves no file. (`DebugxLog.dll` 2.5.0.0)
 - **Log file output**: a log file that reaches 20 MB is archived and a new one started, also in the middle of a run. These files count towards the 20 archived logs kept, so a folder holds at most about 420 MB. If the full file can't be renamed (such as when another program holds it), the recording keeps writing it and reports that once. (`DebugxLog.dll` 2.5.0.0)
 - **Runtime Console**: the Settings popup shows the folder of the log files, with a button that copies the path, while a log file is being written.
-- `LogOutput.IsRecording`: whether logs are being written to a file right now. `LogOutput.DirectoryPath` has a value even when file output is off. (`DebugxLog.dll` 2.5.0.0)
+- `LogOutput.IsRecording`: whether logs are being written to a file right now. Use it rather than `LogOutput.DirectoryPath`, which is set even when file output is off. (`DebugxLog.dll` 2.5.0.0)
 - **`Debugx.Log` / `LogWarning` / `LogError` and `DebugxLogger`**: new overloads take a context object right after the message, as `Debug.Log(message, context)` does: `Debugx.Log(1, "…", gameObject)`, `DebugxLogger.LogBlur("…", this)`. The native Console highlights the object when such a log is clicked. With `null` or a destroyed object the log prints as usual, from any thread. (`DebugxLog.dll` 2.5.0.0)
 - **Editor Console**: clicking a log that has a context object highlights the object in the Hierarchy or Project window, and clicking the same row again highlights it again. A collapsed row highlights the object of its oldest log. Moving with the arrow keys and extending the selection with Ctrl / Cmd / Shift don't highlight. This also works after a domain reload, and for logs from a background thread, whose object the native Console doesn't record. A destroyed object does nothing.
 - `DebugxRawLog.Context`: the context object of a log, for `Debugx.OnRawLog` subscribers, with a constructor that takes it; the existing constructors are kept. The Console's own `DebugxLogEntry` keeps only the object's id (`ContextId`), so it never holds on to the object. (`DebugxLog.dll` 2.5.0.0)
@@ -21,11 +21,16 @@
 
 ### Changed
 - **Debugx Console** (Editor and runtime): a list refresh matches only the new logs against the search; each log keeps its result until the search changes. The Editor list no longer measures search matches past the right edge of the window, which made repaints slow for a search with many matches per row.
-- **`Debugx.Log(key, message, obj)` and `DebugxLogger.LogXxx(message, obj)`** with a Unity object as the last argument compiled before too, but C# converted the object to `bool` and passed it as `showTime`. They now pass the object as the context (see above), so logs from such calls no longer show a timestamp; pass `showTime` as well to keep it. (`DebugxLog.dll` 2.5.0.0)
+- **`Debugx.Log(key, message, obj)` and `DebugxLogger.LogXxx(message, obj)`** with a Unity object as the last argument compiled before too, but C# converted the object to `bool` and passed it as `showTime`. They now pass the object as the context (see above), so logs from such calls no longer show a timestamp; pass `showTime` as well to keep it. A `bool` written after the object used to be `showNetTag` and is now `showTime`: write `showNetTag: false` by name. (`DebugxLog.dll` 2.5.0.0)
 
 ### Fixed
 - **Log file output**: the report that writing the log file failed (such as a full disk) now shows in the Editor and runtime Debugx Consoles. The failure mostly happens inside Unity's log callback, and Unity doesn't pass a log printed in there on to subscribers, so the report reached only the native Console and `Editor.log` / `Player.log`. It is now printed on the next frame, or at once when the recording ends or `LogOutput.Flush()` runs before that. Still one report per recording. (`DebugxLog.dll` 2.5.0.0)
 - **Log file output**: a recording didn't start when the previous one had not ended properly and its file could no longer be written. (`DebugxLog.dll` 2.5.0.0)
+- **Log file output**: two game instances that share a log folder no longer write the same file. The second one appended to the `DebugxLog.log` the first was still writing, and the first then overwrote its logs. It now writes a timestamped file of its own, and a warning names that file. Instances that start or quit at the same moment no longer report an error over the same archive name, and no longer take a writable game folder for a read-only one (Windows builds). (`DebugxLog.dll` 2.5.0.0)
+- **Log file output**: a log printed from a `MonoBehaviour`'s constructor or field initializer now reaches the file, with `-` as its frame number. Unity doesn't allow reading the frame number there, so the log was lost, part of it ended up in front of the next line, and log subscribers after the file output didn't get it either. (`DebugxLog.dll` 2.5.0.0)
+- **DebugxManager**: without `DEBUG_X`, a `DebugxManager` (or subclass) placed in a scene no longer starts a log file. A build with file output on wrote one even though the macro was removed. On a child GameObject, Unity's own `DontDestroyOnLoad` warning no longer shows either.
+- **Debugx Console** (runtime): text with backslashes, such as `C:\new\temp`, shows as it is on Unity 2022.3. The `\n` and `\t` in it showed as a line break and a tab, in the list, the detail pane and "No results for …" (that text in the Editor Console too).
+- **Editor Console**: with a log selected, a domain reload no longer leaves part of its text in the detail pane while no row is selected.
 
 ## [3.0.0] - 2026-12-13
 ### Added

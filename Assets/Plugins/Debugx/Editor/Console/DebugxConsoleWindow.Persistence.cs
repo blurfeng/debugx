@@ -27,7 +27,7 @@ namespace DebugxLog.Console.Editor
         // SessionState survives domain reloads within the editor session and is cleared on editor restart — exactly the
         // lifetime we want. Kept out of the window's serialized layout so it doesn't bloat layout files.
         // SessionState 在编辑器会话内跨域重载存活、重启后清除——正是我们要的生命周期。不进窗口序列化布局，避免撑大布局文件。
-        private const string PersistKey = PrefPrefix + "PersistedLogs";
+        private static string PersistKey => PrefPrefix + "PersistedLogs";
 
         // Cap on persisted entries (newest kept). Bounds the SessionState blob; older entries are dropped across a reload.
         // 持久化条目上限（保留最新的）。限制 SessionState 体积；更旧的条目在重载时丢弃。

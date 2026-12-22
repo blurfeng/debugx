@@ -631,23 +631,109 @@ namespace DebugxLog.Tests
             for (int i = 0; i < 3; i++) StringAssert.Contains("probe-after-" + i, live);
         }
 
-        // An old log that can't be archived at start is appended to: its size counts towards the limit.
-        // 开始录制时无法存档的旧日志会被追加写入：它已有的大小也计入上限。
+        // Another game instance is writing DebugxLog.log: this one writes, rolls and archives a file of its own.
+        // 另一个游戏实例正在写 DebugxLog.log：本实例写自己的文件，换文件与存档也都用自己的。
         [Test]
-        public void AppendedFile_CountsItsExistingSize()
+        public void FileHeldByAnotherInstance_IsLeftAlone_AndALogOfItsOwnIsWritten()
         {
             Directory.CreateDirectory(_dir);
-            using (FileStream old = File.Create(LivePath)) old.SetLength(MaxLogFileSize);
-            using (new FileStream(LivePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            using (var other = new FileStream(LivePath, FileMode.CreateNew, FileAccess.Write, FileShare.ReadWrite))
+            {
+                other.Write(new byte[] { 1, 2, 3 }, 0, 3);
+                other.Flush();
                 Start();
-            Debugx.LogAdm("probe-after");
-            LogOutput.Flush();
+                string own = Archives().Single();
+                StringAssert.Contains(Path.GetFileName(own), _received.Single(m => m.Contains("LogOutput 无法存档或新建")));
 
-            Assert.AreEqual(1, Archives().Length);
-            Assert.AreEqual(MaxLogFileSize, new FileInfo(Archives()[0]).Length);
-            string live = ReadLive();
-            StringAssert.StartsWith(HeaderMark, live);
-            StringAssert.Contains("probe-after", live);
+                Debugx.LogAdm("probe-before");
+                FillToLimit();
+                Debugx.LogAdm("probe-after");
+                LogOutput.Flush();
+                StringAssert.StartsWith(HeaderMark, ReadShared(own));
+                StringAssert.Contains("probe-after", ReadShared(own));
+                StringAssert.DoesNotContain("probe-before", ReadShared(own));
+
+                LogOutput.RecordOver();
+                CollectionAssert.AreEqual(new byte[] { 1, 2, 3 }, ReadShared(LivePath).Select(c => (byte)c));
+            }
+
+            Assert.AreEqual(2, Archives().Length);
+            foreach (string archive in Archives()) StringAssert.StartsWith(HeaderMark, ReadShared(archive));
+            Assert.AreEqual(1, CountInAll(Archives(), "probe-before"));
+            Assert.AreEqual(1, CountInAll(Archives(), "probe-after"));
+        }
+
+        // Another game instance can take the archive name between the check and the rename. The method is private, so the test plays
+        // the other instance inside its callback.
+        // 检查之后、改名之前，存档的名字可能被另一个游戏实例占用。该方法是私有的，测试在它的回调里扮演另一个实例。
+        [Test]
+        public void ArchiveNameTakenMeanwhile_UsesTheNextOne_OtherFailuresAreThrown()
+        {
+            MethodInfo method = typeof(LogOutput).GetMethod("UseTimestampedPath", BindingFlags.NonPublic | BindingFlags.Static);
+            Assert.IsNotNull(method, "LogOutput.UseTimestampedPath not found; update this test after renaming it.");
+            string Use(Action<string> create) => (string)method.Invoke(null, new object[] { _dir, new DateTime(2000, 1, 1), create });
+
+            Directory.CreateDirectory(_dir);
+            string source = Path.Combine(_dir, "source");
+            File.WriteAllText(source, "mine");
+            int calls = 0;
+            string used = Use(path =>
+            {
+                if (++calls <= 2) File.WriteAllText(path, "other");
+                File.Move(source, path);
+            });
+            Assert.AreEqual("DebugxLog-2000.01.01-00.00.00-2.log", Path.GetFileName(used));
+            Assert.AreEqual("mine", File.ReadAllText(used));
+            Assert.AreEqual(2, Archives().Count(p => File.ReadAllText(p) == "other"));
+
+            calls = 0;
+            var thrown = Assert.Throws<TargetInvocationException>(() => Use(path => { calls++; throw new IOException("probe: disk full"); }));
+            StringAssert.Contains("disk full", thrown.InnerException.Message);
+            Assert.AreEqual(3, calls);
+
+            // A create that leaves its file behind and still fails must not go on forever. 留下文件却仍失败的 create 不能一直循环下去。
+            Assert.Throws<TargetInvocationException>(() => Use(path => { File.WriteAllText(path, ""); throw new IOException("probe"); }));
+        }
+
+        private class LogsWhileConstructed : MonoBehaviour
+        {
+            public static string Message;
+            private readonly bool _logged = Log();
+
+            private static bool Log()
+            {
+                if (Message != null) Debugx.LogAdm(Message);
+                return true;
+            }
+        }
+
+        // Time.frameCount can't be read there. 那里不能读取 Time.frameCount。
+        [Test]
+        public void LogFromAFieldInitializer_IsWritten_AndReachesLaterSubscribers()
+        {
+            Start();
+            int reached = 0;
+            Application.LogCallback later = (message, stack, type) => { if (message.Contains("probe-constructed")) reached++; };
+            Application.logMessageReceivedThreaded += later; // after LogOutput's own. 排在 LogOutput 自己的之后。
+            GameObject go = null;
+            try
+            {
+                LogsWhileConstructed.Message = "probe-constructed";
+                go = new GameObject("LogsWhileConstructed", typeof(LogsWhileConstructed));
+            }
+            finally
+            {
+                LogsWhileConstructed.Message = null;
+                Application.logMessageReceivedThreaded -= later;
+                if (go) UnityEngine.Object.DestroyImmediate(go);
+            }
+            Debugx.LogAdm("probe-next");
+
+            Assert.AreEqual(1, reached);
+            string[] lines = Stop().Split('\n').Where(l => l.Contains("probe-")).ToArray();
+            Assert.AreEqual(2, lines.Length, string.Join("\n", lines));
+            StringAssert.IsMatch(@"^\[[\d\-]+ [\d:]+\]\[-\].*probe-constructed", lines[0]);
+            StringAssert.IsMatch(@"^\[[\d\-]+ [\d:]+\]\[\d+\].*probe-next", lines[1]);
         }
 
         // Rolling also removes old archives beyond the limit, after the log callback is over.
@@ -665,6 +751,7 @@ namespace DebugxLog.Tests
             Debugx.LogAdm("probe-before");
             FillToLimit();
             Debugx.LogAdm("probe-after");
+            Assert.AreEqual(26, Archives().Length, "nothing may be deleted while logging");
             yield return WaitForDeferredReports();
 
             string[] archives = Archives();
