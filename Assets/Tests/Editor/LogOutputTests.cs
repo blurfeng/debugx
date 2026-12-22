@@ -15,9 +15,10 @@ using UnityEngine.TestTools;
 namespace DebugxLog.Tests
 {
     // The log file: which logs reach it (audit item 3's follow-up), stack layout (item 3), Flush (item 13), one report per
-    // failed recording (item 6) and the closing notice (appendix A10). Each test records into its own temp folder.
+    // failed recording (item 6), the closing notice (appendix A10), the file header and rolling a full file (P2-3). Each test
+    // records into its own temp folder.
     // 日志文件：哪些日志会写入（第 3 条的附带建议）、堆栈格式（第 3 条）、Flush（第 13 条）、写入失败每次录制只报一次（第 6 条）、
-    // 结束提示（附录 A10）。每个测试录制到各自的临时目录。
+    // 结束提示（附录 A10）、文件头与换新文件（P2-3）。每个测试录制到各自的临时目录。
     public class LogOutputTests
     {
         private static DebugxProjectSettings Settings => DebugxProjectSettings.Instance;
@@ -96,10 +97,7 @@ namespace DebugxLog.Tests
         // Read the live file while the writer still holds it open. 在写入流仍打开时读取文件。
         private string ReadLive()
         {
-            string path = Path.Combine(_dir, "DebugxLog.log");
-            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-            using (var reader = new StreamReader(fs))
-                return reader.ReadToEnd();
+            return ReadShared(LivePath);
         }
 
         private static string Id() => Guid.NewGuid().ToString("N");
@@ -223,7 +221,7 @@ namespace DebugxLog.Tests
             }
         }
 
-        private int WriteFailureReports() => _received.Count(m => m.Contains("LogOutput 写入失败"));
+        private int WriteFailureReports() => _received.Sum(m => Count(m, "LogOutput 写入失败"));
 
         // The failures here happen in Flush / RecordOver, outside Unity's log callback, so they are reported at once. Failures
         // inside the callback are covered by the WriteFailureInCallback tests below.
@@ -376,11 +374,12 @@ namespace DebugxLog.Tests
 
         private sealed class FailingStream : Stream
         {
+            public long At; // the size the writer sees. 写入流看到的大小。
             public override bool CanRead => false;
             public override bool CanSeek => false;
             public override bool CanWrite => true;
             public override long Length => throw new NotSupportedException();
-            public override long Position { get => 0; set => throw new NotSupportedException(); }
+            public override long Position { get => At; set => throw new NotSupportedException(); }
             public override void Flush() => throw new IOException("probe: disk full");
             public override void Write(byte[] buffer, int offset, int count) => throw new IOException("probe: disk full");
             public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
@@ -401,6 +400,294 @@ namespace DebugxLog.Tests
 
             Assert.AreEqual(enableLog, _received.Any(m => m.Contains("logOutput over")));
             Assert.AreEqual(1, Directory.GetFiles(_dir).Length, "the log is archived either way");
+        }
+
+        private const string HeaderMark = "==== Debugx Log ====";
+
+        private string LivePath => Path.Combine(_dir, "DebugxLog.log");
+
+        private string[] Archives() => Directory.GetFiles(_dir, "DebugxLog-*.log");
+
+        // Read a file that may still be open for writing. 读取可能仍在写入的文件。
+        private static string ReadShared(string path)
+        {
+            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var reader = new StreamReader(fs))
+                return reader.ReadToEnd();
+        }
+
+        private static int Count(string text, string part) => text.Split(new[] { part }, StringSplitOptions.None).Length - 1;
+
+        private static int CountInAll(IEnumerable<string> paths, string part) => paths.Sum(p => Count(ReadShared(p), part));
+
+        private static long MaxLogFileSize
+        {
+            get
+            {
+                FieldInfo field = typeof(LogOutput).GetField("MaxLogFileSize", BindingFlags.NonPublic | BindingFlags.Static);
+                Assert.IsNotNull(field, "LogOutput.MaxLogFileSize not found; update this test after renaming it.");
+                return (long)field.GetRawConstantValue();
+            }
+        }
+
+        // Jump to the size limit without writing 20 MB of logs, which would go to Editor.log too.
+        // 直接跳到大小上限，不真写 20 MB 日志（那会同时灌进 Editor.log）。
+        private static void FillToLimit()
+        {
+            var writer = (StreamWriter)WriterField.GetValue(null);
+            writer.Flush();
+            writer.BaseStream.SetLength(MaxLogFileSize);
+            writer.BaseStream.Position = MaxLogFileSize;
+        }
+
+        // Occurrences, not logs: reports waiting for the same frame are printed as one log.
+        // 数出现次数而不是日志条数：等同一帧的几条报告会合成一条日志打出。
+        private int RollFailureReports() => _received.Sum(m => Count(m, "LogOutput 换新的日志文件失败"));
+
+        [Test]
+        public void Header_IsWrittenOnce_BeforeTheFirstLine()
+        {
+            Start();
+            Assert.AreEqual(0, new FileInfo(LivePath).Length, "nothing may be written before the first log");
+            string first = "probe-first-" + Id();
+            Debugx.LogAdm(first);
+            Debugx.LogAdm("probe-second");
+            string text = Stop();
+
+            StringAssert.StartsWith(HeaderMark, text);
+            Assert.AreEqual(1, Count(text, HeaderMark));
+            string header = text.Substring(0, text.IndexOf(first, StringComparison.Ordinal));
+            foreach (string value in new[]
+                     {
+                         Application.version, Application.unityVersion, SystemInfo.deviceModel, SystemInfo.operatingSystem,
+                         SystemInfo.systemMemorySize + " MB", Screen.width + " x " + Screen.height
+                     })
+                StringAssert.Contains(value, header);
+        }
+
+        [Test]
+        public void NoLogs_LeavesNoFile()
+        {
+            Start();
+            LogOutput.RecordOver();
+            Assert.IsEmpty(Directory.GetFiles(_dir));
+        }
+
+        [Test]
+        public void FullFile_IsArchived_AndTheNextLineStartsANewFileWithAHeader()
+        {
+            Start();
+            Debugx.LogAdm("probe-before");
+            FillToLimit();
+            Assert.AreEqual(0, Archives().Length, "the file must not roll before the next log");
+            Debugx.LogAdm("probe-after");
+            LogOutput.Flush();
+
+            Assert.AreEqual(1, Archives().Length);
+            string old = ReadShared(Archives()[0]);
+            StringAssert.Contains("probe-before", old);
+            StringAssert.DoesNotContain("probe-after", old);
+            string live = ReadLive();
+            StringAssert.StartsWith(HeaderMark, live);
+            StringAssert.Contains("probe-after", live);
+            StringAssert.DoesNotContain("probe-before", live);
+        }
+
+        // Full, but no further log: only the full file remains, no file with just a header.
+        // 写满后不再有日志：只留下写满的文件，没有只含文件头的文件。
+        [Test]
+        public void FullFile_WithoutFurtherLogs_LeavesNoHeaderOnlyFile()
+        {
+            Start();
+            Debugx.LogAdm("probe-before");
+            FillToLimit();
+            Debugx.LogAdm("probe-after");
+            FillToLimit();
+            LogOutput.RecordOver();
+
+            string[] files = Directory.GetFiles(_dir);
+            Assert.AreEqual(2, files.Length);
+            foreach (string file in files) StringAssert.Contains("probe-", ReadShared(file));
+        }
+
+        // The roll happens on whichever thread logs: no main-thread-only API there, and no line lost or written twice.
+        // 换文件发生在打日志的那个线程上：不能用只限主线程的 API，日志也不能丢失或重复。
+        [UnityTest]
+        public IEnumerator FullFile_RollsOnWorkerThreads_WithoutLosingLines()
+        {
+            const int threadCount = 4, lines = 50;
+            Start();
+            Debugx.LogAdm("probe-before");
+            FillToLimit();
+            string token = Id();
+            var threads = new Thread[threadCount];
+            for (int i = 0; i < threads.Length; i++)
+            {
+                int t = i;
+                threads[i] = new Thread(() => { for (int n = 0; n < lines; n++) Debugx.LogAdm($"probe-{token}-{t}-{n}."); });
+                threads[i].Start();
+            }
+            foreach (Thread thread in threads) thread.Join();
+            LogOutput.Flush();
+            yield return WaitForDeferredReports();
+
+            Assert.AreEqual(1, Archives().Length);
+            string live = ReadLive();
+            StringAssert.StartsWith(HeaderMark, live);
+            for (int t = 0; t < threadCount; t++)
+                for (int n = 0; n < lines; n++)
+                    Assert.AreEqual(1, Count(live, $"probe-{token}-{t}-{n}."), $"thread {t}, line {n}");
+            Assert.AreEqual(0, RollFailureReports() + WriteFailureReports(), string.Join("\n", _received));
+        }
+
+        // The full file can't be renamed (another program holds it): keep writing it, try only once, report once and later.
+        // 写满的文件改不了名（被其他程序占用）：继续写它，只尝试一次，只报一次，且推迟报告。
+        [UnityTest]
+        public IEnumerator RollFailure_CannotRename_KeepsWritingTheSameFile_ReportedOnce()
+        {
+            Start();
+            Debugx.LogAdm("probe-before");
+            FillToLimit();
+            using (new FileStream(LivePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                for (int i = 0; i < 5; i++) Debug.LogError("probe-held-" + i);
+                Assert.AreEqual(0, RollFailureReports(), "the report must wait until the log callback is over");
+                yield return WaitForDeferredReports();
+            }
+            // Free again, but this recording must not retry. 文件已放开，但本次录制不再重试。
+            for (int i = 0; i < 5; i++) Debug.LogError("probe-released-" + i);
+            yield return WaitForDeferredReports();
+
+            Assert.AreEqual(1, RollFailureReports(), string.Join("\n", _received));
+            Assert.AreEqual(0, WriteFailureReports(), string.Join("\n", _received));
+            Assert.AreEqual(0, Archives().Length);
+            string live = ReadLive();
+            Assert.AreEqual(1, Count(live, HeaderMark));
+            StringAssert.Contains("probe-before", live);
+            for (int i = 0; i < 5; i++)
+            {
+                StringAssert.Contains("probe-held-" + i, live);
+                StringAssert.Contains("probe-released-" + i, live);
+            }
+        }
+
+        // Neither a new file nor the old one can be opened: stop, and report that once.
+        // 新文件和原来的文件都打不开：停止录制，只报一次。
+        [UnityTest]
+        public IEnumerator RollFailure_NothingCanBeOpened_StopsAndReportsOnce()
+        {
+            Start();
+            FillToLimit();
+            ((StreamWriter)WriterField.GetValue(null)).Dispose();
+            File.Delete(LivePath);
+            Directory.CreateDirectory(LivePath); // a folder with the file's name. 与文件同名的文件夹。
+            WriterField.SetValue(null, new StreamWriter(new FailingStream { At = MaxLogFileSize }));
+            for (int i = 0; i < 5; i++) FailInCallback();
+            yield return WaitForDeferredReports();
+
+            Assert.IsFalse(LogOutput.IsRecording);
+            Assert.AreEqual(1, RollFailureReports(), string.Join("\n", _received));
+            StringAssert.Contains("停止写入", _received.Single(m => m.Contains("LogOutput 换新的日志文件失败")));
+        }
+
+        // Failing to roll must not use up the write-failure report: a disk that fills up later is still reported.
+        // 换文件失败不能占掉写入失败的那次报告：之后磁盘写满仍要报。
+        [UnityTest]
+        public IEnumerator RollFailure_ThenWriteFailure_EachReportedOnce()
+        {
+            Start();
+            FillToLimit();
+            using (new FileStream(LivePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                Debug.LogError("probe-held");
+            BreakWriter();
+            for (int i = 0; i < 3; i++) FailInCallback();
+            yield return WaitForDeferredReports();
+            FailInCallback();
+            yield return WaitForDeferredReports();
+
+            Assert.AreEqual(1, RollFailureReports(), string.Join("\n", _received));
+            Assert.AreEqual(1, WriteFailureReports(), string.Join("\n", _received));
+        }
+
+        // A full file whose last buffered lines can't be written (disk full): reported once, and a new file is still started.
+        // 写满的文件最后一段缓冲写不进去（磁盘已满）：只报一次，仍会换新文件。
+        [UnityTest]
+        public IEnumerator RollWithFailingWriter_IsReportedOnce_AndGoesOnInANewFile()
+        {
+            Start();
+            Debugx.LogAdm("probe-before");
+            LogOutput.Flush();
+            ((StreamWriter)WriterField.GetValue(null)).Dispose();
+            WriterField.SetValue(null, new StreamWriter(new FailingStream { At = MaxLogFileSize }));
+            // Something in the buffer, so that closing the writer fails. 缓冲里留点内容，使关闭写入流时失败。
+            ((StreamWriter)WriterField.GetValue(null)).Write("buffered");
+            for (int i = 0; i < 3; i++) Debug.LogError("probe-after-" + i);
+            yield return WaitForDeferredReports();
+
+            Assert.AreEqual(1, WriteFailureReports(), string.Join("\n", _received));
+            Assert.AreEqual(0, RollFailureReports(), string.Join("\n", _received));
+            Assert.AreEqual(1, Archives().Length);
+            string live = ReadLive();
+            for (int i = 0; i < 3; i++) StringAssert.Contains("probe-after-" + i, live);
+        }
+
+        // An old log that can't be archived at start is appended to: its size counts towards the limit.
+        // 开始录制时无法存档的旧日志会被追加写入：它已有的大小也计入上限。
+        [Test]
+        public void AppendedFile_CountsItsExistingSize()
+        {
+            Directory.CreateDirectory(_dir);
+            using (FileStream old = File.Create(LivePath)) old.SetLength(MaxLogFileSize);
+            using (new FileStream(LivePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                Start();
+            Debugx.LogAdm("probe-after");
+            LogOutput.Flush();
+
+            Assert.AreEqual(1, Archives().Length);
+            Assert.AreEqual(MaxLogFileSize, new FileInfo(Archives()[0]).Length);
+            string live = ReadLive();
+            StringAssert.StartsWith(HeaderMark, live);
+            StringAssert.Contains("probe-after", live);
+        }
+
+        // Rolling also removes old archives beyond the limit, after the log callback is over.
+        // 换文件时也会清理超出数量的旧存档，在日志回调结束之后进行。
+        [UnityTest]
+        public IEnumerator FullFile_CleansUpOldArchives()
+        {
+            Start();
+            for (int i = 0; i < 25; i++)
+            {
+                string path = Path.Combine(_dir, $"DebugxLog-2000.01.01-00.00.{i:00}.log");
+                File.WriteAllText(path, "old");
+                File.SetLastWriteTime(path, new DateTime(2000, 1, 1, 0, 0, i));
+            }
+            Debugx.LogAdm("probe-before");
+            FillToLimit();
+            Debugx.LogAdm("probe-after");
+            yield return WaitForDeferredReports();
+
+            string[] archives = Archives();
+            Assert.AreEqual(20, archives.Length);
+            Assert.AreEqual(1, CountInAll(archives, "probe-before"), "the file just archived must be kept");
+            Assert.IsFalse(archives.Any(p => p.EndsWith("00.00.05.log")), "the oldest must go first");
+            Assert.IsTrue(archives.Any(p => p.EndsWith("00.00.06.log")));
+        }
+
+        // The previous run never reached RecordOver and its writer is broken: the next recording still starts.
+        // 上一次运行没有走到 RecordOver，且写入流已损坏：下一次录制仍能开始。
+        [Test]
+        public void RecordStart_AfterABrokenWriter_StillRecords()
+        {
+            Start();
+            BreakWriter();
+            Debug.Log(DebugxProjectSettings.DebugxTag + " probe-buffered"); // so that closing the writer fails. 使关闭写入流时失败。
+            Start();
+            Assert.IsTrue(LogOutput.IsRecording);
+            Assert.AreEqual(1, WriteFailureReports(), "the previous recording's failure is reported");
+            Debugx.LogAdm("probe-next");
+            StringAssert.Contains("probe-next", Stop());
+            Assert.IsFalse(LogOutput.IsRecording);
         }
     }
 }

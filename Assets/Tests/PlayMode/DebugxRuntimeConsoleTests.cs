@@ -1,11 +1,16 @@
+using System;
 using System.Collections;
+using System.IO;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using DebugxLog.Console;
 using DebugxLog.Console.Runtime;
+using DebugxLog.Tools;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
+using UnityEngine.UIElements;
+using Object = UnityEngine.Object;
 
 namespace DebugxLog.Tests
 {
@@ -101,6 +106,49 @@ namespace DebugxLog.Tests
             {
                 store.Stop();
                 earlyField.SetValue(null, null);
+            }
+        }
+
+        // The settings popup shows the log folder and its copy button only while a log file is being written.
+        // 设置弹层只在正在写日志文件时显示日志目录与复制按钮。
+        [Test]
+        public void SettingsPopup_ShowsTheLogFolder_OnlyWhileRecording()
+        {
+            Assume.That(!LogOutput.IsRecording, "file output is switched on in this machine's EditorPrefs, so a recording is running");
+            MethodInfo rebuild = typeof(DebugxRuntimeConsole).GetMethod("RebuildSourceList", InstanceFlags);
+            Assert.IsNotNull(rebuild, "DebugxRuntimeConsole.RebuildSourceList not found; update this test after renaming it.");
+
+            DebugxProjectSettings settings = DebugxProjectSettings.Instance;
+            bool logOutput = settings.logOutput;
+            string previousDirectory = LogOutput.DirectoryPath;
+            string directory = Path.Combine(Path.GetTempPath(), "DebugxRuntimeConsoleTests_" + Guid.NewGuid().ToString("N"));
+            var go = new GameObject("SettingsPopupProbe");
+            go.SetActive(false); // Awake must not run: only the list builder is needed. 不让 Awake 执行：只用到列表的构建方法。
+            try
+            {
+                var console = go.AddComponent<DebugxRuntimeConsole>();
+                var list = new VisualElement();
+                Field("_sourceListContainer", InstanceFlags).SetValue(console, list);
+                LogOutput.DirectoryPath = directory;
+
+                rebuild.Invoke(console, null);
+                StringAssert.DoesNotContain(Path.GetFileName(directory), list.Q<Label>("log-files-path").text);
+                Assert.IsNull(list.Q<Button>("log-files-copy"));
+
+                settings.logOutput = true;
+                LogOutput.RecordStart();
+                rebuild.Invoke(console, null);
+                // No backslashes: a Label may read them as escape sequences. 不含反斜杠：Label 可能把它当成转义符。
+                Assert.AreEqual(directory.Replace('\\', '/'), list.Q<Label>("log-files-path").text);
+                Assert.IsNotNull(list.Q<Button>("log-files-copy"));
+            }
+            finally
+            {
+                LogOutput.RecordOver();
+                settings.logOutput = logOutput;
+                LogOutput.DirectoryPath = previousDirectory;
+                Object.DestroyImmediate(go);
+                if (Directory.Exists(directory)) Directory.Delete(directory, true);
             }
         }
     }

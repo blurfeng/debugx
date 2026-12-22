@@ -170,6 +170,10 @@ Debugx 的配置分为两处：`ProjectSettings`（影响整个项目）和 `Pre
 - **编辑器**：项目根目录的 `Logs` 文件夹。
 - **发布版本**：按平台存储到对应目录。PC 平台通常在 `C:\Users\用户名\AppData\LocalLow\公司名\项目名` 目录下；移动平台位于对应的持久化数据目录。
 
+正在写日志文件时，游戏内 Console 的 `Settings` 弹层底部会显示这个目录，并可一键复制路径。
+
+每个文件开头是 App 版本、Unity 版本、设备型号、系统、内存与分辨率。单个文件达到 20 MB 时会存档并换新文件；每个目录最多保留 20 个存档，总共最多约 420 MB。
+
 ![](Documents/cfg_logoutput_1.png)
 
 ### Preferences 用户偏好设置

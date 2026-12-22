@@ -35,6 +35,19 @@ namespace DebugxLog.Tools
             get => _directoryPath;
             set { if (!string.IsNullOrEmpty(value)) _directoryPath = value; }
         }
+
+        /// <summary>
+        /// Whether logs are being written to a file under DirectoryPath right now. DirectoryPath is also set when file output is
+        /// off, so it alone doesn't mean there is a log file.
+        /// 当前是否正在把日志写入 DirectoryPath 下的文件。没有开启文件输出时 DirectoryPath 也有值，所以单看它不能说明有日志文件。
+        /// </summary>
+        public static bool IsRecording
+        {
+            get { lock (_locker) return _writer != null; }
+        }
+
+        // The file being written: DebugxLog.log, or an archive after a failed roll (see RollLogFile). Guarded by _locker.
+        // 正在写的文件：DebugxLog.log；换文件失败后可能是某个存档（见 RollLogFile）。由 _locker 保护。
         private static string _savePath;
         private static readonly System.Object _locker = new System.Object();
         private static readonly StringBuilder _logBuilder = new StringBuilder();
@@ -46,11 +59,20 @@ namespace DebugxLog.Tools
         // A write failure (e.g. a full disk) is reported once per recording, see FirstWriteError. Guarded by _locker.
         // 写入失败（如磁盘已满）每次录制只报告一次，见 FirstWriteError。由 _locker 保护。
         private static bool _writeFailureReported;
+        // App and device info for the top of each file. Its APIs are main-thread only, so RecordStart takes it once.
+        // 每个文件开头的程序与设备信息。取它的 API 只能在主线程调用，所以由 RecordStart 取一次。
+        private static string _header;
+        // Written together with the file's first line, so a file without logs stays empty and is deleted. Guarded by _locker.
+        // 与文件的第一条日志一起写入，没有日志的文件因此仍是空的、会被删除。由 _locker 保护。
+        private static bool _headerWritten;
+        // Rolling failed: this recording keeps writing the file it has and doesn't try again. Guarded by _locker.
+        // 换文件失败过：本次录制继续写现有的文件，不再尝试。由 _locker 保护。
+        private static bool _rollFailed;
         // A failure inside LogCallBack waits here until it can be reported outside Unity's log callback: Unity doesn't pass
         // logs printed inside it on to managed subscribers such as the Debugx Consoles. Guarded by _locker.
         // LogCallBack 里的失败先存在这里，等到 Unity 日志回调之外再报告：回调里打的日志，Unity 不会再传给托管订阅者
         //（如 Debugx Console）。由 _locker 保护。
-        private static string _pendingWriteError;
+        private static string _pendingReport;
         // The main thread's context, taken in RecordStart: runs the deferred report on the next frame. Guarded by _locker.
         // 在 RecordStart 中取得的主线程上下文：在下一帧执行推迟的报告。由 _locker 保护。
         private static SynchronizationContext _mainContext;
@@ -85,6 +107,7 @@ namespace DebugxLog.Tools
             if (string.IsNullOrEmpty(savePath)) return;
 
             FileInfo fileInfo = new FileInfo(savePath);
+            string header = BuildHeader();
 
             // Create folder.
             // 创建文件夹。
@@ -94,23 +117,27 @@ namespace DebugxLog.Tools
                 Directory.CreateDirectory(_directoryPath);
             }
 
+            string previousError = null;
             try
             {
                 // 在 _locker 内切换写入流并发布 _savePath，与可能来自后台线程的 LogCallBack 互斥；
-                // _savePath 仅在写入流就绪后才发布，维持 "_savePath 非空 ⇒ _writer 有效" 的不变式。
+                // _savePath 仅在写入流就绪后才发布；非空时写入流也可能已停（见 RollLogFile），写入前仍要检查 _writer。
                 // Swap the writer and publish _savePath inside _locker so a possibly background-thread LogCallBack cannot
-                // race the dispose/create. Publish _savePath only after the writer is ready to keep the invariant
-                // "_savePath non-null ⇒ _writer valid".
+                // race the dispose/create. Publish _savePath only after the writer is ready; the writer can still be gone while
+                // it is set (see RollLogFile), so check _writer before writing.
                 lock (_locker)
                 {
                     // With domain reload disabled these outlive the previous run: take over neither.
                     // 关闭域重载时这两个会留到下一次运行：都不沿用。
-                    _pendingWriteError = null;
+                    _pendingReport = null;
                     _mainContext = SynchronizationContext.Current;
 
                     if (_writer != null)
                     {
-                        _writer.Dispose();
+                        // Left by a run that never reached RecordOver. Its failure (e.g. disk full) must not stop this recording.
+                        // 未走到 RecordOver 的上一次运行留下的。它的失败（如磁盘已满）不能让这次录制起不来。
+                        try { _writer.Dispose(); }
+                        catch (Exception ex) { previousError = FirstWriteError(ex); }
                         _writer = null;
                     }
 
@@ -130,12 +157,10 @@ namespace DebugxLog.Tools
                         UnityEngine.Debug.LogError("[Debugx] LogOutput.RecordStart 无法存档上次的日志，改为追加写入。" + ex.Message);
                     }
 
-                    // 保持文件流常驻，减少每条日志的打开/关闭开销。
-                    FileStream fs = new FileStream(savePath, mode, FileAccess.Write, FileShare.ReadWrite);
-                    _writer = new StreamWriter(fs, new UTF8Encoding(false));
-                    // 关闭自动刷盘，避免每条日志一次同步磁盘写；Log 级别缓冲，Warning/Error 及 RecordOver 时显式 Flush。
-                    // Disable auto-flush to avoid a sync disk write per line; plain logs buffer, warnings/errors and RecordOver flush explicitly.
-                    _writer.AutoFlush = false;
+                    _writer = OpenWriter(savePath, mode);
+                    _header = header;
+                    _headerWritten = false;
+                    _rollFailed = false;
                     _writeFailureReported = false;
                     _savePath = savePath;
                 }
@@ -145,6 +170,7 @@ namespace DebugxLog.Tools
                 UnityEngine.Debug.LogError("[Debugx] LogOutput.RecordStart 无法打开日志文件。" + ex.Message);
                 return;
             }
+            finally { Report(previousError); }
 
             DeleteOldArchives(fileInfo.DirectoryName);
 
@@ -158,6 +184,33 @@ namespace DebugxLog.Tools
                 Application.logMessageReceivedThreaded += LogCallBack;
                 _isSubscribed = true;
             }
+        }
+
+        // Main thread only. 只能在主线程调用。
+        private static string BuildHeader()
+        {
+            return string.Join(Environment.NewLine, new[]
+            {
+                "==== Debugx Log ====",
+                "App version: " + Application.version,
+                "Unity version: " + Application.unityVersion,
+                "Device model: " + SystemInfo.deviceModel,
+                "OS: " + SystemInfo.operatingSystem,
+                "Memory: " + SystemInfo.systemMemorySize + " MB",
+                "Resolution: " + Screen.width + " x " + Screen.height,
+                "====================",
+            });
+        }
+
+        private static StreamWriter OpenWriter(string path, FileMode mode)
+        {
+            // 保持文件流常驻，减少每条日志的打开/关闭开销。
+            FileStream fs = new FileStream(path, mode, FileAccess.Write, FileShare.ReadWrite);
+            StreamWriter writer = new StreamWriter(fs, new UTF8Encoding(false));
+            // 关闭自动刷盘，避免每条日志一次同步磁盘写；Log 级别缓冲，Warning/Error 及 RecordOver 时显式 Flush。
+            // Disable auto-flush to avoid a sync disk write per line; plain logs buffer, warnings/errors and RecordOver flush explicitly.
+            writer.AutoFlush = false;
+            return writer;
         }
 
         /// <summary>
@@ -177,7 +230,7 @@ namespace DebugxLog.Tools
             // Close the writer and clear _savePath inside _locker so an in-flight LogCallBack cannot write to a disposed
             // stream. Once _savePath is cleared, any later LogCallBack stops touching the file.
             string savePath;
-            string writeError = null;
+            string report = null;
             lock (_locker)
             {
                 if (_writer != null)
@@ -186,19 +239,19 @@ namespace DebugxLog.Tools
                     // reported instead of escaping into the caller (DebugxManager.OnDestroy).
                     // Dispose 会刷盘，且即使刷盘失败（如磁盘已满）也会关闭文件；失败被报告，而不是抛进调用方（DebugxManager.OnDestroy）。
                     try { _writer.Dispose(); }
-                    catch (Exception ex) { writeError = FirstWriteError(ex); }
+                    catch (Exception ex) { report = FirstWriteError(ex); }
                     _writer = null;
                 }
 
                 // There may be no next frame: send a report still waiting for it now.
                 // 可能已经没有下一帧：还在等下一帧的报告现在就发。
-                writeError = TakePendingWriteError() ?? writeError;
+                report = JoinReports(TakePendingReport(), report);
 
                 savePath = _savePath;
                 _savePath = null;
             }
 
-            ReportWriteError(writeError);
+            Report(report);
 
             try
             {
@@ -222,6 +275,12 @@ namespace DebugxLog.Tools
         // every day would otherwise collect log files forever.
         // 每个目录保留的存档日志数。每次运行都会存档一个，否则每天运行开发版的设备/机器会一直累积日志文件。
         private const int MaxArchivedLogs = 20;
+
+        // Size at which a file is archived and a new one started, checked before each line: a file may end up a line longer.
+        // With MaxArchivedLogs this keeps a folder at about 420 MB.
+        // 单个文件达到这个大小就存档并换新文件。每条日志写入前检查，所以文件可能多出一条日志的长度。
+        // 与 MaxArchivedLogs 一起，使一个目录最多约 420 MB。
+        private const long MaxLogFileSize = 20L * 1024 * 1024;
 
         // Delete the oldest archived logs beyond MaxArchivedLogs. Best effort: a file that can't be deleted is left alone.
         // 删除超出 MaxArchivedLogs 的最旧存档日志。尽力而为：删不掉的文件保留不动。
@@ -273,6 +332,48 @@ namespace DebugxLog.Tools
             return archivedPath;
         }
 
+        // Call inside _locker, on any thread: archive the full file and start a new one. Returns the text to report, or null.
+        // When that fails, writing goes on in the file that holds the logs so far: the same file if it can't be renamed (e.g.
+        // another program holds it), the archive if the new file can't be created.
+        // 在 _locker 内调用，任意线程：把写满的文件存档并换新文件。返回要报告的文本，没有则返回 null。
+        // 失败时继续写存有已有日志的那个文件：改不了名（如被其他程序占用）时是原文件，新文件建不出来时是那个存档。
+        private static string RollLogFile()
+        {
+            string report = null;
+            // Windows can't rename an open file, so close it first. 文件打开时 Windows 不能改名，所以先关闭。
+            try { _writer.Dispose(); }
+            catch (Exception ex) { report = FirstWriteError(ex); }
+            _writer = null;
+
+            string current = _savePath;
+            try
+            {
+                current = ArchiveLogFile(_savePath, DateTime.Now) ?? current;
+                // CreateNew: never truncate a file another game instance created meanwhile.
+                // CreateNew：绝不清空另一个游戏实例在此期间建出来的文件。
+                _writer = OpenWriter(_savePath, FileMode.CreateNew);
+                _headerWritten = false;
+            }
+            catch (Exception ex)
+            {
+                _rollFailed = true;
+                string outcome;
+                try
+                {
+                    _writer = OpenWriter(current, FileMode.Append);
+                    _savePath = current;
+                    outcome = "本次录制继续写原来的文件。 This recording keeps writing the file it has: " + Path.GetFileName(current) + ". ";
+                }
+                catch (Exception reopenError)
+                {
+                    outcome = "本次录制停止写入。 This recording stops, the file it had can't be reopened: " + reopenError.Message + " ";
+                }
+                report = JoinReports(report, "LogOutput 换新的日志文件失败，" + outcome + ex.Message);
+            }
+
+            return report;
+        }
+
         private static void LogCallBack(string message, string stackTrace, LogType type)
         {
             if (string.IsNullOrEmpty(_savePath)) return;
@@ -286,7 +387,8 @@ namespace DebugxLog.Tools
                 && type != LogType.Error && type != LogType.Exception && type != LogType.Assert
                 && message.IndexOf(DebugxProjectSettings.DebugxTag, StringComparison.Ordinal) < 0) return;
 
-            string writeError = null;
+            string report = null;
+            string cleanUpDirectory = null;
             SynchronizationContext mainContext;
             lock (_locker)
             {
@@ -321,11 +423,25 @@ namespace DebugxLog.Tools
                 {
                     try
                     {
-                        // _writer 与 _savePath 在 _locker 内成对发布/清空，锁内 _writer 为空即表示录制已停止，直接跳过写入。
-                        // _writer and _savePath are published/cleared together under _locker; a null _writer here means
-                        // recording has stopped, so the line is simply skipped.
+                        // 锁内 _writer 为空即表示录制已停止，直接跳过写入。
+                        // A null _writer here means recording has stopped, so the line is simply skipped.
+                        // Position is kept in memory by FileStream (no file system call) and starts at the end when appending.
+                        // Position 由 FileStream 记在内存里（不查文件系统）；追加写入时从文件末尾算起。
+                        if (_writer != null && !_rollFailed && _writer.BaseStream.Position >= MaxLogFileSize)
+                        {
+                            report = RollLogFile();
+                            if (!_rollFailed) cleanUpDirectory = Path.GetDirectoryName(_savePath);
+                        }
+
                         if (_writer != null)
                         {
+                            if (!_headerWritten)
+                            {
+                                _writer.WriteLine(_header);
+                                _writer.WriteLine();
+                                _headerWritten = true;
+                            }
+
                             _writer.WriteLine(_logBuilder.ToString());
                             // 重要日志（Warning/Error/Exception/Assert）立即刷盘，保证崩溃时不丢失。
                             // Flush important logs (Warning/Error/Exception/Assert) immediately so they survive a crash.
@@ -335,39 +451,53 @@ namespace DebugxLog.Tools
                     }
                     catch (Exception ex)
                     {
-                        writeError = FirstWriteError(ex);
-                        if (writeError != null && mainContext != null) _pendingWriteError = writeError;
+                        report = JoinReports(report, FirstWriteError(ex));
                     }
 
                     _logBuilder.Length = 0;
                 }
+
+                if (report != null && mainContext != null) _pendingReport = JoinReports(_pendingReport, report);
             }
 
-            if (writeError == null) return;
+            // Deferred like the reports: it may print a warning, and it shouldn't hold up the thread that is logging.
+            // 与报告一样推迟执行：它可能打出警告，也不该拖住正在打日志的线程。
+            if (cleanUpDirectory != null)
+            {
+                if (mainContext != null) mainContext.Post(directory => DeleteOldArchives((string)directory), cleanUpDirectory);
+                else DeleteOldArchives(cleanUpDirectory);
+            }
+
+            if (report == null) return;
 
             // Outside the lock: the report is itself a [Debugx] log, which comes straight back into this callback.
             // 在锁外报告：这条报告本身也是 [Debugx] 日志，会立刻回到本回调。
-            if (mainContext != null) mainContext.Post(ReportPendingWriteError, null);
-            else ReportWriteError(writeError); // no context: only the native Console and Player.log get it. 没有上下文：只进原生 Console 与 Player.log。
+            if (mainContext != null) mainContext.Post(ReportPending, null);
+            else Report(report); // no context: only the native Console and Player.log get it. 没有上下文：只进原生 Console 与 Player.log。
         }
 
         // Runs outside Unity's log callback, on the frame after the failure. Finds nothing when RecordOver or Flush already
         // sent the report.
         // 在失败后的下一帧、Unity 日志回调之外执行。RecordOver 或 Flush 已发出报告时，这里什么也取不到。
-        private static void ReportPendingWriteError(object state)
+        private static void ReportPending(object state)
         {
-            string writeError;
-            lock (_locker) writeError = TakePendingWriteError();
-            ReportWriteError(writeError);
+            string report;
+            lock (_locker) report = TakePendingReport();
+            Report(report);
         }
 
         // Call inside _locker. Whoever takes the waiting report is the only one to print it.
         // 在 _locker 内调用。等待中的报告被谁取走，就只由谁打印。
-        private static string TakePendingWriteError()
+        private static string TakePendingReport()
         {
-            string writeError = _pendingWriteError;
-            _pendingWriteError = null;
-            return writeError;
+            string report = _pendingReport;
+            _pendingReport = null;
+            return report;
+        }
+
+        private static string JoinReports(string first, string second)
+        {
+            return first == null ? second : second == null ? first : first + "\n" + second;
         }
 
         /// <summary>
@@ -379,7 +509,7 @@ namespace DebugxLog.Tools
         /// </summary>
         public static void Flush()
         {
-            string writeError = null;
+            string report = null;
             lock (_locker)
             {
                 try
@@ -388,15 +518,15 @@ namespace DebugxLog.Tools
                 }
                 catch (Exception ex)
                 {
-                    writeError = FirstWriteError(ex);
+                    report = FirstWriteError(ex);
                 }
 
                 // The app may be killed before the next frame (see above): don't leave a report waiting for it.
                 // 应用可能在下一帧之前就被杀掉（见上）：不让报告继续等下一帧。
-                writeError = TakePendingWriteError() ?? writeError;
+                report = JoinReports(TakePendingReport(), report);
             }
 
-            ReportWriteError(writeError);
+            Report(report);
         }
 
         // Call inside _locker. The text to report for this failure, or null when this recording already reported one: with
@@ -406,14 +536,13 @@ namespace DebugxLog.Tools
         {
             if (_writeFailureReported) return null;
             _writeFailureReported = true;
-            return ex.Message;
+            return "LogOutput 写入失败，本次录制不再重复提示。 Writing the log file failed (reported once per recording). " + ex.Message;
         }
 
-        // Call outside _locker. 在 _locker 外调用。
-        private static void ReportWriteError(string writeError)
+        // Call outside Unity's log callback when possible, see _pendingReport. 尽量在 Unity 日志回调之外调用，见 _pendingReport。
+        private static void Report(string report)
         {
-            if (writeError != null)
-                UnityEngine.Debug.LogError("[Debugx] LogOutput 写入失败，本次录制不再重复提示。 Writing the log file failed (reported once per recording). " + writeError);
+            if (report != null) UnityEngine.Debug.LogError("[Debugx] " + report);
         }
     }
 }

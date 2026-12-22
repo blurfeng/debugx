@@ -1,8 +1,15 @@
 # Changelog
 
 ## [Unreleased]
+### Added
+- **Log file output**: each log file starts with the app version, Unity version, device model, OS, memory and resolution. The header is written together with the first log, so a run without logs still leaves no file. (`DebugxLog.dll` 2.5.0.0)
+- **Log file output**: a log file that reaches 20 MB is archived and a new one started, also in the middle of a run. These files count towards the 20 archived logs kept, so a folder holds at most about 420 MB. If the full file can't be renamed (such as when another program holds it), the recording keeps writing it and reports that once. (`DebugxLog.dll` 2.5.0.0)
+- **Runtime Console**: the Settings popup shows the folder of the log files, with a button that copies the path, while a log file is being written.
+- `LogOutput.IsRecording`: whether logs are being written to a file right now. `LogOutput.DirectoryPath` has a value even when file output is off. (`DebugxLog.dll` 2.5.0.0)
+
 ### Fixed
 - **Log file output**: the report that writing the log file failed (such as a full disk) now shows in the Editor and runtime Debugx Consoles. The failure mostly happens inside Unity's log callback, and Unity doesn't pass a log printed in there on to subscribers, so the report reached only the native Console and `Editor.log` / `Player.log`. It is now printed on the next frame, or at once when the recording ends or `LogOutput.Flush()` runs before that. Still one report per recording. (`DebugxLog.dll` 2.5.0.0)
+- **Log file output**: a recording didn't start when the previous one had not ended properly and its file could no longer be written. (`DebugxLog.dll` 2.5.0.0)
 
 ## [3.0.0] - 2026-12-13
 ### Added

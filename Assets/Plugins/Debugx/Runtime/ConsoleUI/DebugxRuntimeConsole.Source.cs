@@ -1,3 +1,4 @@
+using DebugxLog.Tools;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -64,8 +65,8 @@ namespace DebugxLog.Console.Runtime
             popup.Add(header);
 
             // Make the semantic distinction explicit (§6-B8): the switches below change real printing, not the view filter
-            // (the Buffer section at the bottom is the exception — it is a view/storage setting).
-            // 明示语义区分（§6-B8）：下面的开关改的是真实打印，不是视图过滤（底部的 Buffer 一项例外——它是视图/存储设置）。
+            // (the sections at the bottom are the exception: Buffer is a view/storage setting, Log Files only shows a path).
+            // 明示语义区分（§6-B8）：下面的开关改的是真实打印，不是视图过滤（底部两项例外：Buffer 是视图/存储设置，Log Files 只显示路径）。
             var note = new Label("Switches below change real printing, not the view.");
             note.style.color = DebugxRuntimeConsoleStyle.TimestampColor;
             note.style.fontSize = DebugxRuntimeConsoleStyle.FontSizeSmall;
@@ -196,6 +197,47 @@ namespace DebugxLog.Console.Runtime
             capRow.Add(capLabel);
             capRow.Add(capField);
             _sourceListContainer.Add(capRow);
+
+            AddLogFilesSection();
+        }
+
+        // Where the log files are, with a button that copies the path. The path is shown only while a file is being written:
+        // LogOutput.DirectoryPath has a value even when file output is off.
+        // 日志文件所在目录，带复制路径的按钮。只在正在写文件时显示路径：没有开启文件输出时 LogOutput.DirectoryPath 也有值。
+        private void AddLogFilesSection()
+        {
+            bool recording = LogOutput.IsRecording;
+            string directory = LogOutput.DirectoryPath;
+
+            var titleRow = new VisualElement();
+            titleRow.style.flexDirection = FlexDirection.Row;
+            titleRow.style.alignItems = Align.Center;
+            titleRow.style.marginTop = 4;
+            titleRow.style.marginLeft = 4;
+
+            var title = new Label("Log Files");
+            title.style.color = DebugxRuntimeConsoleStyle.TextColor;
+            title.style.unityFontStyleAndWeight = FontStyle.Bold;
+            title.style.flexGrow = 1;
+            titleRow.Add(title);
+
+            if (recording)
+            {
+                var copy = new Button(() => GUIUtility.systemCopyBuffer = directory) { name = "log-files-copy", text = "Copy Path" };
+                StyleToolbarButton(copy);
+                titleRow.Add(copy);
+            }
+            _sourceListContainer.Add(titleRow);
+
+            // Shown with '/': on Unity 2022.3 a Label turns the "\n" and "\t" in "C:\new\temp" into line breaks and tabs.
+            // 用 '/' 显示：Unity 2022.3 的 Label 会把 "C:\new\temp" 里的 "\n"、"\t" 变成换行和制表符。
+            var path = new Label(recording ? directory.Replace('\\', '/') : "Not writing a log file.") { name = "log-files-path", enableRichText = false };
+            path.style.color = DebugxRuntimeConsoleStyle.TimestampColor;
+            path.style.fontSize = DebugxRuntimeConsoleStyle.FontSizeSmall;
+            path.style.whiteSpace = WhiteSpace.Normal;
+            path.style.marginLeft = 4;
+            path.style.marginBottom = 2;
+            _sourceListContainer.Add(path);
         }
 
         // A tight [checkbox][label] row reflecting + writing a bool (reuses the toolbar's BuildCheckToggle layout).

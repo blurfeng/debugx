@@ -727,6 +727,13 @@
             输出文件夹路径。
             </summary>
         </member>
+        <member name="P:DebugxLog.Tools.LogOutput.IsRecording">
+            <summary>
+            Whether logs are being written to a file under DirectoryPath right now. DirectoryPath is also set when file output is
+            off, so it alone doesn't mean there is a log file.
+            当前是否正在把日志写入 DirectoryPath 下的文件。没有开启文件输出时 DirectoryPath 也有值，所以单看它不能说明有日志文件。
+            </summary>
+        </member>
         <member name="M:DebugxLog.Tools.LogOutput.RecordStart">
             <summary>
             Start of logging.

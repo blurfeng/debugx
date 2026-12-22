@@ -170,6 +170,10 @@ Where log files are written:
 - **Editor**: the `Logs` folder in the project root.
 - **Release builds**: stored in a platform-specific directory. On PC this is usually `C:\Users\UserName\AppData\LocalLow\CompanyName\ProductName`; on mobile it's the corresponding persistent data directory.
 
+While a log file is being written, the bottom of the in-game Console's `Settings` popup shows this directory, with a button that copies the path.
+
+Each file starts with the app version, Unity version, device model, OS, memory and resolution. A file that reaches 20 MB is archived and a new one started; each directory keeps at most 20 archived files, about 420 MB in total.
+
 ![](Documents/cfg_logoutput_1.png)
 
 ### Preferences
