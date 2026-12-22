@@ -16,6 +16,10 @@ public class DebugxTest : MonoBehaviour
         Debugx.Log(1, "Test Log Blur On Start via Debugx.");
         Debugx.LogWarning(1, "Test LogWarning Blur On Start via Debugx.");
         Debugx.LogError(1, "Test LogError Blur On Start via Debugx.");
+
+        // 传入 context 物体后，在 Console 里单击这条日志会在 Hierarchy 窗口高亮它。
+        // With a context object, clicking the log in the Console highlights the object in the Hierarchy window.
+        DebugxLogger.LogBlur("Test Log Blur With Context On Start.", this);
         
         Debug.Log("Test Normal Log On Start.");
         

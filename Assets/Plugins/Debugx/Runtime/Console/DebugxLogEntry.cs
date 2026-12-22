@@ -41,11 +41,11 @@ namespace DebugxLog.Console
     /// Produced by the collector from either a Debugx structured event or a non-Debugx Unity log, and consumed by
     /// buffering / collapsing / filtering / searching / statistics / display. Lives in the shared model layer and does
     /// NOT depend on UnityEditor, so both the Editor Console and the runtime Console reuse it unchanged.
-    /// Reference type, fully immutable; the collapse count is carried on <see cref="CollapsedRow"/>, never written
-    /// back onto the shared entry.
+    /// Reference type, immutable once the collector hands it out; the collapse count is carried on
+    /// <see cref="CollapsedRow"/>, never written back onto the shared entry.
     /// Debugx Console 的唯一原子数据单元：一条捕获到的、带完整成员上下文的日志。由采集器从 Debugx 结构化事件或非 Debugx 的
     /// Unity 日志产出，供 缓冲 / 折叠 / 过滤 / 搜索 / 统计 / 显示 消费。位于共享模型层，不依赖 UnityEditor，
-    /// 故 Editor 版与运行时版 Console 原样复用。引用类型，完全不可变；折叠计数由 <see cref="CollapsedRow"/> 承载，绝不写回共享条目。
+    /// 故 Editor 版与运行时版 Console 原样复用。引用类型，采集器交出后不可变；折叠计数由 <see cref="CollapsedRow"/> 承载，绝不写回共享条目。
     /// </summary>
     public sealed class DebugxLogEntry
     {
@@ -104,6 +104,14 @@ namespace DebugxLog.Console
         public long SequenceId { get; }
 
         /// <summary>
+        /// Id of the object passed with the log, 0 when there was none. The entry never holds the object itself, and the id
+        /// means nothing outside the editor session it was logged in. An int instance id before Unity 6000.4, an EntityId after.
+        /// 随日志传入的物体的 ID，没有时为 0。条目从不持有物体本身；ID 离开打出它的那次编辑器会话就没有意义。
+        /// Unity 6000.4 之前是 int 的 instance ID，之后是 EntityId。
+        /// </summary>
+        public long ContextId { get; internal set; }
+
+        /// <summary>
         /// Sentinel member key for non-Debugx ("Uncategorized") logs.
         /// 非 Debugx（“未分类”）日志的哨兵成员 key。
         /// </summary>
@@ -113,7 +121,7 @@ namespace DebugxLog.Console
             LogType logType, string richText, string plainText, string stackTrace,
             int memberKey, string memberSignature, string colorHex, string header,
             NetTag netTag, bool isDebugx, LogEntryCategory category,
-            DateTime timestamp, long sequenceId)
+            DateTime timestamp, long sequenceId, long contextId = 0)
         {
             LogType = logType;
             RichText = richText;
@@ -128,6 +136,7 @@ namespace DebugxLog.Console
             Category = category;
             Timestamp = timestamp;
             SequenceId = sequenceId;
+            ContextId = contextId;
         }
     }
 }

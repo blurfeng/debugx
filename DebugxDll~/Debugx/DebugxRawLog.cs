@@ -30,11 +30,11 @@ namespace DebugxLog
 
     /// <summary>
     /// Structured raw log payload dispatched by <see cref="Debugx.OnRawLog"/> at the single logging funnel.
-    /// It carries member metadata + the original message + the final composed string, so a Console can consume
-    /// Debugx logs with full member context without re-parsing the formatted text.
+    /// It carries member metadata + the original message + the final composed string + the context object, so a Console
+    /// can consume Debugx logs with full member context without re-parsing the formatted text.
     /// Value type (plain struct with readonly fields, .NET 3.5 friendly) to avoid per-log heap allocation.
     /// 由 <see cref="Debugx.OnRawLog"/> 在唯一日志收口点派发的结构化原始日志负载。
-    /// 携带成员元数据 + 原始 message + 拼好的最终显示串，使 Console 无需对格式化文本做正则反解即可以完整成员上下文消费 Debugx 日志。
+    /// 携带成员元数据 + 原始 message + 拼好的最终显示串 + context 物体，使 Console 无需对格式化文本做正则反解即可以完整成员上下文消费 Debugx 日志。
     /// 采用值类型（普通 struct + readonly 字段，兼容 .NET 3.5）以避免每条日志的堆分配。
     /// </summary>
     public struct DebugxRawLog
@@ -135,6 +135,15 @@ namespace DebugxLog
         public readonly string MessageText;
 
         /// <summary>
+        /// The object passed with the log, or null when there was none or it was already destroyed. Subscribers run on the
+        /// logging thread; off the main thread only copy the reference, since most of its members (GetInstanceID included)
+        /// work on the main thread only. Don't hold on to it, or the object can't be garbage collected.
+        /// 随日志传入的物体；没有传，或传入时已经销毁，则为 null。订阅者在打日志的线程上执行；不在主线程时只能拷贝引用，它的大多数成员
+        /// （包括 GetInstanceID）只能在主线程用。不要长期持有它，否则该物体无法被垃圾回收。
+        /// </summary>
+        public readonly UnityEngine.Object Context;
+
+        /// <summary>
         /// Creates a structured raw log payload. Fields map one-to-one to the members documented above;
         /// <see cref="MessageText"/> is computed from <paramref name="rawMessage"/>.
         /// 创建结构化原始日志负载。各参数与上面文档化的字段一一对应；<see cref="MessageText"/> 由 <paramref name="rawMessage"/> 算出。
@@ -157,6 +166,19 @@ namespace DebugxLog
             int key, string signature, string colorHex, string header, bool logSignatureShown,
             DebugxLogCategory category, LogType logType, object rawMessage, string finalText,
             bool netTagShown, bool showTime, bool isServer, DateTime timestamp, string messageText)
+            : this(key, signature, colorHex, header, logSignatureShown, category, logType, rawMessage, finalText,
+                netTagShown, showTime, isServer, timestamp, messageText, null)
+        {
+        }
+
+        /// <summary>
+        /// Creates a structured raw log payload with the message text already computed and a context object (null for none).
+        /// 创建结构化原始日志负载，带事先算好的 message 文本与 context 物体（没有则为 null）。
+        /// </summary>
+        public DebugxRawLog(
+            int key, string signature, string colorHex, string header, bool logSignatureShown,
+            DebugxLogCategory category, LogType logType, object rawMessage, string finalText,
+            bool netTagShown, bool showTime, bool isServer, DateTime timestamp, string messageText, UnityEngine.Object context)
         {
             MessageText = messageText ?? string.Empty;
             Key = key;
@@ -172,6 +194,7 @@ namespace DebugxLog
             ShowTime = showTime;
             IsServer = isServer;
             Timestamp = timestamp;
+            Context = context;
         }
     }
 }

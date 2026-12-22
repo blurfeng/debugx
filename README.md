@@ -189,13 +189,14 @@ Debugx 的配置分为两处：`ProjectSettings`（影响整个项目）和 `Pre
 ![](Documents/code_1.png)
 
 ### 打印方法
-**`DebugxLogger.LogXxx(message, showTime, showNetTag)`**  
+**`DebugxLogger.LogXxx(message[, context], showTime, showNetTag)`**  
 调用对应调试成员的专属方法打印日志，`Xxx` 即成员的签名（Signature）。这是最推荐的方式，**无需记忆 Key**。同样提供 `LogWarningXxx` / `LogErrorXxx`。
 
-**`Debugx.Log(key, message, showTime, showNetTag)`**  
+**`Debugx.Log(key, message[, context], showTime, showNetTag)`**  
 最通用的方法，需要传入成员 `Key` 与打印内容。`Key` 是在成员配置中为成员分配的标识。同样提供 `Debugx.LogWarning` / `Debugx.LogError`；也支持用**签名**代替 Key：`Debugx.Log(signature, message, ...)`。
 
 常用参数说明：
+- `context`：可省略，这条日志对应的物体，用法与 Unity 的 `Debug.Log(message, context)` 相同，例如 `DebugxLogger.LogBlur("...", this)`、`Debugx.Log(1, "...", gameObject)`。在编辑器的 Debugx Console 或原生 Console 里单击这条日志，会在 Hierarchy / Project 窗口高亮该物体。后台线程打印的日志只有 Debugx Console 能高亮，原生 Console 不记录它们的物体。
 - `showTime`：是否在日志中显示时间戳。
 - `showNetTag`：是否显示网络标记（Server / Client），默认为 `true`（`DebugxLogger` 与 `Debugx` 的方法相同）。该功能依赖项目侧实现，需要先通过 `Debugx.SetServerCheck(Func<bool>)` 设置判断当前是否为服务器的方法后才会生效。每次运行结束（`DebugxManager` 销毁）时会清除该方法，因此每次运行都要重新设置；关闭域重载时，只在静态构造里设置一次是不够的。
 
@@ -251,6 +252,7 @@ Debugx 内置了几个固定的预设成员，它们的 Key 已保留，请勿�
 ### 列表与详情面板
 - 每行显示：类型图标、时间戳（可选）、消息、折叠计数。
 - **单击**选中并在下方详情面板查看完整消息与堆栈；**双击**（或回车）跳转到堆栈中第一个业务脚本帧对应的源码位置。
+- 日志带有 [`context` 物体](#打印方法)时，**单击**还会在 Hierarchy / Project 窗口高亮该物体，重复单击会再高亮一次；折叠行高亮其中最早一条日志的物体。用方向键移动，或按住 `Ctrl/Cmd`、`Shift` 多选时不会高亮。
 - 详情面板中，带源码信息的堆栈帧末尾的 `路径:行号` 显示为**超链接**，点击可用外部编辑器打开对应文件与行号。
 - 支持**多选复制**：`Ctrl/Cmd + C` 复制选中项（含堆栈），`Ctrl/Cmd + Shift + C` 仅复制消息；右键菜单同样提供这两项。
 - 列表**贴底时自动滚动**到最新；向上滚动会暂停自动滚动，滚回底部时恢复。

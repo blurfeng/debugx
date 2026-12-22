@@ -131,6 +131,8 @@
 // 3.LogOutput 单个日志文件达到 20 MB 时存档并换新文件，换文件时同样清理旧存档；换文件失败时继续写现有的文件，每次录制只尝试并报告一次。
 // 4.新增 LogOutput.IsRecording：当前是否正在写日志文件。
 // 5.修复上一次录制没有正常结束且写入流已损坏时，RecordStart 无法开始新的录制。
+// 6.Log / LogWarning / LogError（key 与 signature 两族）各新增一个带 UnityEngine.Object context 的重载，参数顺序同 Debug.Log(message, context)，透传给 unityLogger。此前 Debugx.Log(1, msg, obj) 也能编译，但 obj 被隐式转成 bool 当作 showTime；现在会选中新重载。已销毁的物体视为没有 context，在后台线程打日志也不会因此抛异常。
+// 7.DebugxRawLog 新增 Context（该日志的 context 物体引用，没有时为 null）与带该参数的构造函数，原有两个构造函数保留。
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 #endregion
@@ -213,12 +215,12 @@ namespace DebugxLog
         /// <summary>
         /// Structured raw log event. Fired once at the single logging funnel (LogCreator), on the same thread and
         /// immediately before UnityEngine.Debug.unityLogger.Log, carrying member metadata + the original message +
-        /// the final composed string. Intended for tooling such as the Debugx Console to consume logs with full
-        /// member metadata (instead of re-parsing the formatted text). Only meaningful while DEBUG_X is defined
-        /// (the whole logging path compiles out otherwise). When there is no subscriber the payload is not even
+        /// the final composed string + the context object. Intended for tooling such as the Debugx Console to consume
+        /// logs with full member metadata (instead of re-parsing the formatted text). Only meaningful while DEBUG_X is
+        /// defined (the whole logging path compiles out otherwise). When there is no subscriber the payload is not even
         /// constructed, so the cost is near zero.
         /// 结构化原始日志事件。在唯一日志收口点（LogCreator）中、于同一线程且紧邻 UnityEngine.Debug.unityLogger.Log
-        /// 之前触发一次，携带成员元数据 + 原始 message + 拼好的最终显示串。供 Debugx Console 等工具以完整成员元数据消费日志
+        /// 之前触发一次，携带成员元数据 + 原始 message + 拼好的最终显示串 + context 物体。供 Debugx Console 等工具以完整成员元数据消费日志
         /// （而非对格式化文本做正则反解）。仅在定义了 DEBUG_X 时有意义（否则整条日志路径被编译掉）。
         /// 无订阅者时连负载都不会构造，开销近似为零。
         /// </summary>
@@ -479,7 +481,31 @@ namespace DebugxLog
         [Conditional("DEBUG_X")]
         public static void Log(int key, object message, bool showTime = false, bool showNetTag = true)
         {
-            Log(LogType.Log, key, message, showTime, showNetTag);
+            Log(LogType.Log, key, message, null, showTime, showNetTag);
+        }
+
+        /// <summary>
+        /// Member log printing, with a context object.
+        /// 成员打印Log，带 context 物体。
+        /// </summary>
+        /// <param name="key">Member key, configured in DebugxMemberInfo. 成员密钥，DebugxMemberInfo中配置的key。</param>
+        /// <param name="message">Content to log. 打印内容。</param>
+        /// <param name="context">
+        /// The object this log is about. Clicking the log in the Editor's Debugx Console or native Console highlights it.
+        /// With null or a destroyed object the log prints as usual and highlights nothing.
+        /// 这条日志对应的物体。在编辑器的 Debugx Console 或原生 Console 里单击这条日志会高亮它。
+        /// 传 null 或已销毁的物体时照常打印，只是没有物体可高亮。
+        /// </param>
+        /// <param name="showTime">Whether to show timestamp. 显示时间。</param>
+        /// <param name="showNetTag">
+        /// Whether to show network tag (Server or Client).
+        /// This feature depends on the project and requires setting via the SetServerCheck method.
+        /// 显示网络标记，Server或者Client。此功能依赖项目，需要项目通过SetServerCheck方法来设置。
+        /// </param>
+        [Conditional("DEBUG_X")]
+        public static void Log(int key, object message, UnityEngine.Object context, bool showTime = false, bool showNetTag = true)
+        {
+            Log(LogType.Log, key, message, context, showTime, showNetTag);
         }
 
         /// <summary>
@@ -497,7 +523,31 @@ namespace DebugxLog
         [Conditional("DEBUG_X")]
         public static void Log(string signature, object message, bool showTime = false, bool showNetTag = true)
         {
-            Log(LogType.Log, signature, message, showTime, showNetTag);
+            Log(LogType.Log, signature, message, null, showTime, showNetTag);
+        }
+
+        /// <summary>
+        /// Member log printing, with a context object.
+        /// 成员打印Log，带 context 物体。
+        /// </summary>
+        /// <param name="signature">Member signature, configured in DebugxMemberInfo. 成员签名，DebugxMemberInfo中配置的Signature。</param>
+        /// <param name="message">Content to log. 打印内容。</param>
+        /// <param name="context">
+        /// The object this log is about. Clicking the log in the Editor's Debugx Console or native Console highlights it.
+        /// With null or a destroyed object the log prints as usual and highlights nothing.
+        /// 这条日志对应的物体。在编辑器的 Debugx Console 或原生 Console 里单击这条日志会高亮它。
+        /// 传 null 或已销毁的物体时照常打印，只是没有物体可高亮。
+        /// </param>
+        /// <param name="showTime">Whether to show timestamp. 显示时间。</param>
+        /// <param name="showNetTag">
+        /// Whether to show network tag (Server or Client).
+        /// This feature depends on the project and requires setting via the SetServerCheck method.
+        /// 显示网络标记，Server或者Client。此功能依赖项目，需要项目通过SetServerCheck方法来设置。
+        /// </param>
+        [Conditional("DEBUG_X")]
+        public static void Log(string signature, object message, UnityEngine.Object context, bool showTime = false, bool showNetTag = true)
+        {
+            Log(LogType.Log, signature, message, context, showTime, showNetTag);
         }
 
         /// <summary>
@@ -515,7 +565,31 @@ namespace DebugxLog
         [Conditional("DEBUG_X")]
         public static void LogWarning(int key, object message, bool showTime = false, bool showNetTag = true)
         {
-            Log(LogType.Warning, key, message, showTime, showNetTag);
+            Log(LogType.Warning, key, message, null, showTime, showNetTag);
+        }
+
+        /// <summary>
+        /// Member LogWarning printing, with a context object.
+        /// 成员打印LogWarning，带 context 物体。
+        /// </summary>
+        /// <param name="key">Member key, configured in DebugxMemberInfo. 成员密钥，DebugxMemberInfo中配置的key。</param>
+        /// <param name="message">Content to log. 打印内容。</param>
+        /// <param name="context">
+        /// The object this log is about. Clicking the log in the Editor's Debugx Console or native Console highlights it.
+        /// With null or a destroyed object the log prints as usual and highlights nothing.
+        /// 这条日志对应的物体。在编辑器的 Debugx Console 或原生 Console 里单击这条日志会高亮它。
+        /// 传 null 或已销毁的物体时照常打印，只是没有物体可高亮。
+        /// </param>
+        /// <param name="showTime">Whether to show timestamp. 显示时间。</param>
+        /// <param name="showNetTag">
+        /// Whether to show network tag (Server or Client).
+        /// This feature depends on the project and requires setting via the SetServerCheck method.
+        /// 显示网络标记，Server或者Client。此功能依赖项目，需要项目通过SetServerCheck方法来设置。
+        /// </param>
+        [Conditional("DEBUG_X")]
+        public static void LogWarning(int key, object message, UnityEngine.Object context, bool showTime = false, bool showNetTag = true)
+        {
+            Log(LogType.Warning, key, message, context, showTime, showNetTag);
         }
 
         /// <summary>
@@ -533,7 +607,31 @@ namespace DebugxLog
         [Conditional("DEBUG_X")]
         public static void LogWarning(string signature, object message, bool showTime = false, bool showNetTag = true)
         {
-            Log(LogType.Warning, signature, message, showTime, showNetTag);
+            Log(LogType.Warning, signature, message, null, showTime, showNetTag);
+        }
+
+        /// <summary>
+        /// Member LogWarning printing, with a context object.
+        /// 成员打印LogWarning，带 context 物体。
+        /// </summary>
+        /// <param name="signature">Member signature, configured in DebugxMemberInfo. 成员签名，DebugxMemberInfo中配置的Signature。</param>
+        /// <param name="message">Content to log. 打印内容。</param>
+        /// <param name="context">
+        /// The object this log is about. Clicking the log in the Editor's Debugx Console or native Console highlights it.
+        /// With null or a destroyed object the log prints as usual and highlights nothing.
+        /// 这条日志对应的物体。在编辑器的 Debugx Console 或原生 Console 里单击这条日志会高亮它。
+        /// 传 null 或已销毁的物体时照常打印，只是没有物体可高亮。
+        /// </param>
+        /// <param name="showTime">Whether to show timestamp. 显示时间。</param>
+        /// <param name="showNetTag">
+        /// Whether to show network tag (Server or Client).
+        /// This feature depends on the project and requires setting via the SetServerCheck method.
+        /// 显示网络标记，Server或者Client。此功能依赖项目，需要项目通过SetServerCheck方法来设置。
+        /// </param>
+        [Conditional("DEBUG_X")]
+        public static void LogWarning(string signature, object message, UnityEngine.Object context, bool showTime = false, bool showNetTag = true)
+        {
+            Log(LogType.Warning, signature, message, context, showTime, showNetTag);
         }
 
         /// <summary>
@@ -551,7 +649,31 @@ namespace DebugxLog
         [Conditional("DEBUG_X")]
         public static void LogError(int key, object message, bool showTime = false, bool showNetTag = true)
         {
-            Log(LogType.Error, key, message, showTime, showNetTag);
+            Log(LogType.Error, key, message, null, showTime, showNetTag);
+        }
+
+        /// <summary>
+        /// Member LogError printing, with a context object.
+        /// 成员打印LogError，带 context 物体。
+        /// </summary>
+        /// <param name="key">Member key, configured in DebugxMemberInfo. 成员密钥，DebugxMemberInfo中配置的key。</param>
+        /// <param name="message">Content to log. 打印内容。</param>
+        /// <param name="context">
+        /// The object this log is about. Clicking the log in the Editor's Debugx Console or native Console highlights it.
+        /// With null or a destroyed object the log prints as usual and highlights nothing.
+        /// 这条日志对应的物体。在编辑器的 Debugx Console 或原生 Console 里单击这条日志会高亮它。
+        /// 传 null 或已销毁的物体时照常打印，只是没有物体可高亮。
+        /// </param>
+        /// <param name="showTime">Whether to show timestamp. 显示时间。</param>
+        /// <param name="showNetTag">
+        /// Whether to show network tag (Server or Client).
+        /// This feature depends on the project and requires setting via the SetServerCheck method.
+        /// 显示网络标记，Server或者Client。此功能依赖项目，需要项目通过SetServerCheck方法来设置。
+        /// </param>
+        [Conditional("DEBUG_X")]
+        public static void LogError(int key, object message, UnityEngine.Object context, bool showTime = false, bool showNetTag = true)
+        {
+            Log(LogType.Error, key, message, context, showTime, showNetTag);
         }
 
         /// <summary>
@@ -569,20 +691,45 @@ namespace DebugxLog
         [Conditional("DEBUG_X")]
         public static void LogError(string signature, object message, bool showTime = false, bool showNetTag = true)
         {
-            Log(LogType.Error, signature, message, showTime, showNetTag);
+            Log(LogType.Error, signature, message, null, showTime, showNetTag);
         }
 
-        private static void Log(LogType type, int key, object message, bool showTime = false, bool showNetTag = true)
+        /// <summary>
+        /// Member LogError printing, with a context object.
+        /// 成员打印LogError，带 context 物体。
+        /// </summary>
+        /// <param name="signature">Member signature, configured in DebugxMemberInfo. 成员签名，DebugxMemberInfo中配置的Signature。</param>
+        /// <param name="message">Content to log. 打印内容。</param>
+        /// <param name="context">
+        /// The object this log is about. Clicking the log in the Editor's Debugx Console or native Console highlights it.
+        /// With null or a destroyed object the log prints as usual and highlights nothing.
+        /// 这条日志对应的物体。在编辑器的 Debugx Console 或原生 Console 里单击这条日志会高亮它。
+        /// 传 null 或已销毁的物体时照常打印，只是没有物体可高亮。
+        /// </param>
+        /// <param name="showTime">Whether to show timestamp. 显示时间。</param>
+        /// <param name="showNetTag">
+        /// Whether to show network tag (Server or Client).
+        /// This feature depends on the project and requires setting via the SetServerCheck method.
+        /// 显示网络标记，Server或者Client。此功能依赖项目，需要项目通过SetServerCheck方法来设置。
+        /// </param>
+        [Conditional("DEBUG_X")]
+        public static void LogError(string signature, object message, UnityEngine.Object context, bool showTime = false, bool showNetTag = true)
         {
-            if (!enableLog || !enableLogMember) return;
-            LogCreator(type, key, message, showTime, showNetTag);
+            Log(LogType.Error, signature, message, context, showTime, showNetTag);
         }
 
-        private static void Log(LogType type, string signature, object message, bool showTime = false,
-            bool showNetTag = true)
+        private static void Log(LogType type, int key, object message, UnityEngine.Object context, bool showTime,
+            bool showNetTag)
         {
             if (!enableLog || !enableLogMember) return;
-            LogCreator(type, signature, message, showTime, showNetTag);
+            LogCreator(type, key, message, context, showTime, showNetTag);
+        }
+
+        private static void Log(LogType type, string signature, object message, UnityEngine.Object context, bool showTime,
+            bool showNetTag)
+        {
+            if (!enableLog || !enableLogMember) return;
+            LogCreator(type, signature, message, context, showTime, showNetTag);
         }
 
         /// <summary>
@@ -605,6 +752,7 @@ namespace DebugxLog
         /// <param name="type">Log type. 日志类型。</param>
         /// <param name="key">Member key configured in DebugxMemberInfo. DebugxMemberInfo 中配置的成员 Key。</param>
         /// <param name="message">Content to log. 打印内容。</param>
+        /// <param name="context">Object the log is about, or null. 日志对应的物体，可为 null。</param>
         /// <param name="showTime">Whether to show the timestamp. 是否显示时间戳。</param>
         /// <param name="showNetTag">
         /// Whether to show the network tag (Server or Client). 
@@ -612,8 +760,8 @@ namespace DebugxLog
         /// 是否显示网络标记（Server 或 Client）。
         /// 此功能依赖项目侧实现，需要通过 SetServerCheck 方法设置。
         /// </param>
-        private static void LogCreator(LogType type, int key, object message, bool showTime = false,
-            bool showNetTag = true)
+        private static void LogCreator(LogType type, int key, object message, UnityEngine.Object context, bool showTime,
+            bool showNetTag)
         {
             if (GetMemberInfo(key, out DebugxMemberInfo memberInfo))
             {
@@ -631,11 +779,11 @@ namespace DebugxLog
             // 设置为仅打印某个 Key 成员的日志。
             if (!CheckLogThisKeyMemberOnly(key)) return;
 
-            LogCreator(type, memberInfo, message, showTime, showNetTag);
+            LogCreator(type, memberInfo, message, context, showTime, showNetTag);
         }
 
-        private static void LogCreator(LogType type, string signature, object message, bool showTime = false,
-            bool showNetTag = true)
+        private static void LogCreator(LogType type, string signature, object message, UnityEngine.Object context, bool showTime,
+            bool showNetTag)
         {
             int key = 0;
             if (GetMemberInfo(signature, out DebugxMemberInfo memberInfo))
@@ -656,12 +804,14 @@ namespace DebugxLog
             // 日志仅允许指定的 Key 成员打印。
             if (!CheckLogThisKeyMemberOnly(key)) return;
 
-            LogCreator(type, memberInfo, message, showTime, showNetTag);
+            LogCreator(type, memberInfo, message, context, showTime, showNetTag);
         }
 
-        private static void LogCreator(LogType type, DebugxMemberInfo info, object message, bool showTime = false,
-            bool showNetTag = true)
+        private static void LogCreator(LogType type, DebugxMemberInfo info, object message, UnityEngine.Object context,
+            bool showTime, bool showNetTag)
         {
+            context = AliveOrNull(context);
+
             // Evaluate the net tag once, shared by string building and the structured event, so the project's
             // server-check delegate is invoked only a single time per log.
             // 网络标签只求值一次，供拼串与结构化事件共用，使项目的 server-check 委托每条日志只被调用一次。
@@ -751,9 +901,21 @@ namespace DebugxLog
             // 先派发结构化事件（在锁外，避免订阅者回调再打日志导致 _logSb 被重入破坏），再发 Unity 日志。
             // 由此保证「事件 → 同线程紧邻的 logMessageReceived 回调」顺序，支撑 Console 的线程内 FIFO 去重配对。
             if (OnRawLog != null)
-                DispatchRawLog(type, info, message, messageText, finalText, showTime, hasNetTag, isServer, now);
+                DispatchRawLog(type, info, message, messageText, finalText, showTime, hasNetTag, isServer, now, context);
 
-            UnityEngine.Debug.unityLogger.Log(type, finalText);
+            // The cast picks the (message, context) overload over (tag, message). 强制转换以选中 (message, context) 而不是 (tag, message) 重载。
+            UnityEngine.Debug.unityLogger.Log(type, (object)finalText, context);
+        }
+
+        // A destroyed object counts as no context. Passed on from a background thread it would throw into the caller: Unity 6
+        // looks it up by id, which is main thread only. Unity's own null check has the same limit in the editor, but only for
+        // an object that is not alive, so a check that throws gives the answer too.
+        // 已销毁的物体视为没有 context。在后台线程继续往下传会把异常抛进调用方：Unity 6 会按 ID 查找它，而这只能在主线程做。
+        // 编辑器里 Unity 自己的判空也有同样的限制，但只在物体已不存活时才会碰到，故判空抛异常也就说明了结果。
+        private static UnityEngine.Object AliveOrNull(UnityEngine.Object context)
+        {
+            try { return context != null ? context : null; }
+            catch (Exception) { return null; }
         }
 
         /// <summary>
@@ -764,7 +926,7 @@ namespace DebugxLog
         /// 订阅者异常被隔离，避免单个坏订阅者破坏日志管线或其它订阅者。
         /// </summary>
         private static void DispatchRawLog(LogType type, DebugxMemberInfo info, object message, string messageText, string finalText,
-            bool showTime, bool netTagShown, bool isServer, DateTime timestamp)
+            bool showTime, bool netTagShown, bool isServer, DateTime timestamp, UnityEngine.Object context)
         {
             // Local snapshot to avoid the race between the null check and the invocation if unsubscribed in between.
             // 本地快照，规避判空与调用之间被取消订阅置空的竞态。
@@ -799,7 +961,7 @@ namespace DebugxLog
 
             DebugxRawLog rawLog = new DebugxRawLog(
                 key, signature, colorHex, header, logSignatureShown, category,
-                type, message, finalText, netTagShown, showTime, isServer, timestamp, messageText);
+                type, message, finalText, netTagShown, showTime, isServer, timestamp, messageText, context);
 
             try
             {
@@ -874,7 +1036,7 @@ namespace DebugxLog
 
         private static void LogAdm(LogType type, object message, bool showTime = false, bool showNetTag = true)
         {
-            LogCreator(type, AdminInfo, message, showTime, showNetTag);
+            LogCreator(type, AdminInfo, message, null, showTime, showNetTag);
         }
 
         // Admin warning printed only the first time this exact message is seen. Thread-safe (logs can come from any

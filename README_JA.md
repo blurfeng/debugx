@@ -189,13 +189,14 @@ Debugx の設定は 2 か所に分かれています：`ProjectSettings`（プ�
 ![](Documents/code_1.png)
 
 ### 出力メソッド
-**`DebugxLogger.LogXxx(message, showTime, showNetTag)`**  
+**`DebugxLogger.LogXxx(message[, context], showTime, showNetTag)`**  
 対応するデバッグメンバーの専用メソッドを呼び出します。`Xxx` はメンバーの署名（Signature）です。最も推奨される方法で、**Key を覚える必要がありません**。`LogWarningXxx` / `LogErrorXxx` も提供されます。
 
-**`Debugx.Log(key, message, showTime, showNetTag)`**  
+**`Debugx.Log(key, message[, context], showTime, showNetTag)`**  
 最も汎用的なメソッドで、メンバーの `Key` と出力内容を渡します。`Key` はメンバー設定でメンバーに割り当てた識別子です。`Debugx.LogWarning` / `Debugx.LogError` も提供されます。Key の代わりに**署名**を使うこともできます：`Debugx.Log(signature, message, ...)`。
 
 主なパラメーター：
+- `context`：省略可。このログに対応するオブジェクトで、使い方は Unity の `Debug.Log(message, context)` と同じです（例：`DebugxLogger.LogBlur("...", this)`、`Debugx.Log(1, "...", gameObject)`）。エディターの Debugx Console または Unity 標準 Console でこのログをクリックすると、Hierarchy / Project ウィンドウでそのオブジェクトがハイライトされます。バックグラウンドスレッドから出力したログをハイライトできるのは Debugx Console だけです（Unity 標準 Console はそのオブジェクトを記録しません）。
 - `showTime`：ログにタイムスタンプを表示するか。
 - `showNetTag`：ネットワークタグ（Server / Client）を表示するか。既定値は `true` です（`DebugxLogger` と `Debugx` のメソッドで共通）。これはプロジェクト側の実装に依存し、`Debugx.SetServerCheck(Func<bool>)` で「サーバーかどうか」を判定するメソッドを設定して初めて有効になります。この判定メソッドは実行の終了時（`DebugxManager` の破棄時）にクリアされるため、実行のたびに設定し直してください。ドメインリロードを無効にしている場合、静的コンストラクタで一度だけ設定するのでは足りません。
 
@@ -251,6 +252,7 @@ Debugx にはいくつかの固定プリセットメンバーが組み込まれ�
 ### リストと詳細パネル
 - 各行に表示：タイプアイコン、タイムスタンプ（任意）、メッセージ、折りたたみカウント。
 - **シングルクリック**で選択し、下部の詳細パネルに完全なメッセージとスタックを表示。**ダブルクリック**（または Enter）でスタック内の最初の業務スクリプトフレームのソース位置へジャンプ。
+- ログに [`context` オブジェクト](#出力メソッド)がある場合、**シングルクリック**すると Hierarchy / Project ウィンドウでもそのオブジェクトがハイライトされ、もう一度クリックすると再度ハイライトされます。折りたたみ行では、最も古いログのオブジェクトがハイライトされます。矢印キーでの移動や、`Ctrl/Cmd`・`Shift` を押しながらの複数選択ではハイライトされません。
 - 詳細パネルでは、ソース情報を持つスタックフレーム末尾の `パス:行番号` が**ハイパーリンク**として表示され、クリックすると外部エディターで対応するファイルと行番号を開けます。
 - **複数選択コピー**に対応：`Ctrl/Cmd + C` で選択項目（スタック込み）をコピー、`Ctrl/Cmd + Shift + C` でメッセージのみコピー。右クリックメニューでも両方を提供。
 - リストは**最下部に張り付いているとき最新へ自動スクロール**。上へスクロールすると自動スクロールが一時停止し、最下部へ戻ると再開。

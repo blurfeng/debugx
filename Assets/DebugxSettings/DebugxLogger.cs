@@ -24,6 +24,16 @@ public static class DebugxLogger
     }
 
     /// <summary>
+    /// Log for member [Normal] (Key: -1) with a context object: clicking the log in the Console highlights it.
+    /// 成员 [Normal] 的 Log 方法 (Key: -1)，带 context 物体：在 Console 里单击这条日志会高亮它。
+    /// </summary>
+    [Conditional("DEBUG_X"), HideInCallstack]
+    public static void LogNormal(object message, UnityEngine.Object context, bool showTime = false, bool showNetTag = true)
+    {
+        Debugx.Log(-1, message, context, showTime, showNetTag);
+    }
+
+    /// <summary>
     /// LogWarning for member [Normal] (Key: -1).
     /// 成员 [Normal] 的 LogWarning 方法 (Key: -1)。
     /// </summary>
@@ -31,6 +41,16 @@ public static class DebugxLogger
     public static void LogWarningNormal(object message, bool showTime = false, bool showNetTag = true)
     {
         Debugx.LogWarning(-1, message, showTime, showNetTag);
+    }
+
+    /// <summary>
+    /// LogWarning for member [Normal] (Key: -1) with a context object: clicking the log in the Console highlights it.
+    /// 成员 [Normal] 的 LogWarning 方法 (Key: -1)，带 context 物体：在 Console 里单击这条日志会高亮它。
+    /// </summary>
+    [Conditional("DEBUG_X"), HideInCallstack]
+    public static void LogWarningNormal(object message, UnityEngine.Object context, bool showTime = false, bool showNetTag = true)
+    {
+        Debugx.LogWarning(-1, message, context, showTime, showNetTag);
     }
 
     /// <summary>
@@ -44,6 +64,16 @@ public static class DebugxLogger
     }
 
     /// <summary>
+    /// LogError for member [Normal] (Key: -1) with a context object: clicking the log in the Console highlights it.
+    /// 成员 [Normal] 的 LogError 方法 (Key: -1)，带 context 物体：在 Console 里单击这条日志会高亮它。
+    /// </summary>
+    [Conditional("DEBUG_X"), HideInCallstack]
+    public static void LogErrorNormal(object message, UnityEngine.Object context, bool showTime = false, bool showNetTag = true)
+    {
+        Debugx.LogError(-1, message, context, showTime, showNetTag);
+    }
+
+    /// <summary>
     /// Log for member [Master] (Key: -2).
     /// 成员 [Master] 的 Log 方法 (Key: -2)。
     /// </summary>
@@ -51,6 +81,16 @@ public static class DebugxLogger
     public static void LogMaster(object message, bool showTime = false, bool showNetTag = true)
     {
         Debugx.Log(-2, message, showTime, showNetTag);
+    }
+
+    /// <summary>
+    /// Log for member [Master] (Key: -2) with a context object: clicking the log in the Console highlights it.
+    /// 成员 [Master] 的 Log 方法 (Key: -2)，带 context 物体：在 Console 里单击这条日志会高亮它。
+    /// </summary>
+    [Conditional("DEBUG_X"), HideInCallstack]
+    public static void LogMaster(object message, UnityEngine.Object context, bool showTime = false, bool showNetTag = true)
+    {
+        Debugx.Log(-2, message, context, showTime, showNetTag);
     }
 
     /// <summary>
@@ -64,6 +104,16 @@ public static class DebugxLogger
     }
 
     /// <summary>
+    /// LogWarning for member [Master] (Key: -2) with a context object: clicking the log in the Console highlights it.
+    /// 成员 [Master] 的 LogWarning 方法 (Key: -2)，带 context 物体：在 Console 里单击这条日志会高亮它。
+    /// </summary>
+    [Conditional("DEBUG_X"), HideInCallstack]
+    public static void LogWarningMaster(object message, UnityEngine.Object context, bool showTime = false, bool showNetTag = true)
+    {
+        Debugx.LogWarning(-2, message, context, showTime, showNetTag);
+    }
+
+    /// <summary>
     /// LogError for member [Master] (Key: -2).
     /// 成员 [Master] 的 LogError 方法 (Key: -2)。
     /// </summary>
@@ -71,6 +121,16 @@ public static class DebugxLogger
     public static void LogErrorMaster(object message, bool showTime = false, bool showNetTag = true)
     {
         Debugx.LogError(-2, message, showTime, showNetTag);
+    }
+
+    /// <summary>
+    /// LogError for member [Master] (Key: -2) with a context object: clicking the log in the Console highlights it.
+    /// 成员 [Master] 的 LogError 方法 (Key: -2)，带 context 物体：在 Console 里单击这条日志会高亮它。
+    /// </summary>
+    [Conditional("DEBUG_X"), HideInCallstack]
+    public static void LogErrorMaster(object message, UnityEngine.Object context, bool showTime = false, bool showNetTag = true)
+    {
+        Debugx.LogError(-2, message, context, showTime, showNetTag);
     }
 
     /// <summary>
@@ -84,6 +144,16 @@ public static class DebugxLogger
     }
 
     /// <summary>
+    /// Log for member [Blur] (Key: 1) with a context object: clicking the log in the Console highlights it.
+    /// 成员 [Blur] 的 Log 方法 (Key: 1)，带 context 物体：在 Console 里单击这条日志会高亮它。
+    /// </summary>
+    [Conditional("DEBUG_X"), HideInCallstack]
+    public static void LogBlur(object message, UnityEngine.Object context, bool showTime = false, bool showNetTag = true)
+    {
+        Debugx.Log(1, message, context, showTime, showNetTag);
+    }
+
+    /// <summary>
     /// LogWarning for member [Blur] (Key: 1).
     /// 成员 [Blur] 的 LogWarning 方法 (Key: 1)。
     /// </summary>
@@ -94,6 +164,16 @@ public static class DebugxLogger
     }
 
     /// <summary>
+    /// LogWarning for member [Blur] (Key: 1) with a context object: clicking the log in the Console highlights it.
+    /// 成员 [Blur] 的 LogWarning 方法 (Key: 1)，带 context 物体：在 Console 里单击这条日志会高亮它。
+    /// </summary>
+    [Conditional("DEBUG_X"), HideInCallstack]
+    public static void LogWarningBlur(object message, UnityEngine.Object context, bool showTime = false, bool showNetTag = true)
+    {
+        Debugx.LogWarning(1, message, context, showTime, showNetTag);
+    }
+
+    /// <summary>
     /// LogError for member [Blur] (Key: 1).
     /// 成员 [Blur] 的 LogError 方法 (Key: 1)。
     /// </summary>
@@ -101,6 +181,16 @@ public static class DebugxLogger
     public static void LogErrorBlur(object message, bool showTime = false, bool showNetTag = true)
     {
         Debugx.LogError(1, message, showTime, showNetTag);
+    }
+
+    /// <summary>
+    /// LogError for member [Blur] (Key: 1) with a context object: clicking the log in the Console highlights it.
+    /// 成员 [Blur] 的 LogError 方法 (Key: 1)，带 context 物体：在 Console 里单击这条日志会高亮它。
+    /// </summary>
+    [Conditional("DEBUG_X"), HideInCallstack]
+    public static void LogErrorBlur(object message, UnityEngine.Object context, bool showTime = false, bool showNetTag = true)
+    {
+        Debugx.LogError(1, message, context, showTime, showNetTag);
     }
 
 }

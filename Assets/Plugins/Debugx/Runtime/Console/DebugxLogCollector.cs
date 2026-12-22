@@ -46,9 +46,11 @@ namespace DebugxLog.Console
         private readonly ThreadLocal<List<DebugxRawLog>> _pending =
             new ThreadLocal<List<DebugxRawLog>>(() => new List<DebugxRawLog>());
 
-        // Cross-thread hand-off of finished entries to the main thread.
-        // 成品条目到主线程的跨线程交接队列。
-        private readonly ConcurrentQueue<DebugxLogEntry> _incoming = new ConcurrentQueue<DebugxLogEntry>();
+        // Cross-thread hand-off of finished entries to the main thread. The log's context object travels next to its entry,
+        // since its id can only be read on the main thread; Pump swaps it for the id and lets go of the object.
+        // 成品条目到主线程的跨线程交接队列。日志的 context 物体与条目并排传递，因为它的 ID 只能在主线程读取；Pump 换成 ID 后就放掉物体。
+        private readonly ConcurrentQueue<(DebugxLogEntry Entry, UnityEngine.Object Context)> _incoming =
+            new ConcurrentQueue<(DebugxLogEntry Entry, UnityEngine.Object Context)>();
 
         private long _sequence;
         private int _incomingCount;   // approximate size of _incoming, for backpressure. 近似队列长度，用于背压。
@@ -65,8 +67,9 @@ namespace DebugxLog.Console
 
         // Cap on the per-thread pending metadata. Normally 0 or 1; orphans whose channel B never arrives (dropped by
         // unityLogger.filterLogType / logEnabled, or swallowed by a custom logHandler) pile up to this cap, oldest dropped.
+        // So at most this many logs per thread keep their message and context object referenced.
         // 每线程待配对元数据的上限。正常为 0 或 1；通道 B 始终不到的孤儿（被 unityLogger.filterLogType / logEnabled 过滤，
-        // 或被自定义 logHandler 吞掉）会累积到此上限，超出时丢弃最旧的。
+        // 或被自定义 logHandler 吞掉）会累积到此上限，超出时丢弃最旧的。因此每个线程最多有这么多条日志的 message 与 context 物体一直被引用。
         private const int PendingCap = 16;
 
         /// <summary>Total entries dropped due to backpressure. 因背压丢弃的条目总数。</summary>
@@ -106,9 +109,11 @@ namespace DebugxLog.Console
             // Bounded drain so a producer flood during Pump cannot spin here forever.
             // 有界排空，避免 Pump 期间的生产者洪泛在此死循环。
             int budget = MaxPendingEntries + 1;
-            while (budget-- > 0 && _incoming.TryDequeue(out DebugxLogEntry entry))
+            while (budget-- > 0 && _incoming.TryDequeue(out var item))
             {
                 Interlocked.Decrement(ref _incomingCount);
+                DebugxLogEntry entry = item.Entry;
+                if ((object)item.Context != null) entry.ContextId = IdOf(item.Context);
                 var handler = EntryProduced;
                 if (handler != null)
                 {
@@ -117,6 +122,15 @@ namespace DebugxLog.Console
                 }
             }
         }
+
+        // Main thread only. A destroyed object is fine: it keeps its id in the editor and has none in a build.
+        // 仅限主线程。物体已销毁也没关系：编辑器里它仍保留 ID，打包版里则没有 ID。
+        private static long IdOf(UnityEngine.Object context) =>
+#if UNITY_6000_4_OR_NEWER // GetInstanceID is obsolete there and an error from 6000.5 on, where ids outgrow an int. 6000.4 起过时，6000.5 起是编译错误，且 ID 超出 int。
+            (long)EntityId.ToULong(context.GetEntityId());
+#else
+            context.GetInstanceID();
+#endif
 
         /// <summary>
         /// Inject an externally-sourced, non-Debugx entry (e.g. script-compile messages mirrored from the editor
@@ -163,6 +177,7 @@ namespace DebugxLog.Console
             {
                 List<DebugxRawLog> q = _pending.Value;
                 DebugxLogEntry entry = null;
+                UnityEngine.Object context = null;
 
                 if (q.Count > 0 && Debugx.IsDebugxTagged(condition))
                 {
@@ -194,6 +209,7 @@ namespace DebugxLog.Console
                         // Paired: Debugx log. Metadata from channel A; text (as Unity received it) and stack trace from channel B.
                         // 已配对：Debugx 日志。元数据取自通道 A；文本（Unity 实际收到的）与堆栈取自通道 B。
                         entry = BuildDebugxEntry(q[match], condition, stackTrace);
+                        context = q[match].Context;
                         q.RemoveAt(match);
                     }
                 }
@@ -210,7 +226,7 @@ namespace DebugxLog.Console
                     entry = BuildUncategorizedEntry(condition, stackTrace, type);
                 }
 
-                EnqueueIncoming(entry);
+                EnqueueIncoming(entry, context);
             }
             catch (Exception ex) { Debug.LogError("[Debugx] Console OnUnityLog capture threw: " + ex); }
         }
@@ -251,14 +267,14 @@ namespace DebugxLog.Console
                 DateTime.Now, NextSequence());
         }
 
-        private void EnqueueIncoming(DebugxLogEntry entry)
+        private void EnqueueIncoming(DebugxLogEntry entry, UnityEngine.Object context = null)
         {
             if (_incomingCount >= MaxPendingEntries)
             {
                 Interlocked.Increment(ref _droppedByBackpressure);
                 return;
             }
-            _incoming.Enqueue(entry);
+            _incoming.Enqueue((entry, context));
             Interlocked.Increment(ref _incomingCount);
         }
 

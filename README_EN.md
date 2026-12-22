@@ -189,13 +189,14 @@ Call the static methods of `DebugxLogger` or `Debugx` to output logs. All print 
 ![](Documents/code_1.png)
 
 ### Print Methods
-**`DebugxLogger.LogXxx(message, showTime, showNetTag)`**  
+**`DebugxLogger.LogXxx(message[, context], showTime, showNetTag)`**  
 Calls the dedicated method of the corresponding debug member, where `Xxx` is the member's Signature. This is the recommended way — **no need to memorize Keys**. `LogWarningXxx` / `LogErrorXxx` are also provided.
 
-**`Debugx.Log(key, message, showTime, showNetTag)`**  
+**`Debugx.Log(key, message[, context], showTime, showNetTag)`**  
 The most generic method; takes the member `Key` and the content to print. The `Key` is the identifier assigned to the member in the member config. `Debugx.LogWarning` / `Debugx.LogError` are also provided; you can also use the **signature** instead of the Key: `Debugx.Log(signature, message, ...)`.
 
 Common parameters:
+- `context`: optional; the object the log is about, used like Unity's `Debug.Log(message, context)`, e.g. `DebugxLogger.LogBlur("...", this)` or `Debugx.Log(1, "...", gameObject)`. Clicking the log in the editor's Debugx Console or the native Console highlights the object in the Hierarchy / Project window. For logs printed from a background thread only the Debugx Console can do so: the native Console doesn't record their object.
 - `showTime`: whether to show a timestamp in the log.
 - `showNetTag`: whether to show the network tag (Server / Client); defaults to `true`, for both `DebugxLogger` and `Debugx` methods. This depends on the project side and only takes effect after you set a "is this a server" check via `Debugx.SetServerCheck(Func<bool>)`. The check is cleared when each run ends (`DebugxManager` is destroyed), so set it again in every run; with domain reload disabled, setting it once in a static constructor is not enough.
 
@@ -251,6 +252,7 @@ From left to right the toolbar provides the following controls (secondary contro
 ### List & Detail Panel
 - Each row shows: type icon, timestamp (optional), message, collapse count.
 - **Single-click** selects and shows the full message and stack in the detail pane below; **double-click** (or Enter) jumps to the source location of the first business script frame in the stack.
+- When a log has a [`context` object](#print-methods), a **single-click** also highlights the object in the Hierarchy / Project window, and clicking the row again highlights it again; a collapsed row highlights the object of its oldest log. Moving with the arrow keys, or selecting several rows with `Ctrl/Cmd` or `Shift`, doesn't highlight.
 - In the detail pane, the `path:line` at the end of a stack frame that carries source info is shown as a **hyperlink**; clicking it opens that file and line in an external editor.
 - **Multi-select copy** is supported: `Ctrl/Cmd + C` copies the selected items (with stack), `Ctrl/Cmd + Shift + C` copies only the message; the right-click menu offers both as well.
 - The list **auto-scrolls to the newest when pinned to the bottom**; scrolling up pauses auto-scroll, and scrolling back to the bottom resumes it.

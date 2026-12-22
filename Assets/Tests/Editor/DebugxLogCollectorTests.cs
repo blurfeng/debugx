@@ -1,11 +1,15 @@
 #if DEBUG_X // Debugx.Log calls compile away without DEBUG_X. 没有 DEBUG_X 时 Debugx.Log 调用会被编译移除。
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Threading;
 using DebugxLog.Console;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.TestTools;
 
 namespace DebugxLog.Tests
 {
@@ -165,6 +169,84 @@ namespace DebugxLog.Tests
             Assert.AreEqual(token, hits[0].PlainText);
             StringAssert.StartsWith(AffixHandler.Prefix + DebugxProjectSettings.DebugxTag, hits[0].RichText, "entry shows the text Unity received");
             StringAssert.EndsWith(AffixHandler.Suffix, hits[0].RichText);
+        }
+
+        // P2-4: the id can only be read on the main thread, so a log from any thread gets it in Pump.
+        // P2-4：ID 只能在主线程读取，故无论日志来自哪个线程，都在 Pump 里取得。
+        [Test]
+        public void Context_BecomesItsIdInPump([Values(false, true)] bool background)
+        {
+            string token = Token("context");
+            var go = new GameObject(token);
+            try
+            {
+                void Log() => Debugx.Log(Key, token, go);
+                if (background)
+                {
+                    var thread = new Thread(Log);
+                    thread.Start();
+                    thread.Join();
+                }
+                else Log();
+                _collector.Pump();
+
+                var hits = With(token);
+                Assert.AreEqual(1, hits.Count);
+                Assert.IsTrue(hits[0].IsDebugx);
+                Assert.AreEqual(go.GetInstanceID(), hits[0].ContextId);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(go); }
+        }
+
+        // Unity's log callback doesn't pass the object of a plain Debug.Log on. Unity 的日志回调不会带上普通 Debug.Log 的物体。
+        [Test]
+        public void WithoutAContext_IdIsZero()
+        {
+            string plain = Token("plain"), member = Token("member");
+            var go = new GameObject(plain);
+            try
+            {
+                Debug.Log(plain, go);
+                Debugx.Log(Key, member);
+                _collector.Pump();
+                Assert.AreEqual(0, With(plain).Single().ContextId);
+                Assert.AreEqual(0, With(member).Single().ContextId);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(go); }
+        }
+
+        private sealed class ContextProbe : ScriptableObject { }
+
+        // Logs with a context each, then destroys the objects, before or after Pump. Not inlined, so no reference stays on the
+        // test's stack. 每条日志各带一个 context，之后在 Pump 之前或之后销毁这些物体。不内联，使测试的栈上不留引用。
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private List<WeakReference> LogThenDestroy(string token, int count, bool destroyBeforePump)
+        {
+            var objects = Enumerable.Range(0, count).Select(_ => ScriptableObject.CreateInstance<ContextProbe>()).ToList();
+            foreach (ContextProbe o in objects) Debugx.Log(Key, token, o);
+            if (!destroyBeforePump) _collector.Pump();
+            var weak = objects.Select(o => new WeakReference(o)).ToList();
+            foreach (ContextProbe o in objects) UnityEngine.Object.DestroyImmediate(o);
+            if (destroyBeforePump) _collector.Pump();
+            return weak;
+        }
+
+        // The entries stay in the Console for a long time; the objects must not stay with them. Unity's garbage collector scans the
+        // stack conservatively and may keep a few by accident, so only "most of them are gone" can be asserted.
+        // 条目会在 Console 里留很久，物体不能跟着留下。Unity 的垃圾回收对栈做保守扫描，可能误留几个，故只能断言“绝大多数已回收”。
+        [UnityTest]
+        public IEnumerator ContextObjects_AreLetGoAfterPump([Values(false, true)] bool destroyBeforePump)
+        {
+            const int count = 50;
+            string token = Token("let-go");
+            List<WeakReference> weak = LogThenDestroy(token, count, destroyBeforePump);
+            Assert.AreEqual(count, With(token).Count, "every log must arrive, its object destroyed or not");
+
+            yield return null; // an open Debugx Console holds them too, until its own Pump on the next editor update. 开着的 Debugx Console 也持有它们，直到下一次编辑器更新时它自己的 Pump。
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            Assert.Less(weak.Count(w => w.IsAlive), count / 2);
         }
 
         // ---- Channel order cases the real Debugx.Log path cannot produce on demand: drive the private callbacks. ----

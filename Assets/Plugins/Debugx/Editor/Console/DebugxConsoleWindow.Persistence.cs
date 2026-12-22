@@ -54,6 +54,7 @@ namespace DebugxLog.Console.Editor
             public int category;
             public long timestampTicks;
             public long sequenceId;
+            public long contextId; // still valid: SessionState ends with the session, as ids do. 仍然有效：SessionState 与 ID 一样随会话结束。
         }
 
         [Serializable]
@@ -141,12 +142,13 @@ namespace DebugxLog.Console.Editor
             category = (int)e.Category,
             timestampTicks = e.Timestamp.Ticks,
             sequenceId = e.SequenceId,
+            contextId = e.ContextId,
         };
 
         private static DebugxLogEntry FromPersisted(PersistedEntry p) => new DebugxLogEntry(
             (LogType)p.logType, p.richText, p.plainText, p.stackTrace,
             p.memberKey, p.memberSignature, p.colorHex, p.header,
             (NetTag)p.netTag, p.isDebugx, (LogEntryCategory)p.category,
-            new DateTime(p.timestampTicks), p.sequenceId);
+            new DateTime(p.timestampTicks), p.sequenceId, p.contextId);
     }
 }

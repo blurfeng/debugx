@@ -465,6 +465,7 @@ namespace DebugxLog.Console.Editor
             row.Add(text);
             row.Add(badge);
             row.AddManipulator(new ContextualMenuManipulator(evt => BuildRowContextMenu(evt, row))); // right-click copy. 右键复制。
+            row.RegisterCallback<PointerDownEvent>(evt => OnRowPointerDown(evt, row)); // click highlights the context object. 单击高亮 context 物体。
             return row;
         }
 
@@ -1370,6 +1371,32 @@ namespace DebugxLog.Console.Editor
                 UpdateDetail(_rows[_selectedIndex].Entry);
             else
                 UpdateDetail(null);
+        }
+
+        // Highlight the clicked log's context object in the Hierarchy / Project window: on every plain left click, also on the
+        // row already selected, like the native Console. Not on selection changes: highlighting clears the search in those
+        // windows, so moving with the arrow keys would wipe it at every row.
+        // 在 Hierarchy / Project 窗口高亮所点日志的 context 物体：每次普通左键单击都高亮，点已选中的行也一样，与原生 Console 一致。
+        // 选中变化时不高亮：高亮会清掉那两个窗口里的搜索，用方向键移动时每一行都会清一次。
+        private void OnRowPointerDown(PointerDownEvent evt, VisualElement row)
+        {
+            if (evt.button != 0 || evt.clickCount != 1 || evt.ctrlKey || evt.commandKey || evt.shiftKey) return;
+            int index = row.userData is int i ? i : -1;
+            if (index < 0 || index >= _rows.Count) return;
+            long id = _rows[index].Entry.ContextId;
+            if (id == 0) return;
+
+            // Look the object up first instead of passing the id on: PingObject(id) clears the search even when the object is
+            // gone; a null object does nothing. The inverse of DebugxLogCollector.IdOf.
+            // 先按 ID 找到物体，而不是直接传 ID：物体已经不在时，PingObject(id) 仍会清掉搜索；传空物体则什么都不做。与 DebugxLogCollector.IdOf 互逆。
+#if UNITY_6000_4_OR_NEWER
+            Object context = EditorUtility.EntityIdToObject(EntityId.FromULong((ulong)id));
+#elif UNITY_6000_3_OR_NEWER // InstanceIDToObject is obsolete. InstanceIDToObject 已过时。
+            Object context = EditorUtility.EntityIdToObject((int)id);
+#else
+            Object context = EditorUtility.InstanceIDToObject((int)id);
+#endif
+            EditorGUIUtility.PingObject(context);
         }
 
         private void OnItemsChosen(IEnumerable<object> _)

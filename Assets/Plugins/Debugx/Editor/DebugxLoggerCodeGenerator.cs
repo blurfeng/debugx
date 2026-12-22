@@ -236,8 +236,8 @@ namespace DebugxLog.Editor
         }
 
         /// <summary>
-        /// Generate Log, LogWarning, LogError methods for a member.
-        /// 为成员生成 Log、LogWarning、LogError 方法。
+        /// Generate Log, LogWarning, LogError methods for a member, each with and without a context object.
+        /// 为成员生成 Log、LogWarning、LogError 方法，每个都有带与不带 context 物体的重载。
         /// </summary>
         private static void GenerateMemberMethods(StringBuilder sb, DebugxMemberInfoAsset member, HashSet<string> usedMethodNames)
         {
@@ -251,44 +251,32 @@ namespace DebugxLog.Editor
             string methodSuffix = GetUniqueMethodSuffix(methodSuffixBase, member.signature, usedMethodNames);
             int key = member.key;
 
-            // The defaults below must match Debugx.Log / LogWarning / LogError in the DLL, so both ways of logging print the same.
-            // 下面的默认值须与 DLL 中 Debugx.Log / LogWarning / LogError 一致，使两种写法打印效果相同。
+            // The parameters and defaults below must match Debugx.Log / LogWarning / LogError in the DLL, so both ways of logging print the same.
+            // 下面的参数与默认值须与 DLL 中 Debugx.Log / LogWarning / LogError 一致，使两种写法打印效果相同。
+            foreach (string level in new[] { "Log", "LogWarning", "LogError" })
+            {
+                sb.AppendLine($"    /// <summary>");
+                sb.AppendLine($"    /// {level} for member [{member.signature}] (Key: {key}).");
+                sb.AppendLine($"    /// 成员 [{member.signature}] 的 {level} 方法 (Key: {key})。");
+                sb.AppendLine($"    /// </summary>");
+                sb.AppendLine($"    [Conditional(\"DEBUG_X\"), HideInCallstack]");
+                sb.AppendLine($"    public static void {level}{methodSuffix}(object message, bool showTime = false, bool showNetTag = true)");
+                sb.AppendLine($"    {{");
+                sb.AppendLine($"        Debugx.{level}({key}, message, showTime, showNetTag);");
+                sb.AppendLine($"    }}");
+                sb.AppendLine();
 
-            // Log method
-            sb.AppendLine($"    /// <summary>");
-            sb.AppendLine($"    /// Log for member [{member.signature}] (Key: {key}).");
-            sb.AppendLine($"    /// 成员 [{member.signature}] 的 Log 方法 (Key: {key})。");
-            sb.AppendLine($"    /// </summary>");
-            sb.AppendLine($"    [Conditional(\"DEBUG_X\"), HideInCallstack]");
-            sb.AppendLine($"    public static void Log{methodSuffix}(object message, bool showTime = false, bool showNetTag = true)");
-            sb.AppendLine($"    {{");
-            sb.AppendLine($"        Debugx.Log({key}, message, showTime, showNetTag);");
-            sb.AppendLine($"    }}");
-            sb.AppendLine();
-
-            // LogWarning method
-            sb.AppendLine($"    /// <summary>");
-            sb.AppendLine($"    /// LogWarning for member [{member.signature}] (Key: {key}).");
-            sb.AppendLine($"    /// 成员 [{member.signature}] 的 LogWarning 方法 (Key: {key})。");
-            sb.AppendLine($"    /// </summary>");
-            sb.AppendLine($"    [Conditional(\"DEBUG_X\"), HideInCallstack]");
-            sb.AppendLine($"    public static void LogWarning{methodSuffix}(object message, bool showTime = false, bool showNetTag = true)");
-            sb.AppendLine($"    {{");
-            sb.AppendLine($"        Debugx.LogWarning({key}, message, showTime, showNetTag);");
-            sb.AppendLine($"    }}");
-            sb.AppendLine();
-
-            // LogError method
-            sb.AppendLine($"    /// <summary>");
-            sb.AppendLine($"    /// LogError for member [{member.signature}] (Key: {key}).");
-            sb.AppendLine($"    /// 成员 [{member.signature}] 的 LogError 方法 (Key: {key})。");
-            sb.AppendLine($"    /// </summary>");
-            sb.AppendLine($"    [Conditional(\"DEBUG_X\"), HideInCallstack]");
-            sb.AppendLine($"    public static void LogError{methodSuffix}(object message, bool showTime = false, bool showNetTag = true)");
-            sb.AppendLine($"    {{");
-            sb.AppendLine($"        Debugx.LogError({key}, message, showTime, showNetTag);");
-            sb.AppendLine($"    }}");
-            sb.AppendLine();
+                sb.AppendLine($"    /// <summary>");
+                sb.AppendLine($"    /// {level} for member [{member.signature}] (Key: {key}) with a context object: clicking the log in the Console highlights it.");
+                sb.AppendLine($"    /// 成员 [{member.signature}] 的 {level} 方法 (Key: {key})，带 context 物体：在 Console 里单击这条日志会高亮它。");
+                sb.AppendLine($"    /// </summary>");
+                sb.AppendLine($"    [Conditional(\"DEBUG_X\"), HideInCallstack]");
+                sb.AppendLine($"    public static void {level}{methodSuffix}(object message, UnityEngine.Object context, bool showTime = false, bool showNetTag = true)");
+                sb.AppendLine($"    {{");
+                sb.AppendLine($"        Debugx.{level}({key}, message, context, showTime, showNetTag);");
+                sb.AppendLine($"    }}");
+                sb.AppendLine();
+            }
         }
 
         /// <summary>

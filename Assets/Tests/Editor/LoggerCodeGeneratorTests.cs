@@ -106,22 +106,27 @@ namespace DebugxLog.Tests
             CollectionAssert.IsEmpty(warnings);
         }
 
-        // Audit item 14: the generated methods default showNetTag to true, like Debugx.Log / LogWarning / LogError.
-        // 审查第 14 条：生成的方法 showNetTag 默认为 true，与 Debugx.Log / LogWarning / LogError 一致。
+        // Audit item 14: the generated methods default showNetTag to true, like Debugx.Log / LogWarning / LogError. P2-4: the same
+        // goes for the overloads that take a context object.
+        // 审查第 14 条：生成的方法 showNetTag 默认为 true，与 Debugx.Log / LogWarning / LogError 一致。P2-4：带 context 物体的重载也一样。
         [Test]
         public void GeneratedMethods_DefaultsMatchDebugx()
         {
             var sb = new System.Text.StringBuilder();
             var member = new DebugxMemberInfoAsset(5) { signature = "Probe" };
             Call("GenerateMemberMethods", sb, member, new HashSet<string>());
-            string code = sb.ToString();
+            string code = sb.ToString().Replace("\r\n", "\n");
 
+            var plain = new[] { typeof(int), typeof(object), typeof(bool), typeof(bool) };
+            var withContext = new[] { typeof(int), typeof(object), typeof(Object), typeof(bool), typeof(bool) };
             foreach (string name in new[] { "Log", "LogWarning", "LogError" })
+            foreach (System.Type[] types in new[] { plain, withContext })
             {
-                ParameterInfo p = typeof(Debugx).GetMethod(name, new[] { typeof(int), typeof(object), typeof(bool), typeof(bool) })
-                    .GetParameters()[3];
+                ParameterInfo p = typeof(Debugx).GetMethod(name, types).GetParameters()[types.Length - 1];
                 Assert.AreEqual("showNetTag", p.Name);
-                string expected = $"public static void {name}Probe(object message, bool showTime = false, bool showNetTag = {p.DefaultValue.ToString().ToLowerInvariant()})";
+                string declared = types == withContext ? "UnityEngine.Object context, " : "", passed = types == withContext ? "context, " : "";
+                string expected = $"[Conditional(\"DEBUG_X\"), HideInCallstack]\n    public static void {name}Probe(object message, {declared}bool showTime = false, bool showNetTag = {p.DefaultValue.ToString().ToLowerInvariant()})\n" +
+                                  $"    {{\n        Debugx.{name}(5, message, {passed}showTime, showNetTag);\n    }}\n";
                 StringAssert.Contains(expected, code);
             }
         }
