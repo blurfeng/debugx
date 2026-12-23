@@ -78,7 +78,7 @@ namespace DebugxLog.Tests
             SearchQuery reopened = Filter.Criteria.Search;
             Assert.IsTrue(reopened.IsEmpty, "the text is not kept");
             Assert.IsTrue(reopened.UseRegex && reopened.CaseSensitive && reopened.SearchStackTrace);
-            StringAssert.Contains("Regular Expression, Match Case, Search Stack Trace", Box.tooltip);
+            StringAssert.Contains("Regular expression, Match case, Search stack traces too", Box.tooltip);
 
             Options()[1].Execute();
             Open();
@@ -93,7 +93,8 @@ namespace DebugxLog.Tests
             Type("(");
             StringAssert.StartsWith("Invalid regex", Box.tooltip);
             StringAssert.Contains(Filter.InvalidRegexMessage, Box.tooltip);
-            Assert.AreEqual(DebugxConsoleStyle.SearchErrorColor, TextColor.value);
+            Assert.AreEqual(typeof(DebugxConsoleStyle).GetProperty("ErrorText", BindingFlags.NonPublic | BindingFlags.Static)
+                .GetValue(null), TextColor.value);
 
             Type("(a)");
             StringAssert.DoesNotContain("Invalid", Box.tooltip);
@@ -106,15 +107,12 @@ namespace DebugxLog.Tests
             Open();
             Options()[0].Execute();
             Type("(");
-            MethodInfo toggle = typeof(DebugxConsoleWindow).GetMethod("ToggleLanguage", Private);
-            Assert.IsNotNull(toggle, "DebugxConsoleWindow.ToggleLanguage not found; update this test after renaming it.");
-
-            toggle.Invoke(_window, null);
-            CollectionAssert.AreEqual(new[] { "正则表达式", "区分大小写", "搜索堆栈" }, Options().Select(o => o.name));
+            SetLanguage(chinese: true);
+            CollectionAssert.AreEqual(new[] { "正则表达式", "区分大小写", "连堆栈一起搜" }, Options().Select(o => o.name));
             StringAssert.StartsWith("正则写错", Box.tooltip);
 
-            toggle.Invoke(_window, null);
-            CollectionAssert.AreEqual(new[] { "Regular Expression", "Match Case", "Search Stack Trace" }, Options().Select(o => o.name));
+            SetLanguage(chinese: false);
+            CollectionAssert.AreEqual(new[] { "Regular expression", "Match case", "Search stack traces too" }, Options().Select(o => o.name));
             StringAssert.StartsWith("Invalid regex", Box.tooltip);
         }
     }

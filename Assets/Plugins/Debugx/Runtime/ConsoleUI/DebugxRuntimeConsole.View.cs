@@ -264,7 +264,7 @@ namespace DebugxLog.Console.Runtime
             }));
             collapseToggle.SetValueWithoutNotify(_store.CollapseMode != LogCollapser.Mode.Off);
 
-            AddExtra(BuildCheckToggle("Debugx Only", out var debugxOnlyToggle, evt =>
+            AddExtra(BuildCheckToggle("Debugx only", out var debugxOnlyToggle, evt =>
             {
                 _criteria.OnlyDebugx = evt.newValue;
                 OnCriteriaChanged();

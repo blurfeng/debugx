@@ -145,7 +145,7 @@ namespace DebugxLog.Console.Runtime
                 swatch.style.height = 12;
                 swatch.style.flexShrink = 0;
                 swatch.style.marginRight = 6;
-                swatch.style.backgroundColor = MemberColor(meta[key].color);
+                swatch.style.backgroundColor = ConsoleColorUtil.MemberSwatch(MemberColor(meta[key].color), true);
 
                 // Empty checkbox + a separate name label (same tight layout as the toolbar toggles). 空勾选框 + 独立名字 Label（与工具栏勾选同样的紧贴布局）。
                 var toggle = new Toggle();

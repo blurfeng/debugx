@@ -16,11 +16,7 @@ namespace DebugxLog.Editor
         public static void DebugxDefineMissingWarning()
         {
 #if !DEBUG_X
-            EditorGUILayout.HelpBox(
-                DebugxStaticData.IsChineseSimplified
-                    ? "当前平台未定义宏 \"DEBUG_X\"，Debugx 不会工作。请在 Project Settings > Player > Scripting Define Symbols 中为当前平台添加。"
-                    : "The macro \"DEBUG_X\" is not defined for the current platform, so Debugx will not function. Add it under Project Settings > Player > Scripting Define Symbols for the current platform.",
-                MessageType.Warning);
+            EditorGUILayout.HelpBox(EditorText.DefineMissing, MessageType.Warning);
 #endif
         }
 

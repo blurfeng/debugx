@@ -1,14 +1,22 @@
 ﻿using System;
 using UnityEditor;
+using UnityEngine;
 
 namespace DebugxLog.Editor
 {
     public static class DebugxStaticDataEditor
     {
-        // Shown on both settings pages. 两个设置页都显示。
-        internal static string MinLevelNote => DebugxStaticData.IsChineseSimplified
-            ? "最低级别：低于它的日志不打印，日志文件里也不会有，与 Debugx Console 里的显示过滤是两回事。Log 为全部打印，Warning 为只打印警告和错误，Error 为只打印错误。成员开关关闭时什么都不打印。"
-            : "Minimum level: logs below it are not printed and are not in the log file either, unlike the display filters of the Debugx Console. Log prints everything, Warning only warnings and errors, Error only errors. A member that is switched off prints nothing.";
+        // Label column of both settings pages; the longest field names have to fit. 两个设置页的标签列宽，要放得下最长的字段名。
+        internal const float LabelWidth = 240f;
+
+        // The choices of a member's lowest level, in DebugxLogLevel order. 成员最低级别的选项，顺序同 DebugxLogLevel。
+        internal static GUIContent[] LevelNames => new[]
+        {
+            new GUIContent(EditorText.LevelAll), new GUIContent(EditorText.LevelWarnings), new GUIContent(EditorText.LevelErrors),
+        };
+
+        internal static readonly int[] LevelValues =
+            { (int)DebugxLogLevel.Log, (int)DebugxLogLevel.Warning, (int)DebugxLogLevel.Error };
 
         #region ProjectSettings
         // Stored per project through DebugxStaticData (these EditorPrefs keys used to be machine-wide, so toggling them in

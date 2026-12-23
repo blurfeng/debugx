@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using DebugxLog.Editor;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -45,8 +46,8 @@ namespace DebugxLog.Console.Editor
             List<DebugxLogEntry> targets = ResolveContextTargets(index);
             if (targets.Count == 0) return;
 
-            evt.menu.AppendAction(L("复制消息+堆栈", "Copy Message + Stack"), _ => CopyEntries(targets, withStack: true));
-            evt.menu.AppendAction(L("复制消息", "Copy Message"), _ => CopyEntries(targets, withStack: false));
+            evt.menu.AppendAction(EditorText.CopyMessageAndStack, _ => CopyEntries(targets, withStack: true));
+            evt.menu.AppendAction(EditorText.CopyMessage, _ => CopyEntries(targets, withStack: false));
         }
 
         private List<DebugxLogEntry> ResolveContextTargets(int rowIndex)

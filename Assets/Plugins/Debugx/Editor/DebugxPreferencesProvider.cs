@@ -70,21 +70,16 @@ namespace DebugxLog.Editor
 
             GUILayoutEx.DebugxDefineMissingWarning();
 
-            EditorGUILayout.HelpBox(
-                DebugxStaticData.IsChineseSimplified
-                    ? "此处为用户设置，在 UNITY_EDITOR 编辑器时，一些参数会优先使用 Preferences 用户设置。用户设置不会影响项目的其他人。"
-                    : "This section is for user settings. When in the UNITY_EDITOR, some parameters will prioritize using the Preferences user settings. User settings do not affect other people in the project.",
-                MessageType.Info);
+            EditorGUILayout.HelpBox(EditorText.PreferencesNote, MessageType.Info);
+
+            float labelWidth = EditorGUIUtility.labelWidth;
+            EditorGUIUtility.labelWidth = DebugxStaticDataEditor.LabelWidth;
 
             EditorGUI.BeginDisabledGroup(!DebugxStaticData.CanResetPreferences);
-            if (GUILayout.Button("Reset to Default"))
+            if (GUILayout.Button(EditorText.ResetToDefault))
             {
-                if (EditorUtility.DisplayDialog(
-                        "Reset to Default",
-                        DebugxStaticData.IsChineseSimplified
-                            ? "确认要重置到默认设置吗？"
-                            : "Are you sure you want to reset to the default settings?",
-                        "Ok", "Cancel"))
+                if (EditorUtility.DisplayDialog(EditorText.ResetToDefault, EditorText.ResetToDefaultConfirm,
+                        EditorText.Ok, EditorText.Cancel))
                 {
                     ResetPreferences();
                     Apply();
@@ -94,60 +89,68 @@ namespace DebugxLog.Editor
             EditorGUI.EndDisabledGroup();
 
             EditorGUILayout.Space();
-            EditorGUILayout.LabelField("Toggle", GUIStyleEx.TitleStyle2);
+            EditorGUILayout.LabelField(EditorText.Interface, GUIStyleEx.TitleStyle2);
+            DebugxEditorLanguage.Setting = (DebugxLanguage)EditorGUILayout.Popup(
+                new GUIContent(EditorText.Language, EditorText.LanguageTooltip), (int)DebugxEditorLanguage.Setting,
+                new[]
+                {
+                    new GUIContent(EditorText.LanguageSystem), new GUIContent(EditorText.LanguageChinese),
+                    new GUIContent(EditorText.LanguageEnglish),
+                });
+
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField(EditorText.SwitchesAtStartup, GUIStyleEx.TitleStyle2);
 
             EditorGUI.BeginChangeCheck();
 
-            DebugxStaticData.EnableLogDefaultPrefs = GUILayoutEx.Toggle("EnableLog Default",
-                DebugxStaticData.ToolTipEnableLogDefault, DebugxStaticData.EnableLogDefaultPrefs);
-            DebugxStaticData.EnableLogMemberDefaultPrefs = GUILayoutEx.Toggle("EnableLogMember Default",
-                DebugxStaticData.ToolTipEnableLogMemberDefault, DebugxStaticData.EnableLogMemberDefaultPrefs);
-            DebugxStaticData.AllowUnregisteredMember = GUILayoutEx.Toggle("AllowUnregisteredMember",
-                DebugxStaticData.ToolTipAllowUnregisteredMember, DebugxStaticData.AllowUnregisteredMember);
-            DebugxStaticData.LogThisKeyMemberOnlyDefaultPrefs = GUILayoutEx.IntField("LogThisKeyMemberOnly Default",
-                DebugxStaticData.ToolTipLogThisKeyMemberOnlyDefault,
+            DebugxStaticData.EnableLogDefaultPrefs = GUILayoutEx.Toggle(EditorText.PrintLogs,
+                EditorText.TipEnableLog, DebugxStaticData.EnableLogDefaultPrefs);
+            DebugxStaticData.EnableLogMemberDefaultPrefs = GUILayoutEx.Toggle(EditorText.PrintMemberLogs,
+                EditorText.TipEnableLogMember, DebugxStaticData.EnableLogMemberDefaultPrefs);
+            DebugxStaticData.AllowUnregisteredMember = GUILayoutEx.Toggle(EditorText.AllowUnregistered,
+                EditorText.TipAllowUnregistered, DebugxStaticData.AllowUnregisteredMember);
+            DebugxStaticData.LogThisKeyMemberOnlyDefaultPrefs = GUILayoutEx.IntField(EditorText.PrintOnlyOneMember,
+                EditorText.TipPrintOnlyOneMember,
                 DebugxStaticData.LogThisKeyMemberOnlyDefaultPrefs);
 
             EditorGUILayout.Space();
 
             _faMemberEnableSetting.Begin();
-            _faMemberEnableSetting.Header("Members Enable");
+            _faMemberEnableSetting.Header(EditorText.WhichMembersPrint);
             DebugxStaticData.FaMemberEnableSettingOpen = _faMemberEnableSetting.BeginFade();
             if (DebugxStaticData.FaMemberEnableSettingOpen)
             {
                 if (Settings.members != null && Settings.members.Length > 0)
                 {
                     EditorGUILayout.BeginHorizontal();
-                    if (GUILayout.Button("Enable All")) SetMemberEnableDefaultDicAll(true);
-                    if (GUILayout.Button("Disable All")) SetMemberEnableDefaultDicAll(false);
+                    if (GUILayout.Button(EditorText.EnableAll)) SetMemberEnableDefaultDicAll(true);
+                    if (GUILayout.Button(EditorText.DisableAll)) SetMemberEnableDefaultDicAll(false);
                     EditorGUILayout.EndHorizontal();
 
-                    EditorGUILayout.HelpBox(DebugxStaticDataEditor.MinLevelNote, MessageType.None);
+                    EditorGUILayout.HelpBox(EditorText.MinLevelNote, MessageType.None);
 
                     _membersList.DoLayoutList();
                 }
                 else
-                    EditorGUILayout.LabelField(DebugxStaticData.IsChineseSimplified
-                        ? "没有配置任何成员。"
-                        : "No members have been configured.");
+                    EditorGUILayout.LabelField(EditorText.NoMembers);
             }
 
             _faMemberEnableSetting.End();
 
 
             EditorGUILayout.Space();
-            EditorGUILayout.LabelField("Log Output", GUIStyleEx.TitleStyle2);
-            DebugxStaticData.LogOutputPrefs = GUILayoutEx.Toggle("EnableLogOutput", DebugxStaticData.ToolTipLogOutput,
+            EditorGUILayout.LabelField(EditorText.LogFiles, GUIStyleEx.TitleStyle2);
+            DebugxStaticData.LogOutputPrefs = GUILayoutEx.Toggle(EditorText.WriteLogFiles, EditorText.TipWriteLogFiles,
                 DebugxStaticData.LogOutputPrefs);
             EditorGUI.BeginDisabledGroup(!DebugxStaticData.LogOutputPrefs);
-            DebugxStaticData.EnableLogStackTracePrefs = GUILayoutEx.Toggle("EnableLogStackTrace",
-                DebugxStaticData.ToolTipEnableLogStackTrace, DebugxStaticData.EnableLogStackTracePrefs);
-            DebugxStaticData.EnableWarningStackTracePrefs = GUILayoutEx.Toggle("EnableWarningStackTrace",
-                DebugxStaticData.ToolTipEnableWarningStackTrace, DebugxStaticData.EnableWarningStackTracePrefs);
-            DebugxStaticData.EnableErrorStackTracePrefs = GUILayoutEx.Toggle("EnableErrorStackTrace",
-                DebugxStaticData.ToolTipEnableErrorStackTrace, DebugxStaticData.EnableErrorStackTracePrefs);
-            DebugxStaticData.RecordAllNonDebugxLogsPrefs = GUILayoutEx.Toggle("RecordAllNonDebugxLogs",
-                DebugxStaticData.ToolTipRecordAllNonDebugxLogs, DebugxStaticData.RecordAllNonDebugxLogsPrefs);
+            DebugxStaticData.EnableLogStackTracePrefs = GUILayoutEx.Toggle(EditorText.StackTraceLogs,
+                EditorText.TipStackTraceLogs, DebugxStaticData.EnableLogStackTracePrefs);
+            DebugxStaticData.EnableWarningStackTracePrefs = GUILayoutEx.Toggle(EditorText.StackTraceWarnings,
+                EditorText.TipStackTraceWarnings, DebugxStaticData.EnableWarningStackTracePrefs);
+            DebugxStaticData.EnableErrorStackTracePrefs = GUILayoutEx.Toggle(EditorText.StackTraceErrors,
+                EditorText.TipStackTraceErrors, DebugxStaticData.EnableErrorStackTracePrefs);
+            DebugxStaticData.RecordAllNonDebugxLogsPrefs = GUILayoutEx.Toggle(EditorText.RecordNonDebugx,
+                EditorText.TipRecordNonDebugx, DebugxStaticData.RecordAllNonDebugxLogsPrefs);
             EditorGUI.EndDisabledGroup();
 
             // Still call the save method of DebugxProjectSettingsAsset, which will prioritize using Prefs when in UNITY_EDITOR.
@@ -158,6 +161,7 @@ namespace DebugxLog.Editor
                 Apply();
             }
 
+            EditorGUIUtility.labelWidth = labelWidth;
             EditorGUILayout.Space(16f);
         }
 
@@ -182,17 +186,10 @@ namespace DebugxLog.Editor
 
             var titleRect = rect;
             titleRect.width -= buttonRect.width;
-            GUI.Label(titleRect, new GUIContent(
-                "Members Enable",
-                DebugxStaticData.IsChineseSimplified
-                    ? "此处仅能配置成员的默认开关与最低级别，详细成员配置在 Project Settings 中设置。在重置到默认状态时，将恢复到成员配置中的 Enable Default 与 Min Level Default 的值。"
-                    : "Only the default switches and minimum levels of members can be configured here; detailed member configurations are set in Project Settings. When resetting to default, they will revert to the \"Enable Default\" and \"Min Level Default\" values in the member configurations."));
+            GUI.Label(titleRect, new GUIContent(EditorText.MemberColumn, EditorText.MemberColumnTooltip));
 
             EditorGUI.BeginDisabledGroup(!DebugxStaticData.CanResetPreferencesMembers);
-            if (GUI.Button(buttonRect, new GUIContent("Reset",
-                    DebugxStaticData.IsChineseSimplified
-                        ? "重置到和目前成员配置中的 Enable Default 与 Min Level Default 值一致。"
-                        : "Reset to match the current member configurations' Enable Default and Min Level Default values.")))
+            if (GUI.Button(buttonRect, new GUIContent(EditorText.ResetMembers, EditorText.ResetMembersTooltip)))
             {
                 // Remove focus. 移除焦点。
                 GUI.FocusControl("");
@@ -209,7 +206,7 @@ namespace DebugxLog.Editor
             if (index >= Settings.members.Length) return;
 
             const float idWidth = 90f;
-            const float levelWidth = 80f;
+            const float levelWidth = 120f;
             const float enableWidth = 30f;
             const float interval = 5f;
 
@@ -236,7 +233,8 @@ namespace DebugxLog.Editor
             levelRect.width = levelWidth;
 
             DebugxLogLevel level = MemberMinLevelDefaultDic.TryGetValue(info.key, out DebugxLogLevel own) ? own : info.minLevelDefault;
-            var newLevel = (DebugxLogLevel)EditorGUI.EnumPopup(levelRect, level);
+            var newLevel = (DebugxLogLevel)EditorGUI.IntPopup(levelRect, (int)level,
+                DebugxStaticDataEditor.LevelNames, DebugxStaticDataEditor.LevelValues);
             if (newLevel != level)
             {
                 MemberMinLevelDefaultDic[info.key] = newLevel;

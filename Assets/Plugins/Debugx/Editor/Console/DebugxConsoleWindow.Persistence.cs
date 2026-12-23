@@ -63,6 +63,7 @@ namespace DebugxLog.Console.Editor
         {
             public List<PersistedEntry> entries = new List<PersistedEntry>();
             public long dropped; // logs dropped since the last Clear. 上次清空以来丢弃的条数。
+            public long droppedNew; // of which dropped on arrival. 其中新来就丢掉的条数。
         }
 
         // Dump the buffer (excluding compile entries) to SessionState. Called from OnDisable.
@@ -72,7 +73,8 @@ namespace DebugxLog.Console.Editor
             if (_store == null) return;
 
             LogRingBuffer buf = _store.Buffer;
-            var payload = new PersistPayload { dropped = Dropped };
+            var payload = new PersistPayload
+                { dropped = Dropped, droppedNew = _store.DroppedByBackpressure - _droppedNewBaseline };
             NoteDroppedLogs();
             var lookUp = new List<DebugxLogEntry>();
 
@@ -141,6 +143,7 @@ namespace DebugxLog.Console.Editor
             if (_store == null || _keptLogs == null) return;
             foreach (PersistedEntry p in _keptLogs.entries) _store.Buffer.Add(FromPersisted(p));
             _droppedBaseline -= _keptLogs.dropped;
+            _droppedNewBaseline -= _keptLogs.droppedNew;
             _keptLogs = null;
             _store.MarkViewDirty();
         }

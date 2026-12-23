@@ -130,7 +130,9 @@ Debugx.LogError(1, "Error from key 1.");
 > At this point Debugx already works. To learn more about the configuration and usage, continue reading the [Configuration Guide](#-configuration-guide) and [Printing Logs in Code](#-printing-logs-in-code) below.
 
 ## ⚙️ Configuration Guide
-Debugx configuration lives in two places: `ProjectSettings` (affects the entire project) and `Preferences` (affects only your local environment). The key options are covered below; hover over any field to see its Tooltip for more details.
+Debugx configuration lives in two places: `ProjectSettings` (affects the entire project) and `Preferences` (affects only your local environment). The key options are covered below; hover over any field to see its Tooltip for more details (its first line is the name in code).
+
+Both settings pages and the editor's Debugx Console share one interface language: it follows the system by default and can be set to 中文 or English under **Interface** in `Preferences -> Debugx`, for every project on the machine. Names below are the English ones, with the name in code in brackets.
 
 ### Configuration UI & Tooltips
 Hovering over a field shows a Tooltip, which helps you get familiar with Debugx. Since detailed descriptions are available via Tooltips, they aren't repeated one by one here.  
@@ -140,12 +142,12 @@ Hovering over a field shows a Tooltip, which helps you get familiar with Debugx.
 Open `Editor -> Project Settings -> Debugx`. Project settings affect the entire project — configure here when you need to add debug members or adjust global default behavior.  
 ![](Documents/cfg_projectsettings_1.png)
 
-#### Toggle Settings
+#### Switches at Startup
 Default values for the various global switches. The master switches are shown here, and each debug member can also set its own switch in the member info. Main options:
-- `enableLogDefault`: default value of the master log switch. When off, no member logs are printed.
-- `enableLogMemberDefault`: default value of the member-log master switch.
-- `allowUnregisteredMember`: whether members that aren't registered (no matching Key / signature) may print.
-- `logThisKeyMemberOnlyDefault`: print logs only for a specific Key member; `0` disables this filter.
+- **Print logs** (`enableLogDefault`): default value of the master log switch. When off, no member logs are printed.
+- **Print member logs** (`enableLogMemberDefault`): default value of the member-log master switch.
+- **Allow unregistered members** (`allowUnregisteredMember`): whether members that aren't registered (no matching Key / signature) may print.
+- **Print only one member** (`logThisKeyMemberOnlyDefault`): print logs only for a specific Key member; `0` disables this filter.
 
 ![](Documents/cfg_toggle_1.png)
 
@@ -153,11 +155,11 @@ Default values for the various global switches. The master switches are shown he
 Member settings configure the debug members. There are some **preset members** (see [Preset Members & Keys](#preset-members--keys)) that cannot be deleted and can only be edited in a limited way. You can add your own configs under **custom members**, distinguished per project user.  
 Main properties per member:
 - `Key`: the member's unique identifier, used when printing. **Each member only needs to remember their own Key.** Code that needs a Key can use the generated constant `DebugxLogger.Keys.Xxx` (`Xxx` is the Signature, e.g. `DebugxLogger.Keys.Blur`) instead of the number.
-- `Signature`: the name, also used to generate the `DebugxLogger` method name (e.g. `Blur` -> `LogBlur`).
-- `Color`: the log color, to quickly tell members apart in the console.
-- `Header`: an optional log prefix label.
-- `EnableDefault`: the default switch for this member's logs.
-- `MinLevelDefault`: the member's default **minimum log level**. Logs below it are not printed, so they are not in the log file either. `Log` (default) prints everything, `Warning` only warnings and errors, `Error` only errors. The member's switch comes first: a member that is off prints nothing. This is not the `Log / Warning / Error` filter of the Debugx Console, which only hides logs. Logs put under a member by the [Member Rules](#member-rules) are not printed by Debugx, so it doesn't apply to them.
+- **Name** (`Signature`): also used to generate the `DebugxLogger` method name (e.g. `Blur` -> `LogBlur`).
+- **Color**: the log color, to quickly tell members apart in the console.
+- **Header text** (`Header`): an optional log prefix label.
+- **Print** (`EnableDefault`): the default switch for this member's logs. **Write name in logs** (`LogSignature`) sets whether the log text carries the member's name.
+- **Lowest level** (`MinLevelDefault`): the member's default **minimum log level**. Logs below it are not printed, so they are not in the log file either. **All** (the default), **Warnings + errors** or **Errors only**. The member's switch comes first: a member that is off prints nothing. This is not the `Log / Warning / Error` filter of the Debugx Console, which only hides logs. Logs put under a member by the [Member Rules](#member-rules) are not printed by Debugx, so it doesn't apply to them.
 
 ![](Documents/cfg_member_1.png)
 
@@ -166,22 +168,22 @@ Put **logs not printed by Debugx** (third-party plugins, the engine, plain `Debu
 
 | Type | What it matches | Example |
 | --- | --- | --- |
-| `Text Start` | The start of the log's text, without rich-text tags and the device name of player logs | `[Net]` |
+| Text starts with | The start of the log's text, without rich-text tags and the device name of player logs | `[Net]` |
 | `Namespace` | The namespace of the code that logged, child namespaces included | `Vendor.Lib` matches `Vendor.Lib` and `Vendor.Lib.Core`, not `Vendor.Library` |
 | `Assembly` | The assembly of the code that logged, without `.dll` | `Vendor.Lib.Runtime` |
 
 - **The first matching rule from the top wins**; drag the handle on the left to reorder. Matching is case-sensitive.
-- `Namespace` and `Assembly` rely on the log's stack trace, so **only `Text Start` works for logs without one**: builds with stack traces off, Mono release builds (not Development Builds), and most logs from a connected device. An exception belongs to the code that threw it.
-- In IL2CPP builds, the assembly can't be told for logs from coroutines, `async` methods and lambdas; use `Namespace` there. A method that ends with the log call, or that was inlined, is optimized out of the stack trace, and the log then belongs to the code that called the method; use `Text Start` for those.
+- **Namespace** and **Assembly** rely on the log's stack trace, so **only **Text starts with** works for logs without one**: builds with stack traces off, Mono release builds (not Development Builds), and most logs from a connected device. An exception belongs to the code that threw it.
+- In IL2CPP builds, the assembly can't be told for logs from coroutines, `async` methods and lambdas; use **Namespace** there. A method that ends with the log call, or that was inlined, is optimized out of the stack trace, and the log then belongs to the code that called the method; use **Text starts with** for those.
 - A rule shown in red has no effect: its text is empty, or its member was deleted.
 - Changes only affect later logs. The log's text stays as it is, and compile messages are left alone.
 - **This only affects display and filtering in the Debugx Console**: the members' switches, their minimum levels and the log file don't apply to these logs.
 
-#### LogOutput
+#### Log Files
 Log output starts recording when the project starts running, and stops and writes to a local file when the project stops. Main options:
-- `logOutput`: whether to output logs to a local file.
-- `enableLogStackTrace` / `enableWarningStackTrace` / `enableErrorStackTrace`: whether to record stack traces for the Log / Warning / Error types respectively.
-- `recordAllNonDebugxLogs`: whether to record all logs not printed by Debugx. When off (the default), only their errors, exceptions and asserts are recorded.
+- **Write log files** (`logOutput`): whether to output logs to a local file.
+- **Stack traces: Logs / Warnings / Errors** (`enableLogStackTrace` / `enableWarningStackTrace` / `enableErrorStackTrace`): whether the log file records stack traces for each of the three types.
+- **Also write non-Debugx logs** (`recordAllNonDebugxLogs`): whether to record all logs not printed by Debugx. When off (the default), only their errors, exceptions and asserts are recorded.
 
 Where log files are written:
 - **Editor**: the `Logs` folder in the project root.
@@ -263,18 +265,18 @@ From left to right the toolbar provides the following controls (secondary contro
 - **Collapse**: collapse repeated logs from the same member with identical content, showing the count as a badge on the right.
 - **Error Pause**: pause playback when an Error / exception occurs (Play mode only).
 - **Members**: filter by member, multi-select; includes `All`, each member's `[key] signature`, plus the `Admin` / `Unregistered` / `Uncategorized` pseudo-members; each entry shows how many logs it has.
-- **Net**: filter by network tag; click to cycle All → Server → Client. The choice is kept for the next time. Logs carry a tag once game code has called `Debugx.SetServerCheck`.
+- **Net**: filter by network tag; the button cycles `Net: All` → `Server` → `Client` and turns blue while it hides logs. The choice is kept for the next time. Logs carry a tag once game code has called `Debugx.SetServerCheck`.
 - **Editor**: show / hide the expandable [Editor Panel](#editor-panel) below — the view options, in-game Console toggle, runtime switches, test toggles and UI language all live there.
-- **Search box**: live text filtering with the matches highlighted; by default a case-insensitive substring match. Click the magnifier to switch on **Regular Expression**, **Match Case** and **Search Stack Trace**; these options are kept for the next time, the search text is not. While a regex is invalid or too slow, the search text turns red, the tooltip says why, and the search uses plain text.
+- **Search box**: live text filtering with the matches highlighted; by default a case-insensitive substring match. Click the magnifier to switch on **Regular expression**, **Match case** and **Search stack traces too**; these options are kept for the next time, the search text is not. While a regex is invalid or too slow, the search text turns red, the tooltip says why, and the search uses plain text.
 - **Log / Warning / Error**: three type toggles with **counts**, at the far right of the toolbar; click to toggle whether that level is shown (counts over 999 show as `999+`).
 
-Once logs have been dropped since the last Clear (the buffer is full, or logs arrive too fast), `Dropped logs: N` shows above the list.
+Once logs have been dropped since the last Clear, a line above the list says how many: `Dropped the oldest N logs (keeps M)` when the buffer was full, `Dropped N logs` when they arrived too fast.
 
 ![](Documents/console_editor_toolbar_1.png)
 <!-- Screenshot placeholder: close-up of the editor Console toolbar, with each button labeled -->
 
 ### List & Detail Panel
-- Each row shows: type icon, timestamp (optional), frame number (optional), message, collapse count. A message takes one line by default (line breaks show as spaces); with `Lines per Row` set to 2 - 5 the row shows its first lines at the message's own line breaks (no word wrap), ending in `…` when there is more.
+- Each row shows: type icon, timestamp (optional), frame number (optional), message, collapse count. A message takes one line by default (line breaks show as spaces); with `Lines per row` set to 2 - 5 the row shows its first lines at the message's own line breaks (no word wrap), ending in `…` when there is more.
 - **Single-click** selects and shows the full message and stack in the detail pane below; **double-click** (or Enter) jumps to the source location of the first business script frame in the stack.
 - When a log has a [`context` object](#print-methods), a **single-click** also highlights the object in the Hierarchy / Project window, and clicking the row again highlights it again; a collapsed row highlights the object of its oldest log. Moving with the arrow keys, or selecting several rows with `Ctrl/Cmd` or `Shift`, doesn't highlight. Plain `Debug.Log(message, context)` logs, exceptions and engine messages highlight as well: their object is looked up in Unity's own console store when you click. Nothing is highlighted if the native Console was cleared, if the log can't be told apart from identical ones, or if it is very old or very long.
 - In the detail pane, the `path:line` at the end of a stack frame that carries source info is shown as a **hyperlink**; clicking it opens that file and line in an external editor.
@@ -290,19 +292,19 @@ Logs of a Development Build connected to the editor (a device, an emulator or a 
 3. Keep the Debugx Console window open. The native Console doesn't have to be.
 
 Each message starts with the device's name, such as `AndroidPlayer "Pixel"`. Note that:
-- Members are told by the `[Sig: signature]` in the log: **a member with `LogSignature` (print the signature) off can't be recognized and stays in `Uncategorized`**, as do logs not printed by Debugx, which a `Text Start` [member rule](#member-rules) can put under a member.
+- Members are told by the `[Sig: signature]` in the log: **a member with Write name in logs (`LogSignature`) off can't be recognized and stays in `Uncategorized`**, as do logs not printed by Debugx, which a **Text starts with** [member rule](#member-rules) can put under a member.
 - Key, color and header come from the members currently configured in the editor. A signature that is no longer configured goes to `Unregistered`.
 - By default Unity doesn't send the stack traces of device logs to the editor, so the detail pane usually shows none.
 - If nothing arrives, check that `Player Logging` isn't turned off in the same dropdown of the native Console.
 
 ### Editor Panel
 Click **Editor** in the toolbar to expand it. This panel gathers the view options pulled out of the toolbar together with the old control panel's runtime / test switches in one place, convenient for tuning while running in the editor:
-- **View options** (always available): `Debugx Only` (show only logs printed by Debugx and logs that a [member rule](#member-rules) put under a member, hiding Uncategorized), `Show Timestamp` (per-row time column), `Show Frame Count` (off by default; after the time, the frame the log was printed in, `-` for logs from a background thread, from a `MonoBehaviour`'s constructor or field initializer, from a device, and those taken over from the native Console such as compile messages), `Lines per Row` (1 - 5, default 1), `Stack: Script Only` (show only business script frames in the detail stack, hiding engine and plugin-internal frames).
-- **Enable in-game Console**: whether to auto-create the [In-Game Runtime Overlay](#in-game-runtime-overlay) on the next entry into Play (off by default; affects **editor Play mode only** — on device you must enable it in code, see that section).
-- **Runtime switches** (Play mode only): `EnableLog` (master log switch), `EnableLogMember` (member-log master switch), `Only this key` (print only the member with the given Key, `0` = off). These rewrite `Debugx`'s runtime state live. (Set per-member switches and minimum levels in `Preferences -> Debugx` or in game code.)
-- **Test toggles**: `Awake test log` / `Start test log` / `Update test log`, to quickly confirm Debugx is working.
+- **View** (always available): `Debugx only (hide uncategorized)` (show only logs printed by Debugx and logs that a [member rule](#member-rules) put under a member), `Time` (per-row time column), `Frame number` (off by default; after the time, the frame the log was printed in, `-` for logs from a background thread, from a `MonoBehaviour`'s constructor or field initializer, from a device, and those taken over from the native Console such as compile messages), `Lines per row` (1 - 5, default 1), `Internal calls in stack traces` (on by default; off, the detail stack shows only frames that have a source file, hiding engine and plugin-internal ones).
+- **Enable in-game Console in Play**: whether to auto-create the [In-Game Runtime Overlay](#in-game-runtime-overlay) on the next entry into Play (off by default; affects **editor Play mode only** — on device you must enable it in code, see that section).
+- **While playing (changes what is printed)** (Play mode only): `Print logs`, `Print member logs`, `Print only (Key, 0 = off)`. These rewrite `Debugx`'s runtime state live. (Set per-member switches and minimum levels in `Preferences -> Debugx` or in game code.) `Logs to keep` and `Replace the native Console` are here too.
+- **Test logs**: `Awake test log` / `Start test log` / `Update test log`, to quickly confirm Debugx is working.
 - **Open Log Folder**: opens the folder of the log files (`Logs` under the project root).
-- **UI Language**: switch between 中 / EN.
+- **Language**: Follow system / 中文 / English, shared with the settings pages.
 
 ![](Documents/console_editor_2.png)
 <!-- Screenshot placeholder: editor Console with the Editor panel expanded (view options + overlay enable toggle + runtime switches + test toggles + language) -->
@@ -312,7 +314,7 @@ Click **Editor** in the toolbar to expand it. This panel gathers the view option
 
 1. The project has the `DEBUG_X` macro. The overlay's assembly `DebugxLog.Console.Runtime.UI` only compiles when the macro is present, and the Console's shared layer `DebugxLog.Console` only compiles in the Editor or when the macro is present, so a release build without the macro carries no Console code.
 2. The runtime-overlay switch `DebugxStaticData.RuntimeConsoleEnabled` is enabled (off by default):
-   - **Editor Play mode**: check **Enable in-game Console** in the `Debugx Console -> Editor` panel (takes effect on the next entry into Play).
+   - **Editor Play mode**: check **Enable in-game Console in Play** in the `Debugx Console -> Editor` panel (takes effect on the next entry into Play).
    - **Device / builds**: the editor checkbox **is not carried into builds**; you must set `DebugxStaticData.RuntimeConsoleEnabled = true` in your game code (a build's `PlayerPrefs` starts empty, off by default).
 
 > [!NOTE]
@@ -328,14 +330,14 @@ Once the conditions are met, the overlay auto-creates after the first scene load
 > [!NOTE]
 > The backquote key and three-finger gesture work with both the legacy **Input Manager** and the new **Input System**. If your project only enables the new Input System, the scene needs an `EventSystem` (with an Input System UI Input Module); otherwise the overlay's buttons don't receive clicks.
 
-The overlay's features are largely the same as the editor version (adapted for touch): `Clear`, `Copy`, `Collapse`, `Debugx Only`, `Members` member filtering, `Time` timestamps, `Net` network tag (cycles All / Server / Client), `Log / Warning / Error` type filtering with counts, and search (matches highlighted; `.*`, `Aa` and `Stack` next to the search box switch regex, match case and searching stack traces). On desktop, `Ctrl+Click` toggles a row, `Shift+Click` selects a range, `Ctrl/Cmd+C` copies the selection with stack traces (add `Shift` for messages only), and clicking an empty area clears the selection; on touch, a tap selects a single row. With nothing selected, `Copy` copies the newest 200 rows; when there are more, the button briefly shows how many it copied. `Clear` has to be held for one second (guards against accidental clears). In addition, the **Settings** popup provides runtime switches (`EnableLog` / `EnableLogMember` / `Only Key`, per-member switches and, to the right of each member, its minimum level `Log+` / `Warn+` / `Error`, directly rewriting real print behavior) and the buffer capacity. Selecting a log shows its message and stack text below (source navigation is not supported at runtime).  
+The overlay's features are largely the same as the editor version (adapted for touch): `Clear`, `Copy`, `Collapse`, `Debugx only`, `Members` member filtering, `Time` timestamps, `Net` network tag (cycles All / Server / Client), `Log / Warning / Error` type filtering with counts, and search (matches highlighted; `.*`, `Aa` and `Stack` next to the search box switch regex, match case and searching stack traces). On desktop, `Ctrl+Click` toggles a row, `Shift+Click` selects a range, `Ctrl/Cmd+C` copies the selection with stack traces (add `Shift` for messages only), and clicking an empty area clears the selection; on touch, a tap selects a single row. With nothing selected, `Copy` copies the newest 200 rows; when there are more, the button briefly shows how many it copied. `Clear` has to be held for one second (guards against accidental clears). In addition, the **Settings** popup provides runtime switches (`Print logs` / `Print member logs` / `Print only`, per-member switches under `Print from` and, to the right of each member, its minimum level `Log+` / `Warn+` / `Error`, directly rewriting real print behavior) and the buffer capacity (`Logs to keep`). Selecting a log shows its message and stack text below (source navigation is not supported at runtime).  
 ![](Documents/console_ingame_1.png)
 
 **Phones and small screens**
 
 - Left of the close button in the top right is **maximize / restore**. Maximized fills the safe area, restored takes 66% of it. Phones start maximized and desktops don't; your choice is saved.
 - The floating button and the panel stay inside the **safe area** (clear of notches and rounded corners) and adjust after a rotation or resolution change.
-- On a narrow panel (less than 640 logical units wide, such as a phone) the toolbar keeps only `Clear`, `Copy`, the three counts and `More`; `More` shows the rest, including the search row's `.*`, `Aa` and `Stack`. It is blue while one of its filters (`Debugx Only`, `Members`, `Net`) hides logs.
+- On a narrow panel (less than 640 logical units wide, such as a phone) the toolbar keeps only `Clear`, `Copy`, the three counts and `More`; `More` shows the rest, including the search row's `.*`, `Aa` and `Stack`. It is blue while one of its filters (`Debugx only`, `Members`, `Net`) hides logs.
 - On a narrow or short panel (a phone, portrait or landscape) the detail pane shows only while a log is selected; the `X` in its top right closes it.
 - While the panel is closed, the floating button shows how many errors (Error / Exception / Assert, startup ones included) have arrived and turns red; opening the panel resets it.
 - When the list is scrolled up, `+N` at its bottom counts the logs that arrived since it left the bottom and pass the current filter; tap it to go back to the bottom.
@@ -343,7 +345,7 @@ The overlay's features are largely the same as the editor version (adapted for t
 <!-- Screenshot placeholder: the in-game runtime overlay on device / in Play mode (toolbar + log list + detail) -->
 
 > [!TIP]
-> The runtime overlay's ring buffer defaults to 4000 entries; change it under **Settings** > `Capacity` (applies on Enter).
+> The runtime overlay's ring buffer defaults to 4000 entries; change it under **Settings** > `Logs to keep` (applies on Enter).
 
 #### Opening Mid-Run and Blocking Game Input
 When there is no overlay yet, `DebugxRuntimeConsole.SetVisible(true)` creates it and then shows it, without a restart and whatever `RuntimeConsoleEnabled` says (the setting isn't changed; it only decides whether the overlay is created at startup). **Logs from before it was created were not captured and are not in the overlay**; to see the logs of the startup, have it created at startup with `RuntimeConsoleEnabled`.

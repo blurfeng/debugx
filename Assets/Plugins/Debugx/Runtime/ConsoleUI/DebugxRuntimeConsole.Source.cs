@@ -56,7 +56,7 @@ namespace DebugxLog.Console.Runtime
             header.style.paddingBottom = 2;
             header.style.flexShrink = 0; // the list gives way in a short popup. 弹层矮时由列表让出高度。
 
-            var titleLabel = new Label("Runtime Settings");
+            var titleLabel = new Label("Printing & settings");
             titleLabel.style.color = DebugxRuntimeConsoleStyle.TextColor;
             titleLabel.style.unityFontStyleAndWeight = FontStyle.Bold;
             titleLabel.style.flexGrow = 1;
@@ -107,8 +107,8 @@ namespace DebugxLog.Console.Runtime
         {
             _sourceListContainer.Clear();
 
-            _sourceListContainer.Add(BuildSourceToggle("Enable Log", Debugx.enableLog, v => Debugx.enableLog = v));
-            _sourceListContainer.Add(BuildSourceToggle("Enable Log Member", Debugx.enableLogMember, v => Debugx.enableLogMember = v));
+            _sourceListContainer.Add(BuildSourceToggle("Print logs", Debugx.enableLog, v => Debugx.enableLog = v));
+            _sourceListContainer.Add(BuildSourceToggle("Print member logs", Debugx.enableLogMember, v => Debugx.enableLogMember = v));
 
             // logThisKeyMemberOnly: 0 = off; otherwise only that member key prints. 0=关闭；否则仅打印该 key 成员。
             var onlyRow = new VisualElement();
@@ -118,7 +118,7 @@ namespace DebugxLog.Console.Runtime
             onlyRow.style.marginTop = 2;
             onlyRow.style.marginBottom = 2;
 
-            var onlyLabel = new Label("Only Key (0=off)");
+            var onlyLabel = new Label("Print only (0=off)");
             onlyLabel.style.color = DebugxRuntimeConsoleStyle.TextColor;
             onlyLabel.style.fontSize = DebugxRuntimeConsoleStyle.FontSizeSmall;
             onlyLabel.style.marginRight = 6;
@@ -141,7 +141,7 @@ namespace DebugxLog.Console.Runtime
             DebugxProjectSettings settings = DebugxProjectSettings.Instance;
             if (settings != null && settings.members != null && settings.members.Length > 0)
             {
-                var membersTitle = new Label("Members");
+                var membersTitle = new Label("Print from");
                 membersTitle.style.color = DebugxRuntimeConsoleStyle.TextColor;
                 membersTitle.style.unityFontStyleAndWeight = FontStyle.Bold;
                 membersTitle.style.marginTop = 4;
@@ -179,7 +179,7 @@ namespace DebugxLog.Console.Runtime
             capRow.style.marginTop = 2;
             capRow.style.marginBottom = 2;
 
-            var capLabel = new Label("Capacity");
+            var capLabel = new Label("Logs to keep");
             capLabel.style.color = DebugxRuntimeConsoleStyle.TextColor;
             capLabel.style.fontSize = DebugxRuntimeConsoleStyle.FontSizeSmall;
             capLabel.style.marginRight = 6;
@@ -247,7 +247,7 @@ namespace DebugxLog.Console.Runtime
             titleRow.style.marginTop = 4;
             titleRow.style.marginLeft = 4;
 
-            var title = new Label("Log Files");
+            var title = new Label("Log files");
             title.style.color = DebugxRuntimeConsoleStyle.TextColor;
             title.style.unityFontStyleAndWeight = FontStyle.Bold;
             title.style.flexGrow = 1;
@@ -255,7 +255,7 @@ namespace DebugxLog.Console.Runtime
 
             if (recording)
             {
-                var copy = new Button(() => GUIUtility.systemCopyBuffer = directory) { name = "log-files-copy", text = "Copy Path" };
+                var copy = new Button(() => GUIUtility.systemCopyBuffer = directory) { name = "log-files-copy", text = "Copy path" };
                 StyleToolbarButton(copy);
                 titleRow.Add(copy);
             }

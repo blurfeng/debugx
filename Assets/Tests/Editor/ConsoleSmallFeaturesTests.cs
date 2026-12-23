@@ -73,11 +73,13 @@ namespace DebugxLog.Tests
             ToolbarButton button = Field<ToolbarButton>("_netButton");
             Assert.AreEqual("Net: All", button.text);
 
-            var expected = new[] { ("Net: S", NetTagFilterMode.Server, 1), ("Net: C", NetTagFilterMode.Client, 1), ("Net: All", NetTagFilterMode.All, 3) };
+            var expected = new[] { ("Server", NetTagFilterMode.Server, 1), ("Client", NetTagFilterMode.Client, 1), ("Net: All", NetTagFilterMode.All, 3) };
             foreach ((string text, NetTagFilterMode mode, int rows) in expected)
             {
                 Call("CycleNetTag");
                 Assert.AreEqual(text, button.text);
+                Assert.AreEqual(mode == NetTagFilterMode.All, button.style.color.keyword == StyleKeyword.Null,
+                    "coloured only while filtering");
                 Assert.AreEqual(mode, Store.Filter.Criteria.NetTagMode);
                 Assert.AreEqual(rows, Store.Rows.Count);
             }
@@ -85,9 +87,11 @@ namespace DebugxLog.Tests
             Call("CycleNetTag");
             Open();
             Assert.AreEqual(NetTagFilterMode.Server, Store.Filter.Criteria.NetTagMode);
-            Assert.AreEqual("Net: S", Field<ToolbarButton>("_netButton").text);
-            Call("ToggleLanguage");
-            Assert.AreEqual("网络:服务端", Field<ToolbarButton>("_netButton").text);
+            Assert.AreEqual("Server", Field<ToolbarButton>("_netButton").text);
+            Call("CycleNetTag");
+            Call("CycleNetTag");
+            SetLanguage(chinese: true);
+            Assert.AreEqual("网络:全部", Field<ToolbarButton>("_netButton").text);
         }
 
         [Test]
@@ -122,22 +126,22 @@ namespace DebugxLog.Tests
             for (int i = 0; i < 5; i++) Add(1);
             Call("ForceRefresh");
             Assert.AreEqual(DisplayStyle.Flex, Dropped.style.display.value);
-            Assert.AreEqual("Dropped logs: 3", Dropped.text);
-            Call("ToggleLanguage");
-            Assert.AreEqual("已丢弃 3 条日志", Dropped.text);
-            Call("ToggleLanguage");
+            Assert.AreEqual("Dropped the oldest 3 logs (keeps 2)", Dropped.text);
+            SetLanguage(chinese: true);
+            Assert.AreEqual("已丢弃 3 条最旧的日志（最多保留 2 条）", Dropped.text);
+            SetLanguage(chinese: false);
 
             // Dropped by the full queue. 队列满时丢弃的。
             FieldInfo queueDrops = typeof(DebugxLogCollector).GetField("_droppedByBackpressure", Private);
             Assert.IsNotNull(queueDrops);
             queueDrops.SetValue(Store.Collector, 4L);
             Call("ForceRefresh");
-            Assert.AreEqual("Dropped logs: 7", Dropped.text);
+            Assert.AreEqual("Dropped 7 logs", Dropped.text, "logs dropped on arrival aren't the oldest");
 
             // Kept with the logs across a domain reload / reopening. 随日志跨域重载、关窗保留。
             Store.Capacity = 100; // closing flushes pending native rows into the buffer. 关窗时会把待处理的原生行写进缓冲。
             Open();
-            Assert.AreEqual("Dropped logs: 7", Dropped.text);
+            Assert.AreEqual("Dropped 7 logs", Dropped.text);
 
             Call("ClearConsole");
             Assert.AreEqual(DisplayStyle.None, Dropped.style.display.value);

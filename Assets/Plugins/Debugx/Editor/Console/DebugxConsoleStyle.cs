@@ -1,3 +1,4 @@
+using UnityEditor;
 using UnityEngine;
 
 namespace DebugxLog.Console.Editor
@@ -114,6 +115,22 @@ namespace DebugxLog.Console.Editor
         public static readonly float DetailDividerThickness = 1f;
         /// <summary>Height (px) of the splitter's invisible drag grab-strip. Larger = easier to grab; smaller = closer to the 1px line. 分隔线不可见拖拽抓取条的高度（像素）。越大越好抓，越小越贴近细线。</summary>
         public static readonly float DetailDividerGrabSize = 5f;
+
+        // ---- Colours that follow the skin. 随皮肤变化的颜色。 ----
+        // They replace TimestampColor, HintColor, SearchErrorColor, ToolbarDividerColor and DetailDividerColor above, which
+        // stay only because they were public.
+        // 代替上面的 TimestampColor、HintColor、SearchErrorColor、ToolbarDividerColor、DetailDividerColor；那几个只因公开过而保留。
+        internal static Color SecondaryText => Skin(0xA2A2A2, 0x525252);
+        internal static Color ErrorText => Skin(0xFF7D72, 0xA01207);
+        internal static Color Separator => Skin(0x232323, 0x999999);
+        internal static Color FilteringText => Skin(0x7BAFFF, 0x0F5AA8); // a button whose filter hides logs. 过滤正在生效的按钮。
+        internal static Color LogIconTint => Skin(0xFFFFFF, 0x666666);
+
+        private static Color Skin(int dark, int light)
+        {
+            int rgb = EditorGUIUtility.isProSkin ? dark : light;
+            return new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 0xFF);
+        }
 
         // ---- Detail pane ----
         /// <summary>Extra bottom padding (px) added inside the detail scroll view so the last wrapped line fully clears the viewport when scrolled to the bottom (CalcHeight can under-measure wrapped content by up to ~a line). 详情滚动视图内额外的底部留白（像素），使滚到底时最后一折行完整露出（CalcHeight 对折行内容可能少算近一行）。</summary>

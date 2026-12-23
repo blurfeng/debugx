@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using DebugxLog.Editor;
 using UnityEditor;
@@ -84,6 +85,7 @@ namespace DebugxLog.Console.Editor
         private SearchError _shownSearchError; // the filter's state the search box was last updated for. 搜索框上次更新时过滤器的状态。
         private Label _droppedLabel; // "N logs dropped" above the list, hidden while N is 0. 列表上方的“已丢弃 N 条”，N 为 0 时隐藏。
         private long _droppedBaseline; // the store's drop counters at the last Clear. 上次清空时 store 的丢弃计数。
+        private long _droppedNewBaseline; // the part of it for logs dropped on arrival. 其中“新来就丢掉”的那部分。
         private long _shownDropped;
         private long Dropped => _store.Buffer.DroppedCount + _store.DroppedByBackpressure - _droppedBaseline;
         // Centered "No results for …" overlay shown over the list when an active search matches nothing.
@@ -106,15 +108,13 @@ namespace DebugxLog.Console.Editor
         private bool _clearOnPlay = true;
         private bool _clearOnRecompile = true;
         private bool _clearOnBuild = true;
-        private bool _chineseUi; // false = English (default). UI language, independent of system language. 默认英文，独立于系统语言。
 
         // Cached severity icons (loaded from the plugin Resources; shared by list rows and count buttons).
         // 缓存的严重级别图标（从插件 Resources 加载；列表行与计数按钮共用）。
         private Texture _iconLog, _iconWarn, _iconError;
         // Gray "_g" variants used on a count button when that severity's count is 0. 计数为 0 时计数按钮使用的灰色 "_g" 变体。
         private Texture _iconLogGray, _iconWarnGray, _iconErrorGray;
-
-        private string L(string cn, string en) => _chineseUi ? cn : en;
+        private Color _logIconTint = Color.white;
 
         private void OnEnable()
         {
@@ -122,6 +122,7 @@ namespace DebugxLog.Console.Editor
             // Unity carries private fields across a domain reload. The new store counts from 0, and nothing is selected in it.
             // 域重载会保留私有字段。新 store 从 0 计数，且没有选中项。
             _droppedBaseline = 0;
+            _droppedNewBaseline = 0;
             _memberRulesStale = true;
             _selectedIndex = -1;
             _detailCombinedText = string.Empty;
@@ -135,6 +136,7 @@ namespace DebugxLog.Console.Editor
             EditorApplication.playModeStateChanged += OnPlayModeChanged;
             CompilationPipeline.compilationStarted += OnCompilationStarted;
             DebugxProjectSettingsAsset.OnApplyTo += OnSettingsApplied;
+            DebugxEditorLanguage.Changed += ApplyLanguage;
             EnableCompileMirror();
         }
 
@@ -150,6 +152,7 @@ namespace DebugxLog.Console.Editor
             EditorApplication.playModeStateChanged -= OnPlayModeChanged;
             CompilationPipeline.compilationStarted -= OnCompilationStarted;
             DebugxProjectSettingsAsset.OnApplyTo -= OnSettingsApplied;
+            DebugxEditorLanguage.Changed -= ApplyLanguage;
             DisableCompileMirror();
             SavePrefs();
         }
@@ -174,6 +177,9 @@ namespace DebugxLog.Console.Editor
             _iconLogGray = Resources.Load<Texture2D>("Debugx/icon_info_g");
             _iconWarnGray = Resources.Load<Texture2D>("Debugx/icon_warning_g");
             _iconErrorGray = Resources.Load<Texture2D>("Debugx/icon_error_g");
+            // The plugin's info icon is near white, invisible on the light skin; Unity's own fallback has its light variant.
+            // 插件的信息图标接近白色，浅色皮肤下看不见；Unity 自带的回退图标本身有浅色版。
+            _logIconTint = _iconLog != null && _iconLog.name == "icon_info" ? DebugxConsoleStyle.LogIconTint : Color.white;
 
             VisualElement root = rootVisualElement;
             root.Add(BuildToolbar());
@@ -185,7 +191,7 @@ namespace DebugxLog.Console.Editor
             _droppedLabel.style.display = DisplayStyle.None;
             _droppedLabel.style.flexShrink = 0;
             _droppedLabel.style.paddingLeft = 6;
-            _droppedLabel.style.color = DebugxConsoleStyle.HintColor;
+            _droppedLabel.style.color = DebugxConsoleStyle.SecondaryText;
             _shownDropped = 0;
             root.Add(_droppedLabel);
 
@@ -201,7 +207,7 @@ namespace DebugxLog.Console.Editor
             // 拆分视图自带的浮动 dragline 在 StyleDetailDivider 里隐藏；其 anchor 仅作不可见的拖拽抓取条。
             VisualElement detailPane = BuildDetailPane();
             detailPane.style.borderTopWidth = DebugxConsoleStyle.DetailDividerThickness;
-            detailPane.style.borderTopColor = DebugxConsoleStyle.DetailDividerColor;
+            detailPane.style.borderTopColor = DebugxConsoleStyle.Separator;
             split.Add(detailPane);
 
             // Neutralize the split view's floating dragline + size its grab-strip; (re)applied on geometry changes because
@@ -320,7 +326,7 @@ namespace DebugxLog.Console.Editor
             // SearchRightSpace gives it from the counts on the right.
             // 搜索区左边缘的分隔细线（与其它工具栏分隔线同色同宽）。其宽度在 UpdateResponsive 里随搜索显隐切换，避免搜索隐藏时
             // 残留竖线。左内边距让搜索框与分隔线之间的留白，与右侧 SearchRightSpace 对称。
-            _searchContainer.style.borderLeftColor = DebugxConsoleStyle.ToolbarDividerColor;
+            _searchContainer.style.borderLeftColor = DebugxConsoleStyle.Separator;
             _searchContainer.style.paddingLeft = DebugxConsoleStyle.SearchRightSpace;
             _searchContainer.Add(_searchField);
             leftGroup.Add(_searchContainer);
@@ -436,7 +442,7 @@ namespace DebugxLog.Console.Editor
             _noResultsLabel.style.top = 0;
             _noResultsLabel.style.bottom = 0;
             _noResultsLabel.style.unityTextAlign = TextAnchor.MiddleCenter;
-            _noResultsLabel.style.color = DebugxConsoleStyle.HintColor;
+            _noResultsLabel.style.color = DebugxConsoleStyle.SecondaryText;
             _noResultsLabel.style.fontSize = ConsoleListUtil.NoResultsFontSize;
             _noResultsLabel.style.display = DisplayStyle.None;
             wrapper.Add(_noResultsLabel);
@@ -506,7 +512,9 @@ namespace DebugxLog.Console.Editor
 
             element.userData = index; // consumed by the row's context menu. 供该行右键菜单读取。
 
-            element.Q<Image>("icon").image = IconFor(e.LogType);
+            var icon = element.Q<Image>("icon");
+            icon.image = IconFor(e.LogType);
+            TintRowIcon(icon);
 
             var text = element.Q<IMGUIContainer>("text");
             var rt = (RowText)text.userData;
@@ -634,7 +642,7 @@ namespace DebugxLog.Console.Editor
                 s_rowLinesStyle = new GUIStyle(s_rowStyle) { alignment = TextAnchor.UpperLeft };
                 s_rowMeasureStyle = new GUIStyle(s_rowStyle) { richText = false, padding = new RectOffset() };
                 s_rowTimeStyle = new GUIStyle(s_rowMeasureStyle) { padding = s_rowStyle.padding };
-                s_rowTimeStyle.normal.textColor = DebugxConsoleStyle.TimestampColor;
+                s_rowTimeStyle.normal.textColor = DebugxConsoleStyle.SecondaryText;
                 s_rowLineHeight = s_rowMeasureStyle.CalcHeight(new GUIContent("A\nA"), 100f)
                     - s_rowMeasureStyle.CalcHeight(new GUIContent("A"), 100f);
                 ColorUtility.TryParseHtmlString("#" + ConsoleListUtil.SearchHighlightHex, out s_rowHighlightColor);
@@ -864,16 +872,16 @@ namespace DebugxLog.Console.Editor
             }
         }
 
-        // Right-click Copy All / Copy Stack for the current detail entry (reuses CopyEntries + L). 当前详情条目的右键 复制全部 / 复制堆栈（复用 CopyEntries + L）。
+        // Right-click copy menu of the current detail entry. 当前详情条目的右键复制菜单。
         private void ShowDetailContextMenu()
         {
             DebugxLogEntry e = _detailEntry;
             if (e == null) return;
             var menu = new GenericMenu();
-            menu.AddItem(new GUIContent(L("复制全部", "Copy All")), false,
+            menu.AddItem(new GUIContent(EditorText.CopyMessageAndStack), false,
                 () => CopyEntries(new List<DebugxLogEntry> { e }, withStack: true));
             if (!string.IsNullOrEmpty(e.StackTrace))
-                menu.AddItem(new GUIContent(L("复制堆栈", "Copy Stack")), false,
+                menu.AddItem(new GUIContent(EditorText.CopyStack), false,
                     () => EditorGUIUtility.systemCopyBuffer = StackTraceParser.StripHiddenFrames(e.StackTrace));
             menu.ShowAsContext();
         }
@@ -1084,6 +1092,7 @@ namespace DebugxLog.Console.Editor
 
             _selectedIndex = primaryIndex >= 0 ? primaryIndex : kept[0];
             _listView.SetSelectionWithoutNotify(kept);
+            TintRowIcons();
             // Primary was evicted but other rows survive: show the new primary's detail so it stays coherent.
             // 主选中被淘汰但其它行幸存：改显示新的主选中详情，保持一致。
             if (primaryIndex < 0)
@@ -1158,6 +1167,8 @@ namespace DebugxLog.Console.Editor
             // Gray "_g" icon when that severity's count is 0; colored icon otherwise (gray missing → keep colored).
             // 某类型计数为 0 时用灰色 "_g" 图标；否则用彩色（灰色缺失则保持彩色）。
             SetCountIcon(_logButton, s.LogCount, _iconLog, _iconLogGray);
+            Image logIcon = _logButton.Q<Image>("count-icon");
+            if (logIcon != null) logIcon.tintColor = _logIconTint;
             SetCountIcon(_warnButton, s.WarningCount, _iconWarn, _iconWarnGray);
             SetCountIcon(_errorButton, s.ErrorCount, _iconError, _iconErrorGray);
             UpdateDroppedLabel();
@@ -1170,9 +1181,11 @@ namespace DebugxLog.Console.Editor
             long dropped = Dropped;
             if (dropped == _shownDropped) return;
             _shownDropped = dropped;
-            _droppedLabel.text = L($"已丢弃 {dropped} 条日志", $"Dropped logs: {dropped}");
-            _droppedLabel.tooltip = L("自上次清空起丢弃的日志：缓冲已满时丢最旧的；日志来得太快时丢新来的。",
-                "Logs dropped since the last Clear: the oldest ones when the buffer is full, new ones when they arrive too fast.");
+            // "Oldest" is only true while the full buffer is all that dropped any. 只有全是缓冲满了丢的，才能说“最旧的”。
+            _droppedLabel.text = _store.DroppedByBackpressure > _droppedNewBaseline
+                ? EditorText.Dropped.Format(dropped)
+                : EditorText.DroppedOldest.Format(dropped, _store.Capacity);
+            _droppedLabel.tooltip = EditorText.DroppedTooltip;
             _droppedLabel.style.display = dropped > 0 ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
@@ -1196,33 +1209,27 @@ namespace DebugxLog.Console.Editor
 
         private void ApplyLanguage()
         {
-            _clearButton.text = L("清空", "Clear");
-            _clearDropdownButton.tooltip = L("清空时机选项", "Clear-on options");
-            _collapseToggle.text = L("折叠", "Collapse");
-            _errorPauseToggle.text = L("错误暂停", "Error Pause");
-            _memberNameLabel.text = L("成员", "Members");
-            _editorPanelToggle.text = L("编辑器", "Editor");
+            if (_clearButton == null) return; // not built yet. 界面还没建。
+            _clearButton.text = EditorText.Clear;
+            _clearDropdownButton.tooltip = EditorText.ClearOptions;
+            _collapseToggle.text = EditorText.Collapse;
+            _errorPauseToggle.text = EditorText.ErrorPause;
+            _memberNameLabel.text = EditorText.Members;
+            _editorPanelToggle.text = EditorText.EditorPanel;
             UpdateNetButtonText();
             BuildSearchMenu();
             UpdateSearchState();
             _shownDropped = -1; // re-localize. 重新本地化。
             UpdateDroppedLabel();
+            UpdateNoResultsLabel();
 
             ApplyToolbarLayout();
 
-            // The View options + language button now live in the Editor panel; re-localize it too when it's open.
-            // Deferred so a language-button click (which originates from a control inside the panel) doesn't rebuild the
-            // panel mid-event. 视图选项与语言按钮现位于 Editor 面板；面板打开时一并重建以本地化。延迟执行，避免语言按钮的
-            // 点击（来自面板内控件）在事件处理途中重建面板。
+            // The view options and the language live in the Editor panel; re-localize it too when it's open. Deferred, as the
+            // change can come from the language dropdown inside it. 视图选项与语言在 Editor 面板里；面板打开时一并重建。
+            // 延迟执行，因为改动可能就来自面板里的语言下拉。
             if (_editorPanelVisible && _editorPanel != null)
                 _editorPanel.schedule.Execute(RefreshEditorPanel);
-        }
-
-        private void ToggleLanguage()
-        {
-            _chineseUi = !_chineseUi;
-            SavePrefs();
-            ApplyLanguage();
         }
 
         // Fixed width per item (differs by language) + centered content, so all toolbar items align consistently.
@@ -1273,7 +1280,7 @@ namespace DebugxLog.Console.Editor
             UpdateResponsive();
         }
 
-        private float Wc(LangWidth w) => _chineseUi ? w.Cn : w.En;
+        private static float Wc(LangWidth w) => DebugxEditorLanguage.IsChinese ? w.Cn : w.En;
 
         // Fixed-width toolbar item with horizontally + vertically centered text.
         // 固定宽度的工具栏条目，文字水平 + 垂直居中。
@@ -1338,7 +1345,7 @@ namespace DebugxLog.Console.Editor
             el.style.borderBottomWidth = 0;
             el.style.borderRightWidth = 0;
             el.style.borderLeftWidth = DebugxConsoleStyle.ToolbarDividerWidth;
-            el.style.borderLeftColor = DebugxConsoleStyle.ToolbarDividerColor;
+            el.style.borderLeftColor = DebugxConsoleStyle.Separator;
         }
 
         // Style the Clear button + hairline divider + dropdown caret to read like the native console's Clear
@@ -1366,7 +1373,7 @@ namespace DebugxLog.Console.Editor
                 divider.style.top = Length.Percent(inset);
                 divider.style.bottom = Length.Percent(inset);
                 divider.style.width = DebugxConsoleStyle.ToolbarDividerWidth;
-                divider.style.backgroundColor = DebugxConsoleStyle.ToolbarDividerColor;
+                divider.style.backgroundColor = DebugxConsoleStyle.Separator;
             }
 
             if (arrow != null)
@@ -1490,7 +1497,7 @@ namespace DebugxLog.Console.Editor
         {
             if (_noResultsLabel == null) return;
             string hint = ConsoleListUtil.NoResultsText(_rows.Count, _criteria.Search);
-            _noResultsLabel.text = hint ?? string.Empty;
+            _noResultsLabel.text = hint != null ? EditorText.NoMatchingLogs : string.Empty;
             _noResultsLabel.style.display = hint != null ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
@@ -1505,6 +1512,7 @@ namespace DebugxLog.Console.Editor
             if (_store == null) return;
             _store.Clear();
             _droppedBaseline = _store.Buffer.DroppedCount + _store.DroppedByBackpressure;
+            _droppedNewBaseline = _store.DroppedByBackpressure;
             bool nativeCleared = NativeConsoleRedirect.ClearNativeIfEnabled(); // also resets the editor status-bar message. 同时重置编辑器状态栏文字。
             ResetNativeMirrorCursor();    // after the native clear above, so its remaining rows aren't mirrored again. 在上面的原生清空之后，使其剩余行不被再次镜像。
             // After the cursor reset, which notices a native clear made elsewhere. 在游标重置之后：它能察觉别处做的原生清空。
@@ -1519,6 +1527,7 @@ namespace DebugxLog.Console.Editor
         private void OnSelectionChanged(IEnumerable<object> _)
         {
             _selectedIndex = _listView.selectedIndex;
+            TintRowIcons();
             if (_selectedIndex >= 0 && _selectedIndex < _rows.Count)
                 UpdateDetail(_rows[_selectedIndex].Entry);
             else
@@ -1598,6 +1607,16 @@ namespace DebugxLog.Console.Editor
             }
         }
 
+        // A selected row's background is dark enough for the icon's own colour. 选中行的底色够深，图标用原色。
+        private void TintRowIcon(Image icon)
+        {
+            bool dim = _logIconTint != Color.white && icon.image == _iconLog // first: a large selection is slow to search. 先判断：选中很多行时查找慢。
+                && !(icon.parent.userData is int i && _listView.selectedIndices.Contains(i));
+            icon.tintColor = dim ? _logIconTint : Color.white;
+        }
+
+        private void TintRowIcons() => _listView.Query<Image>("icon").ForEach(TintRowIcon);
+
         // Load a severity icon from the plugin Resources, falling back to a built-in editor console icon when absent.
         // 从插件 Resources 加载严重级别图标，缺失时回退到内置编辑器控制台图标。
         private static Texture LoadSeverityIcon(string resourceName, string builtinName)
@@ -1658,7 +1677,6 @@ namespace DebugxLog.Console.Editor
                 if (EditorPrefs.GetBool(PrefPrefix + "ErrorPause", false)) NativeConsoleRedirect.ErrorPause = true;
                 DebugxStaticData.PrefsSetInt(errorPauseMoved, 1);
             }
-            _chineseUi = EditorPrefs.GetBool(PrefPrefix + "LangChinese", false); // default English. 默认英文。
             // Default to the field initializers (set in the ViewOptions partial) so changing those changes first-run defaults.
             // 默认取字段初始值（在 ViewOptions partial 里设定），改字段即改首次运行默认值。
             _showTimestamp = EditorPrefs.GetBool(PrefPrefix + "ShowTimestamp", _showTimestamp);
@@ -1681,7 +1699,6 @@ namespace DebugxLog.Console.Editor
             EditorPrefs.SetBool(PrefPrefix + "ClearOnPlay", _clearOnPlay);
             EditorPrefs.SetBool(PrefPrefix + "ClearOnRecompile", _clearOnRecompile);
             EditorPrefs.SetBool(PrefPrefix + "ClearOnBuild", _clearOnBuild);
-            EditorPrefs.SetBool(PrefPrefix + "LangChinese", _chineseUi);
             EditorPrefs.SetBool(PrefPrefix + "ShowTimestamp", _showTimestamp);
             EditorPrefs.SetBool(PrefPrefix + "StackScriptOnly", _stackScriptOnly);
             EditorPrefs.SetBool(PrefPrefix + "ShowFrame", _showFrame);

@@ -84,44 +84,35 @@ namespace DebugxLog.Editor
 
             GUILayoutEx.DebugxDefineMissingWarning();
 
-            EditorGUILayout.HelpBox(
-                DebugxStaticData.IsChineseSimplified
-                    ? "此处为项目设置，随项目提交、所有人共享：成员配置对所有人生效。\n下方的日志开关与日志输出选项是打包版本使用的值；在编辑器中，每个人以自己的 Preferences/Debugx 用户设置为准。"
-                    : "Project settings are committed with the project and shared by everyone: the member configuration applies to all.\nThe log switches and log output options below are the values builds use; in the editor, each person's own Preferences/Debugx user settings take effect.",
-                MessageType.Info);
+            EditorGUILayout.HelpBox(EditorText.ProjectSettingsNote, MessageType.Info);
 
             EditorGUILayout.BeginHorizontal();
 
             DebugxStaticDataEditor.AutoSave = GUILayoutEx.Toggle(
-                "Auto Save Asset",
-                DebugxStaticData.IsChineseSimplified
-                    ? "自动保存配置资源，自动保存时在修改内容时会有卡顿。"
-                    : "Automatically save configuration assets. There may be a lag during automatic saving when content is being modified.",
-                DebugxStaticDataEditor.AutoSave);
+                EditorText.AutoSave, EditorText.AutoSaveTooltip, DebugxStaticDataEditor.AutoSave);
             EditorGUI.BeginDisabledGroup(!HasUnsavedChanges);
-            if (GUILayoutEx.ButtonGreen("Save Asset", GUILayout.Width(ButtonWidth1))) 
+            if (GUILayout.Button(EditorText.Save, GUILayout.Width(ButtonWidth1)))
                 Apply();
             EditorGUI.EndDisabledGroup();
-            
-            GUILayout.FlexibleSpace(); // Push the Save Asset button to the left side. // 将 Save Asset 按钮推到左侧。
 
-            if (GUILayoutEx.ButtonRed("Reset to Default", GUILayout.Width(ButtonWidth3)))
+            GUILayout.FlexibleSpace(); // Push the Save button to the left side. // 将保存按钮推到左侧。
+
+            if (GUILayout.Button(EditorText.ResetSwitches, GUILayout.Width(ButtonWidth3))
+                && ConfirmDialog(EditorText.ResetSwitches, EditorText.ResetSwitchesConfirm))
             {
-                if (ConfirmDialog(
-                        "Reset To Default",
-                        "确认要重置到默认设置吗？\n重置并不会清空Member成员配置，仅将成员配置的部分字段重置。",
-                        "Are you sure you want to reset to the default settings?\nResetting will not clear the Member configurations; it will only reset certain fields within the member configurations."))
-                {
-                    Undo.RecordObject(SettingsAsset, "ResetToDefault");
-                    ResetProjectSettings();
-                    SaveCheck();
-                }
+                Undo.RecordObject(SettingsAsset, "ResetToDefault");
+                ResetProjectSettings();
+                SaveCheck();
             }
 
             EditorGUILayout.EndHorizontal();
 
+            // Only below the top row, whose checkbox sits next to its label. 只用于首行以下；首行的勾选框挨着自己的文字。
+            float labelWidth = EditorGUIUtility.labelWidth;
+            EditorGUIUtility.labelWidth = DebugxStaticDataEditor.LabelWidth;
+
             EditorGUILayout.Space();
-            EditorGUILayout.LabelField("Config Settings", GUIStyleEx.TitleStyle3);
+            EditorGUILayout.LabelField(EditorText.ConfigAsset, GUIStyleEx.TitleStyle3);
             EditorGUI.BeginDisabledGroup(true);
             EditorGUILayout.ObjectField("", SettingsAsset, typeof(DebugxProjectSettingsAsset), false);
             EditorGUI.EndDisabledGroup();
@@ -133,16 +124,16 @@ namespace DebugxLog.Editor
             BeginChangeCheck();
 
             EditorGUILayout.Space();
-            EditorGUILayout.LabelField("Toggle", GUIStyleEx.TitleStyle2);
+            EditorGUILayout.LabelField(EditorText.SwitchesAtStartup, GUIStyleEx.TitleStyle2);
 
             SettingsAsset.enableLogDefault = ToggleUndo(
-                "EnableLog Default", DebugxStaticData.ToolTipEnableLogDefault, SettingsAsset.enableLogDefault);
+                EditorText.PrintLogs, EditorText.TipEnableLog, SettingsAsset.enableLogDefault);
             SettingsAsset.enableLogMemberDefault = ToggleUndo(
-                "EnableLogMember Default", DebugxStaticData.ToolTipEnableLogMemberDefault, SettingsAsset.enableLogMemberDefault);
+                EditorText.PrintMemberLogs, EditorText.TipEnableLogMember, SettingsAsset.enableLogMemberDefault);
             SettingsAsset.allowUnregisteredMember = ToggleUndo(
-                "AllowUnregisteredMember", DebugxStaticData.ToolTipAllowUnregisteredMember, SettingsAsset.allowUnregisteredMember);
+                EditorText.AllowUnregistered, EditorText.TipAllowUnregistered, SettingsAsset.allowUnregisteredMember);
             SettingsAsset.logThisKeyMemberOnlyDefault = IntFieldUndo(
-                "LogThisKeyMemberOnly Default", DebugxStaticData.ToolTipLogThisKeyMemberOnlyDefault, SettingsAsset.logThisKeyMemberOnlyDefault);
+                EditorText.PrintOnlyOneMember, EditorText.TipPrintOnlyOneMember, SettingsAsset.logThisKeyMemberOnlyDefault);
 
             // Member configuration modification.
             // 成员配置修改。
@@ -153,53 +144,47 @@ namespace DebugxLog.Editor
             BeginChangeCheck();
 
             EditorGUILayout.Space();
-            EditorGUILayout.LabelField("Log Output", GUIStyleEx.TitleStyle2);
+            EditorGUILayout.LabelField(EditorText.LogFiles, GUIStyleEx.TitleStyle2);
             SettingsAsset.logOutput =
-                ToggleUndo("EnableLogOutput", DebugxStaticData.ToolTipLogOutput, SettingsAsset.logOutput);
+                ToggleUndo(EditorText.WriteLogFiles, EditorText.TipWriteLogFiles, SettingsAsset.logOutput);
             EditorGUI.BeginDisabledGroup(!SettingsAsset.logOutput);
-            SettingsAsset.enableLogStackTrace = ToggleUndo("EnableLogStackTrace",
-                DebugxStaticData.ToolTipEnableLogStackTrace, SettingsAsset.enableLogStackTrace);
-            SettingsAsset.enableWarningStackTrace = ToggleUndo("EnableWarningStackTrace",
-                DebugxStaticData.ToolTipEnableWarningStackTrace, SettingsAsset.enableWarningStackTrace);
-            SettingsAsset.enableErrorStackTrace = ToggleUndo("EnableErrorStackTrace",
-                DebugxStaticData.ToolTipEnableErrorStackTrace, SettingsAsset.enableErrorStackTrace);
-            SettingsAsset.recordAllNonDebugxLogs = ToggleUndo("RecordAllNonDebugxLogs",
-                DebugxStaticData.ToolTipRecordAllNonDebugxLogs, SettingsAsset.recordAllNonDebugxLogs);
+            SettingsAsset.enableLogStackTrace = ToggleUndo(EditorText.StackTraceLogs,
+                EditorText.TipStackTraceLogs, SettingsAsset.enableLogStackTrace);
+            SettingsAsset.enableWarningStackTrace = ToggleUndo(EditorText.StackTraceWarnings,
+                EditorText.TipStackTraceWarnings, SettingsAsset.enableWarningStackTrace);
+            SettingsAsset.enableErrorStackTrace = ToggleUndo(EditorText.StackTraceErrors,
+                EditorText.TipStackTraceErrors, SettingsAsset.enableErrorStackTrace);
+            SettingsAsset.recordAllNonDebugxLogs = ToggleUndo(EditorText.RecordNonDebugx,
+                EditorText.TipRecordNonDebugx, SettingsAsset.recordAllNonDebugxLogs);
             EditorGUI.EndDisabledGroup();
 
             EndChangeCheck();
 
+            EditorGUIUtility.labelWidth = labelWidth;
             EditorGUILayout.Space(16f);
         }
 
         private static void DrawMemberConfigSetting()
         {
             EditorGUILayout.Space();
-            EditorGUILayout.LabelField("Member Settings", GUIStyleEx.TitleStyle2);
+            EditorGUILayout.LabelField(EditorText.Members, GUIStyleEx.TitleStyle2);
 
             string duplicateKeys = DebugxProjectSettingsAssetEditor.DescribeDuplicateMemberKeys(SettingsAsset);
             if (duplicateKeys != null)
             {
-                EditorGUILayout.HelpBox(
-                    DebugxStaticData.IsChineseSimplified
-                        ? $"成员 Key 重复：{duplicateKeys}。共用 Key 的成员会显示成同一个成员、一起开关。请为每个成员设置不同的 Key（修好之前不会重新生成 DebugxLogger）。"
-                        : $"Duplicate member keys: {duplicateKeys}. Members sharing a key print as the same member and are toggled together. Give each member its own key (DebugxLogger is not regenerated until then).",
-                    MessageType.Error);
+                EditorGUILayout.HelpBox(EditorText.DuplicateKeys.Format(duplicateKeys), MessageType.Error);
             }
 
             _faMemberConfigSetting.Begin();
-            _faMemberConfigSetting.Header("Members");
+            _faMemberConfigSetting.Header(EditorText.MemberList);
 
             DebugxStaticDataEditor.FaMemberConfigSettingOpen = _faMemberConfigSetting.BeginFade();
             if (DebugxStaticDataEditor.FaMemberConfigSettingOpen)
             {
                 EditorGUILayout.BeginHorizontal();
                 EndChangeCheck(); // 将生成代码按钮操作排除在外。 // Exclude the generate code button operation.
-                if (GUILayout.Button(new GUIContent("Generate DebugxLogger Code",
-                        DebugxStaticData.IsChineseSimplified 
-                            ? "根据当前成员配置生成Debugx类代码，会覆盖原有代码文件。保存时也会自动生成代码，只有当成员和代码不匹配时才需要手动生成代码。"
-                            : "Generate DebugxLogger class code based on the current member configuration, which will overwrite the existing code file.\nCode generation also occurs upon saving; manual generation is only necessary when members and code do not match."
-                        ), EditorStyles.miniButtonLeft, GUILayout.Width(ButtonWidth3)))
+                if (GUILayout.Button(new GUIContent(EditorText.RegenerateLogger, EditorText.RegenerateLoggerTooltip),
+                        EditorStyles.miniButtonLeft, GUILayout.Width(ButtonWidth3)))
                 {
                     // 保存成功时也会重新生成代码。没成功保存时主动调用生成代码。
                     // Code will be regenerated when saved successfully. If saving fails, code generation is called proactively.
@@ -213,34 +198,20 @@ namespace DebugxLog.Editor
                 
                 GUILayout.FlexibleSpace();
                 
-                if (GUILayout.Button(new GUIContent(
-                        "Reset Members Part Config",
-                        DebugxStaticData.IsChineseSimplified
-                            ? "重置成员设置，仅会重置部分成员的配置到默认值。（重置内容：EnableDefault,MinLevelDefault,LogSignature,fadeAreaOpen）"
-                            : "Reset member settings; only some member configurations will be reset to default values.\n(Reset contents: EnableDefault, MinLevelDefault, LogSignature, fadeAreaOpen)"),
+                if (GUILayout.Button(new GUIContent(EditorText.ResetMemberSwitches, EditorText.ResetMemberSwitchesTooltip),
                         GUILayout.Width(ButtonWidth3)))
                 {
-                    if (ConfirmDialog(
-                            "Reset Members Part Config",
-                            "确认要重置所有成员的部分设置吗？",
-                            "Are you sure you want to reset partial settings for all members?"))
+                    if (ConfirmDialog(EditorText.ResetMemberSwitches, EditorText.ResetMemberSwitchesConfirm))
                     {
                         Undo.RecordObject(SettingsAsset, "ResetMembersPartConfig");
                         ResetProjectSettingsMembers();
                     }
                 }
 
-                if (GUILayout.Button(new GUIContent(
-                        "Adapt Color By Editor Skin",
-                        DebugxStaticData.IsChineseSimplified
-                            ? "颜色根据编辑器皮肤自动适应。在Dark暗皮肤时Log颜色会变亮，在Light亮皮肤时Log颜色会变暗。"
-                            : "Colors automatically adapt based on the editor skin. Log colors become brighter in Dark mode and darker in Light mode."),
+                if (GUILayout.Button(new GUIContent(EditorText.AdaptColors, EditorText.AdaptColorsTooltip),
                         GUILayout.Width(ButtonWidth3)))
                 {
-                    if (ConfirmDialog(
-                            "Adapt Color By Editor Skin",
-                            "确认要执行颜色根据编辑器皮肤自动适应吗？",
-                            "Are you sure you want to apply color adaptation based on the editor skin?"))
+                    if (ConfirmDialog(EditorText.AdaptColors, EditorText.AdaptColorsConfirm))
                     {
                         Undo.RecordObject(SettingsAsset, "AdaptColorByEditorSkin");
 
@@ -249,7 +220,7 @@ namespace DebugxLog.Editor
                 }
 
                 EditorGUILayout.EndHorizontal();
-                EditorGUILayout.HelpBox(DebugxStaticDataEditor.MinLevelNote, MessageType.None);
+                EditorGUILayout.HelpBox(EditorText.MinLevelNote, MessageType.None);
 
                 // Default members.
                 // 默认成员。
@@ -257,18 +228,11 @@ namespace DebugxLog.Editor
                 {
                     EditorGUILayout.Space();
                     EditorGUILayout.BeginHorizontal();
-                    EditorGUILayout.LabelField("Default", GUIStyleEx.TitleStyle3);
-                    if (GUILayoutEx.ButtonYellow(
-                            "Reset Default Members",
-                            DebugxStaticData.IsChineseSimplified
-                                ? "重置默认成员，这会重置默认成员的所有数据。"
-                                : "Reset the default members; this will reset all data of the default members.",
+                    EditorGUILayout.LabelField(EditorText.PresetMembers, GUIStyleEx.TitleStyle3);
+                    if (GUILayout.Button(new GUIContent(EditorText.RestorePresets, EditorText.RestorePresetsTooltip),
                             GUILayout.Width(ButtonWidth3)))
                     {
-                        if (ConfirmDialog(
-                                "Reset Default Members",
-                                "确认要重置所有默认成员吗？",
-                                "Are you sure you want to reset all default members?"))
+                        if (ConfirmDialog(EditorText.RestorePresets, EditorText.RestorePresetsConfirm))
                         {
                             Undo.RecordObject(SettingsAsset, "ResetDefaultMembers");
                             SettingsAsset.ResetMembers(true, false);
@@ -306,9 +270,9 @@ namespace DebugxLog.Editor
                 EditorGUILayout.Space();
                 EditorGUILayout.BeginHorizontal();
                 
-                EditorGUILayout.LabelField("Custom Members", GUIStyleEx.TitleStyle3);
+                EditorGUILayout.LabelField(EditorText.CustomMembers, GUIStyleEx.TitleStyle3);
                 
-                if (GUILayoutEx.ButtonGreen("Add Member", GUILayout.Width(ButtonWidth3)))
+                if (GUILayout.Button(EditorText.AddMember, GUILayout.Width(ButtonWidth3)))
                 {
                     Undo.RecordObject(SettingsAsset, "AddMember");
 
@@ -328,17 +292,10 @@ namespace DebugxLog.Editor
                 
                 GUILayout.FlexibleSpace();
                 
-                if (GUILayoutEx.ButtonYellow(
-                        "Automatically Reassign Colors",
-                        DebugxStaticData.IsChineseSimplified
-                            ? "自动重分配所有自定义成员的颜色，颜色将根据成员数量平均分配。"
-                            : "Automatically reassign colors for all custom members; colors will be evenly distributed based on the number of members.",
+                if (GUILayout.Button(new GUIContent(EditorText.ReassignColors, EditorText.ReassignColorsTooltip),
                         GUILayout.Width(ButtonWidth3)))
                 {
-                    if (ConfirmDialog(
-                            "Automatically Reassign Colors",
-                            "确认要重分配所有自定义成员的颜色吗？",
-                            "Are you sure you want to reassign colors for all custom members?"))
+                    if (ConfirmDialog(EditorText.ReassignColors, EditorText.ReassignColorsConfirm))
                     {
                         Undo.RecordObject(SettingsAsset, "AutomaticallyReassignColors");
                         ColorDispenser.AutomaticallyReassignColors();
@@ -370,11 +327,8 @@ namespace DebugxLog.Editor
                         faTemp.Header(string.IsNullOrEmpty(mInfo.signature) ? $"Member {mInfo.key}" : mInfo.signature, 320);
                         GUILayout.FlexibleSpace(); // Push the button to the right side. // 将按钮推到右侧。
                         string memberName = string.IsNullOrEmpty(mInfo.signature) ? $"Member {mInfo.key}" : mInfo.signature;
-                        if (GUILayoutEx.ButtonRed("Delete Member", GUILayout.Width(ButtonWidth1))
-                            && ConfirmDialog(
-                                "Delete Member",
-                                $"确认要删除成员 {memberName} 吗？它在 DebugxLogger 中的方法会被删除，调用这些方法的代码将无法编译。",
-                                $"Delete member {memberName}? Its DebugxLogger methods are removed, so code that calls them will no longer compile."))
+                        if (GUILayoutEx.ButtonRed(EditorText.DeleteMember, GUILayout.Width(ButtonWidth1))
+                            && ConfirmDialog(EditorText.DeleteMember, EditorText.DeleteMemberConfirm.Format(memberName)))
                         {
                             removeIndex = i;
                         }
@@ -426,16 +380,8 @@ namespace DebugxLog.Editor
         private static void DrawMemberRules()
         {
             EditorGUILayout.Space();
-            EditorGUILayout.LabelField("Member Rules", GUIStyleEx.TitleStyle2);
-            EditorGUILayout.HelpBox(
-                DebugxStaticData.IsChineseSimplified
-                    ? "把不是 Debugx 打印的日志（第三方插件、引擎、Debug.Log）在 Debugx Console 里归入成员，从上往下取第一条匹配的。区分大小写，修改只影响之后的日志。\n"
-                      + "Text Start：日志文本的开头。Namespace：打印日志的代码的命名空间，含子命名空间。Assembly：所在的程序集，不带 .dll。后两种需要日志有堆栈。\n"
-                      + "只影响 Debugx Console 的显示与过滤，成员的打印开关、最低级别和日志文件管不到这些日志。"
-                    : "Put logs not printed by Debugx (third-party plugins, the engine, Debug.Log) under a member in the Debugx Console; the first match from the top wins. Case-sensitive. Changes only affect later logs.\n"
-                      + "Text Start: the start of the log's text. Namespace: the namespace of the code that logged, child namespaces included. Assembly: its assembly, without .dll. The last two need the log to have a stack trace.\n"
-                      + "This only affects display and filtering in the Debugx Console: the members' switches, their minimum levels and the log file don't apply to these logs.",
-                MessageType.Info);
+            EditorGUILayout.LabelField(EditorText.MemberRules, GUIStyleEx.TitleStyle2);
+            EditorGUILayout.HelpBox(EditorText.MemberRulesNote, MessageType.Info);
 
             if (_memberRules == null || _memberRules.serializedProperty.serializedObject.targetObject != SettingsAsset)
             {
@@ -457,11 +403,7 @@ namespace DebugxLog.Editor
             for (int i = 0; i < _memberRules.serializedProperty.arraySize; i++)
             {
                 if (RuleWorks(_memberRules.serializedProperty.GetArrayElementAtIndex(i))) continue;
-                EditorGUILayout.HelpBox(
-                    DebugxStaticData.IsChineseSimplified
-                        ? "标红的规则不生效：匹配内容为空，或成员已被删除。"
-                        : "The rules in red have no effect: the text is empty, or the member was deleted.",
-                    MessageType.Warning);
+                EditorGUILayout.HelpBox(EditorText.RulesWithoutEffect, MessageType.Warning);
                 break;
             }
 
@@ -498,7 +440,7 @@ namespace DebugxLog.Editor
 
         private static (Rect Type, Rect Match, Rect Member) RuleColumns(Rect rect)
         {
-            const float typeWidth = 100f, memberWidth = 150f, gap = 4f;
+            const float typeWidth = 120f, memberWidth = 150f, gap = 4f;
             rect.height = EditorGUIUtility.singleLineHeight;
             return (new Rect(rect.x, rect.y, typeWidth, rect.height),
                 new Rect(rect.x + typeWidth + gap, rect.y, rect.width - typeWidth - memberWidth - gap * 2, rect.height),
@@ -509,10 +451,15 @@ namespace DebugxLog.Editor
         {
             rect.xMin += ReorderableList.Defaults.dragHandleWidth - ReorderableList.Defaults.padding;
             (Rect type, Rect match, Rect member) = RuleColumns(rect);
-            EditorGUI.LabelField(type, "Type");
-            EditorGUI.LabelField(match, "Match");
-            EditorGUI.LabelField(member, "Member");
+            EditorGUI.LabelField(type, EditorText.RuleType);
+            EditorGUI.LabelField(match, EditorText.RuleMatch);
+            EditorGUI.LabelField(member, EditorText.RuleMember);
         }
+
+        private static readonly int[] RuleTypes =
+        {
+            (int)DebugxMemberRuleType.TextStart, (int)DebugxMemberRuleType.Namespace, (int)DebugxMemberRuleType.Assembly,
+        };
 
         private static void DrawMemberRule(Rect rect, int index, bool isActive, bool isFocused)
         {
@@ -525,13 +472,17 @@ namespace DebugxLog.Editor
             int[] keys = _ruleMemberKeys;
             if (System.Array.IndexOf(keys, key.intValue) < 0)
             {
-                ArrayUtility.Add(ref names, new GUIContent(DebugxStaticData.IsChineseSimplified ? $"[{key.intValue}] 已删除" : $"[{key.intValue}] deleted"));
+                ArrayUtility.Add(ref names, new GUIContent(EditorText.RuleDeletedMember.Format(key.intValue)));
                 ArrayUtility.Add(ref keys, key.intValue);
             }
 
             bool works = RuleWorks(rule);
             if (!works) GUIUtilityEx.PushTintBg(Color.red);
-            EditorGUI.PropertyField(type, rule.FindPropertyRelative(nameof(DebugxMemberRuleAsset.type)), GUIContent.none);
+            var typeNames = new[]
+            {
+                new GUIContent(EditorText.RuleTextStart), new GUIContent(EditorText.RuleNamespace), new GUIContent(EditorText.RuleAssembly),
+            };
+            EditorGUI.IntPopup(type, rule.FindPropertyRelative(nameof(DebugxMemberRuleAsset.type)), typeNames, RuleTypes, GUIContent.none);
             // Delayed: with Auto Save on, every change writes the asset. 延迟提交：开着自动保存时，每次改动都会写资源。
             EditorGUI.DelayedTextField(match, rule.FindPropertyRelative(nameof(DebugxMemberRuleAsset.match)), GUIContent.none);
             EditorGUI.IntPopup(member, key, names, keys, GUIContent.none);
@@ -552,15 +503,11 @@ namespace DebugxLog.Editor
 
         private static void DrawMemberInfo(ref DebugxMemberInfoAsset mInfo, bool lockSignature = false, bool lockKey = false)
         {
-            mInfo.enableDefault = ToggleUndo(
-                "Enable Default",
-                DebugxStaticData.IsChineseSimplified
-                    ? "是否开启，在运行时也可通过DebugxConsole动态改变开关。"
-                    : "Whether to enable; the switch can also be dynamically changed via DebugxConsole at runtime.",
-                mInfo.enableDefault);
+            mInfo.enableDefault = ToggleUndo(EditorText.Print, EditorText.TipPrint, mInfo.enableDefault);
 
-            var minLevelNew = (DebugxLogLevel)EditorGUILayout.EnumPopup(
-                new GUIContent("Min Level Default", DebugxStaticDataEditor.MinLevelNote), mInfo.minLevelDefault);
+            var minLevelNew = (DebugxLogLevel)EditorGUILayout.IntPopup(
+                new GUIContent(EditorText.LowestLevel, EditorText.TipLowestLevel + "\n" + EditorText.MinLevelNote),
+                (int)mInfo.minLevelDefault, DebugxStaticDataEditor.LevelNames, DebugxStaticDataEditor.LevelValues);
             if (minLevelNew != mInfo.minLevelDefault)
             {
                 Undo.RecordObject(SettingsAsset, "DebugxSettingsProvider Min Level Set");
@@ -570,7 +517,7 @@ namespace DebugxLog.Editor
             //signature. //签名。
             EditorGUI.BeginDisabledGroup(lockSignature);
             string signatureNew = EditorGUILayout.DelayedTextField(
-                new GUIContent("Signature", DebugxStaticData.IsChineseSimplified ? "成员签名" : "Member signature"),
+                new GUIContent(EditorText.Name, EditorText.TipName),
                 mInfo.signature);
             if (signatureNew != mInfo.signature)
             {
@@ -582,17 +529,11 @@ namespace DebugxLog.Editor
             }
 
             EditorGUI.EndDisabledGroup();
-            mInfo.logSignature = ToggleUndo("LogSignature",
-                DebugxStaticData.IsChineseSimplified ? "是否打印签名" : "Whether to print the signature", mInfo.logSignature);
+            mInfo.logSignature = ToggleUndo(EditorText.WriteName, EditorText.TipWriteName, mInfo.logSignature);
 
             // Print key. // 打印密钥。
             EditorGUI.BeginDisabledGroup(lockKey);
-            int changeKey = EditorGUILayout.DelayedIntField(new GUIContent(
-                    "Key",
-                    DebugxStaticData.IsChineseSimplified
-                        ? "成员信息密钥，在效用Debugx.Logx()方法时使用。"
-                        : "Member info key, used when calling the Debugx.Logx() method."),
-                mInfo.key);
+            int changeKey = EditorGUILayout.DelayedIntField(new GUIContent(EditorText.Key, EditorText.TipKey), mInfo.key);
             if (changeKey != mInfo.key)
             {
                 if (changeKey <= 0) changeKey = 1;
@@ -619,15 +560,11 @@ namespace DebugxLog.Editor
 
             EditorGUI.EndDisabledGroup();
 
-            mInfo.header = TextFieldUndo("Header", "头部信息，在答应log时打印在头部", mInfo.header);
+            mInfo.header = TextFieldUndo(EditorText.HeaderText, EditorText.TipHeaderText, mInfo.header);
 
             EditorGUILayout.BeginHorizontal();
-            mInfo.color = ColorFieldUndo("Color", "Log颜色", mInfo.color);
-            if (GUILayout.Button(new GUIContent(
-                        "Adapt Color",
-                        DebugxStaticData.IsChineseSimplified
-                            ? "颜色根据编辑器皮肤自动适应。在Dark暗皮肤时Log颜色会变亮，在Light亮皮肤时Log颜色会变暗。"
-                            : "Colors automatically adapt based on the editor skin. In Dark mode, log colors become brighter; in Light mode, log colors become darker."),
+            mInfo.color = ColorFieldUndo(EditorText.MemberColor, EditorText.TipMemberColor, mInfo.color);
+            if (GUILayout.Button(new GUIContent(EditorText.AdaptColor, EditorText.AdaptColorTooltip),
                     GUILayout.Width(ButtonWidth1)))
             {
                 Undo.RecordObject(SettingsAsset, "AdaptColor Single");
@@ -796,14 +733,11 @@ namespace DebugxLog.Editor
         }
 
         /// <summary>
-        /// Unified bilingual confirmation dialog (Ok/Cancel).
-        /// 统一的双语确认对话框（Ok/Cancel）。
+        /// Confirmation dialog (OK / Cancel) in the interface language.
+        /// 按界面语言显示的确认对话框（确定 / 取消）。
         /// </summary>
-        private static bool ConfirmDialog(string title, string cnMessage, string enMessage)
-        {
-            return EditorUtility.DisplayDialog(
-                title, DebugxStaticData.IsChineseSimplified ? cnMessage : enMessage, "Ok", "Cancel");
-        }
+        private static bool ConfirmDialog(string title, string message) =>
+            EditorUtility.DisplayDialog(title.TrimEnd('…'), message, EditorText.Ok, EditorText.Cancel);
 
         #region MemberInfo
 
