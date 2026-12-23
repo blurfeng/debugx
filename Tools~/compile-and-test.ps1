@@ -58,22 +58,22 @@ $marker = '.debugx-verify'
 $alwaysAssemblies = 'Debugx', 'Debugx.Editor', 'DebugxLog.Console', 'Debugx.Tests.Editor'
 $debugxAssemblies = 'DebugxLog.Console.Runtime.UI', 'Debugx.Tests.PlayMode'
 
-# Two projects per version (key = folder suffix), so the compile without DEBUG_X runs alongside the DEBUG_X steps instead
-# of ahead of them. The tests stay in the DEBUG_X project: they need its compile first.
-# 每个版本两个工程（键是目录后缀）：不定义 DEBUG_X 的编译与 DEBUG_X 的几步并行，不用排在前面。测试依赖 DEBUG_X 的编译，留在同一个工程。
+# Three projects per version (key = folder suffix), so the tests and the two compiles (each followed by its build) don't
+# wait for each other. The two test runs share one: the first compiles it with DEBUG_X, which the second needs too.
+# 每个版本三个工程（键是目录后缀）：跑测与两种编译（各自接着打包）互相不用等。两种测试共用一个：先跑的那个会带 DEBUG_X 编译，后一个也用得上。
 $groups = [ordered]@{
     '-nodefine' = @(
         @{ Id = 'compile-nodefine'; Name = '编译（无 DEBUG_X）'; Define = $false }
     )
-    '' = @(
+    '-build' = @(
         @{ Id = 'compile-debugx'; Name = '编译（DEBUG_X）'; Define = $true }
-        @{ Id = 'editmode'; Name = 'EditMode'; Platform = 'EditMode' }
+    )
+    '' = @(
+        @{ Id = 'editmode'; Name = 'EditMode'; Platform = 'EditMode'; Define = $true }
         @{ Id = 'playmode'; Name = 'PlayMode'; Platform = 'PlayMode' }
     )
 }
 if ($Build) {
-    # The DEBUG_X build has a project of its own, so it doesn't wait for the tests. DEBUG_X 的打包单独用一个工程，不用等跑测。
-    $groups['-build'] = @()
     foreach ($suffix in '-nodefine', '-build') {
         $define = $suffix -eq '-build'
         $label = if ($define) { 'DEBUG_X' } else { '无 DEBUG_X' }
