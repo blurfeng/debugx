@@ -278,7 +278,7 @@ Click **Editor** in the toolbar to expand it. This panel gathers the view option
 <!-- Screenshot placeholder: editor Console with the Editor panel expanded (view options + overlay enable toggle + runtime switches + test toggles + language) -->
 
 ### In-Game Runtime Overlay
-`DebugxRuntimeConsole` is a UI Toolkit-based in-game log overlay for viewing logs directly on device / in builds. It is **off** by default and auto-creates only when the following conditions are met:
+`DebugxRuntimeConsole` is a UI Toolkit-based in-game log overlay for viewing logs directly on device / in builds. It is **off** by default and auto-creates at startup only when the following conditions are met (it can also be [opened mid-run](#opening-mid-run-and-blocking-game-input)):
 
 1. The project has the `DEBUG_X` macro. The overlay's assembly `DebugxLog.Console.Runtime.UI` only compiles when the macro is present, and the Console's shared layer `DebugxLog.Console` only compiles in the Editor or when the macro is present, so a release build without the macro carries no Console code.
 2. The runtime-overlay switch `DebugxStaticData.RuntimeConsoleEnabled` is enabled (off by default):
@@ -293,7 +293,7 @@ Click **Editor** in the toolbar to expand it. This panel gathers the view option
 Once the conditions are met, the overlay auto-creates after the first scene loads (`DontDestroyOnLoad`), hidden by default. **How to summon / dismiss:**
 - Desktop: press the **backquote key** (`` ` `` / `BackQuote`).
 - Touch: **tap with three fingers** simultaneously on the screen.
-- Universal: the floating **Debugx** button in the corner of the screen; or call `DebugxRuntimeConsole.SetVisible(true/false)` (namespace `DebugxLog.Console.Runtime`) in your game code to bind your own gesture / hotkey. This class only exists when `DEBUG_X` is defined, so wrap the call in `#if DEBUG_X`, or the project stops compiling once the macro is removed.
+- Universal: the floating **Debugx** button in the corner of the screen; or call `DebugxRuntimeConsole.SetVisible(true/false)` (namespace `DebugxLog.Console.Runtime`) in your game code to bind your own gesture / hotkey; `SetVisible(true)` creates the overlay first when there is none. This class only exists when `DEBUG_X` is defined, so wrap the call in `#if DEBUG_X`, or the project stops compiling once the macro is removed.
 
 > [!NOTE]
 > The backquote key and three-finger gesture work with both the legacy **Input Manager** and the new **Input System**. If your project only enables the new Input System, the scene needs an `EventSystem` (with an Input System UI Input Module); otherwise the overlay's buttons don't receive clicks.
@@ -314,6 +314,37 @@ The overlay's features are largely the same as the editor version (adapted for t
 
 > [!TIP]
 > The runtime overlay's ring buffer defaults to 4000 entries; change it under **Settings** > `Capacity` (applies on Enter).
+
+#### Opening Mid-Run and Blocking Game Input
+When there is no overlay yet, `DebugxRuntimeConsole.SetVisible(true)` creates it and then shows it, without a restart and whatever `RuntimeConsoleEnabled` says (the setting isn't changed; it only decides whether the overlay is created at startup). **Logs from before it was created were not captured and are not in the overlay**; to see the logs of the startup, have it created at startup with `RuntimeConsoleEnabled`.
+
+`DebugxRuntimeConsole.IsVisible` tells whether the panel is open, and the `VisibilityChanged` event is raised with the new value each time it changes, however the panel was opened or closed; disabling or destroying the overlay counts as closing. For example, to block the game's input while the panel is open:
+
+```csharp
+using UnityEngine;
+#if DEBUG_X
+using DebugxLog.Console.Runtime;
+#endif
+
+public class BlockInputWhileConsoleOpen : MonoBehaviour
+{
+    public Behaviour gameInput; // the component that reads the game input
+
+#if DEBUG_X
+    private void OnEnable()
+    {
+        DebugxRuntimeConsole.VisibilityChanged += OnConsoleVisibility;
+        OnConsoleVisibility(DebugxRuntimeConsole.IsVisible); // it may be open already
+    }
+
+    private void OnDisable() => DebugxRuntimeConsole.VisibilityChanged -= OnConsoleVisibility; // a static event: always unsubscribe
+
+    private void OnConsoleVisibility(bool visible) => gameInput.enabled = !visible;
+#endif
+}
+```
+
+If your code is in an asmdef of its own, reference `DebugxLog.Console.Runtime.UI`.
 
 ## 🧩 DebugxManager
 `DebugxManager` is **created automatically** at runtime and usually needs no manual management. Its main job is to handle `LogOutput` operations (start/stop recording, set the output path, etc.).  

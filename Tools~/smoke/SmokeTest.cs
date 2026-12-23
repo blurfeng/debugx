@@ -58,8 +58,18 @@ public class SmokeTest : MonoBehaviour
 #if DEBUG_X
         DebugxRuntimeConsole.SetVisible(true);
         yield return new WaitForSecondsRealtime(0.5f);
-        try { CheckConsole(); }
+        try { CheckConsole("awake", "log", "warning", "error", "context", "thread", "bare"); }
         catch (Exception e) { Problem("console check threw " + e); }
+
+        // Off, as in a new build: SetVisible creates the console itself. 关着（新打的包就是这样）：SetVisible 自己创建。
+        DebugxStaticData.RuntimeConsoleEnabled = false;
+        DestroyImmediate(GameObject.Find("DebugxRuntimeConsole"));
+        DebugxRuntimeConsole.SetVisible(true);
+        if (!DebugxRuntimeConsole.IsVisible) Problem("SetVisible(true) did not open the console");
+        Debugx.Log(-1, "SMOKE-late");
+        yield return new WaitForSecondsRealtime(0.5f);
+        try { CheckConsole("late"); }
+        catch (Exception e) { Problem("console check after SetVisible threw " + e); }
 #endif
         lock (s_problems)
         {
@@ -70,7 +80,7 @@ public class SmokeTest : MonoBehaviour
     }
 
 #if DEBUG_X
-    private static void CheckConsole()
+    private static void CheckConsole(params string[] marks)
     {
         GameObject console = GameObject.Find("DebugxRuntimeConsole");
         if (console == null) { Problem("the in-game console was not created"); return; }
@@ -80,7 +90,7 @@ public class SmokeTest : MonoBehaviour
         if (!(list.worldBound.height > 0)) Problem("the console list is not displayed: " + list.worldBound);
 
         List<string> rows = list.itemsSource.Cast<CollapsedRow>().Select(row => row.Entry.PlainText).ToList();
-        foreach (string mark in new[] { "awake", "log", "warning", "error", "context", "thread", "bare" })
+        foreach (string mark in marks)
             if (!rows.Any(text => text.Contains("SMOKE-" + mark))) Problem("the console did not receive SMOKE-" + mark);
     }
 #endif

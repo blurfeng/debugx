@@ -278,7 +278,7 @@ Debugx 内置了几个固定的预设成员，它们的 Key 已保留，请勿�
 <!-- 截图占位：编辑器 Console 展开 Editor 面板（视图选项 + 启用叠层开关 + 运行时开关 + 测试开关 + 语言） -->
 
 ### 游戏内运行时叠层
-`DebugxRuntimeConsole` 是基于 UI Toolkit 的游戏内日志叠层，可在真机 / 打包版本中直接查看日志。它默认**关闭**，需满足以下条件才会自动创建：
+`DebugxRuntimeConsole` 是基于 UI Toolkit 的游戏内日志叠层，可在真机 / 打包版本中直接查看日志。它默认**关闭**，满足以下条件才会在启动时自动创建（也可以[在运行中打开](#运行中打开与屏蔽游戏输入)）：
 
 1. 项目已添加 `DEBUG_X` 宏。叠层的程序集 `DebugxLog.Console.Runtime.UI` 只在有宏时编译，Console 的共享层 `DebugxLog.Console` 只在编辑器里或有宏时编译，所以不定义宏的正式包里没有 Console 的代码。
 2. 已启用运行时叠层开关 `DebugxStaticData.RuntimeConsoleEnabled`（默认关闭）：
@@ -293,7 +293,7 @@ Debugx 内置了几个固定的预设成员，它们的 Key 已保留，请勿�
 满足条件后，叠层会在首个场景加载后自动创建（`DontDestroyOnLoad`），默认隐藏。**唤出 / 收起方式：**
 - 桌面端：按**反引号键**（`` ` `` / `BackQuote`）。
 - 触屏端：**三指同时点击**屏幕。
-- 通用：屏幕角落的悬浮 **Debugx** 按钮；或在游戏代码中调用 `DebugxRuntimeConsole.SetVisible(true/false)`（命名空间 `DebugxLog.Console.Runtime`）绑定你自己的手势 / 热键。这个类只在有 `DEBUG_X` 宏时存在，调用处要包在 `#if DEBUG_X` 里，否则去掉宏后编译不过。
+- 通用：屏幕角落的悬浮 **Debugx** 按钮；或在游戏代码中调用 `DebugxRuntimeConsole.SetVisible(true/false)`（命名空间 `DebugxLog.Console.Runtime`）绑定你自己的手势 / 热键，还没有叠层时 `SetVisible(true)` 会先创建。这个类只在有 `DEBUG_X` 宏时存在，调用处要包在 `#if DEBUG_X` 里，否则去掉宏后编译不过。
 
 > [!NOTE]
 > 反引号键与三指手势在旧版 **Input Manager** 与新 **Input System** 下都可用。若项目只启用了新 Input System，场景里需要有一个 `EventSystem`（带 Input System UI Input Module），否则叠层上的按钮收不到点击。
@@ -314,6 +314,37 @@ Debugx 内置了几个固定的预设成员，它们的 Key 已保留，请勿�
 
 > [!TIP]
 > 运行时叠层的环形缓冲默认容量为 4000 条，可在 **Settings** 弹层的 `Capacity` 中调整（按回车生效）。
+
+#### 运行中打开与屏蔽游戏输入
+`DebugxRuntimeConsole.SetVisible(true)` 在还没有叠层时会先创建再显示，不用重启，也不管 `RuntimeConsoleEnabled` 是什么值（不会改它，它只决定启动时是否自动创建）。**创建之前的日志没有采集，叠层里看不到**；要看启动阶段的日志，请用 `RuntimeConsoleEnabled` 让它在启动时就创建。
+
+`DebugxRuntimeConsole.IsVisible` 表示面板是否开着；`VisibilityChanged` 事件在它每次变化时触发，参数是新值。不论用哪种方式开关都会触发，叠层被停用或销毁也算关上。例如面板开着时屏蔽游戏输入：
+
+```csharp
+using UnityEngine;
+#if DEBUG_X
+using DebugxLog.Console.Runtime;
+#endif
+
+public class BlockInputWhileConsoleOpen : MonoBehaviour
+{
+    public Behaviour gameInput; // 读取游戏输入的组件
+
+#if DEBUG_X
+    private void OnEnable()
+    {
+        DebugxRuntimeConsole.VisibilityChanged += OnConsoleVisibility;
+        OnConsoleVisibility(DebugxRuntimeConsole.IsVisible); // 订阅之前可能已经打开
+    }
+
+    private void OnDisable() => DebugxRuntimeConsole.VisibilityChanged -= OnConsoleVisibility; // 静态事件，必须退订
+
+    private void OnConsoleVisibility(bool visible) => gameInput.enabled = !visible;
+#endif
+}
+```
+
+你的代码若在自己的 asmdef 里，需引用 `DebugxLog.Console.Runtime.UI`。
 
 ## 🧩 DebugxManager 管理器
 `DebugxManager` 在游戏运行时**自动创建**，通常无需手动管理。它的主要职责是处理 `LogOutput` 相关操作（启动 / 结束记录、设置输出路径等）。  

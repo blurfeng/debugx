@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -19,14 +20,14 @@ namespace DebugxLog.Console.Runtime
     /// (<c>DebugxLog.Console</c>) and are reused unchanged. Editor-only powers (source navigation, Error Pause,
     /// Clear-on-Recompile) are absent by design; the runtime degrades to text-only stack frames.
     ///
-    /// It self-mounts at play start (DEBUG_X only) onto a DontDestroyOnLoad GameObject carrying a <see cref="UIDocument"/>
-    /// whose <see cref="PanelSettings"/> is loaded from <c>Resources/Console</c>. The panel starts hidden behind a small
-    /// floating button; the backquote key toggles it on desktop.
+    /// It self-mounts at play start, or when the game calls <see cref="SetVisible"/> (DEBUG_X only), onto a
+    /// DontDestroyOnLoad GameObject carrying a <see cref="UIDocument"/> whose <see cref="PanelSettings"/> is loaded from
+    /// <c>Resources/Console</c>. The panel starts hidden behind a small floating button; the backquote key toggles it on desktop.
     ///
     /// 运行时、设备端的 Debugx Console：一个 Runtime-UIToolkit 日志查看器，驱动与 Editor 版 Console
     /// （<c>DebugxConsoleWindow</c>）相同的共享 <see cref="DebugxLogStore"/>。本类只有显示层——采集/缓冲/过滤/折叠/搜索/统计
     /// 都在共享模型层（<c>DebugxLog.Console</c>）里原样复用。Editor 专属能力（源码跳转、错误暂停、重编译清空）按设计缺省；
-    /// 运行时降级为仅文本堆栈。游戏启动时自挂载（仅 DEBUG_X），挂到带 <see cref="UIDocument"/> 的 DontDestroyOnLoad
+    /// 运行时降级为仅文本堆栈。游戏启动时或游戏调用 <see cref="SetVisible"/> 时自挂载（仅 DEBUG_X），挂到带 <see cref="UIDocument"/> 的 DontDestroyOnLoad
     /// GameObject 上，其 <see cref="PanelSettings"/> 从 <c>Resources/Console</c> 加载。面板初始隐藏在一个小悬浮按钮后，
     /// 桌面端反引号键开合。
     /// </summary>
@@ -39,8 +40,9 @@ namespace DebugxLog.Console.Runtime
         // when it was missing) is still accepted as a fallback.
         // PanelSettings 资源，从 Resources 加载。随包的那份放在 "Debugx" 子目录，避免游戏自己名为 "Console" 的 Resources 资源被误用；
         // 仍兼容旧文档让用户在缺失时自建的同名 "Console"。
-        private const string PanelSettingsResource = "Debugx/Console";
-        private const string LegacyPanelSettingsResource = "Console";
+        // Not const: tests point them at nothing. 非 const：测试会让它们指向不存在的资源。
+        private static string PanelSettingsResource = "Debugx/Console";
+        private static string LegacyPanelSettingsResource = "Console";
 
         // The bundled fallback ThemeStyleSheet (package-internal: Resources/Debugx/DebugxRuntimeTheme.tss). Assigned to
         // the PanelSettings when it has no theme set — e.g. a user-created PanelSettings. Loaded by name, so no
@@ -74,6 +76,13 @@ namespace DebugxLog.Console.Runtime
         private static void EarlyCapture()
         {
             if (_earlyStore != null || _instance != null || !Application.isPlaying) return;
+            if (_openRequested)
+            {
+                // Opened even earlier: a 2022.3 player destroys what was created back then when it loads the first scene.
+                // 更早就打开过：2022.3 的打包版加载首个场景时，会销毁那时创建的物体。
+                SetVisible(true);
+                return;
+            }
             if (!DebugxStaticData.RuntimeConsoleEnabled) return;
 
             _earlyStore = new DebugxLogStore(DebugxStaticData.RuntimeConsoleBufferCapacity);
@@ -101,6 +110,13 @@ namespace DebugxLog.Console.Runtime
                 return;
             }
 
+            Create();
+        }
+#endif
+
+        // Leaves _instance null when it can't create one. 无法创建时 _instance 仍为 null。
+        private static void Create()
+        {
             PanelSettings panelSettings = Resources.Load<PanelSettings>(PanelSettingsResource)
                                           ?? Resources.Load<PanelSettings>(LegacyPanelSettingsResource);
             if (panelSettings == null)
@@ -110,6 +126,8 @@ namespace DebugxLog.Console.Runtime
                 // 否则它会一直采集却无人 Pump。
                 _earlyStore?.Stop();
                 _earlyStore = null;
+                if (_missingWarned) return; // the game may call SetVisible(true) again and again. 游戏可能反复调用 SetVisible(true)。
+                _missingWarned = true;
                 Debug.LogWarning(
                     $"[Debugx] 运行时 Console 未启用：未找到 PanelSettings 'Resources/{PanelSettingsResource}'。" +
                     " 请在任意 Resources 目录的 Debugx 子目录下创建 UI Toolkit > Panel Settings Asset 并命名为 Console。" +
@@ -160,7 +178,6 @@ namespace DebugxLog.Console.Runtime
 
             go.SetActive(true);
         }
-#endif
 
         private UIDocument _document;
         private DebugxLogStore _store;
@@ -168,7 +185,8 @@ namespace DebugxLog.Console.Runtime
         private readonly List<CollapsedRow> _rows = new List<CollapsedRow>();
 
         private bool _uiBuilt;
-        private bool _visible;
+        private bool _visible; // kept while the console is disabled, so enabling it again brings the panel back. 停用期间保留，重新启用后面板照旧。
+        private bool _running; // between OnEnable and OnDisable. 处于 OnEnable 与 OnDisable 之间。
 
         // Each rebuild walks the whole buffer, so new logs refresh the view at most this often (seconds, unscaled).
         // 每次重建都要遍历整个缓冲，故新日志触发的刷新最短间隔为此值（秒，不受 timeScale 影响）。
@@ -214,6 +232,9 @@ namespace DebugxLog.Console.Runtime
             // and the filter applies from the first frame. 在此加载持久化的工具栏状态——早于工具栏构建——使各控件同步初始值、
             // 过滤从首帧即生效。
             LoadViewPrefs();
+
+            _running = true;
+            ReportVisibility();
         }
 
         private void OnDisable()
@@ -235,6 +256,9 @@ namespace DebugxLog.Console.Runtime
             _sourcePopupOpen = false;
             _selectedIndex = -1; // the rebuilt list starts with nothing selected. 重建的列表起始无选中。
             _stickToBottom = true; // and at the bottom, following new logs. 并且在底部、追随新日志。
+
+            _running = false;
+            ReportVisibility();
         }
 
         // Also persist when the app is paused, so a backgrounded-then-killed mobile app keeps its toolbar state (OnDisable
@@ -371,20 +395,97 @@ namespace DebugxLog.Console.Runtime
 #endif
 
         /// <summary>
-        /// Show or hide the in-game console panel, e.g. from your own gesture / hotkey (shake-to-open). Does nothing while
-        /// the console isn't running (disabled via DebugxStaticData.RuntimeConsoleEnabled, or before the first scene has
-        /// loaded). This assembly only compiles with DEBUG_X defined, so wrap calls in <c>#if DEBUG_X</c>.
-        /// 显示或隐藏游戏内 Console 面板，例如绑定到自己的手势/热键（摇一摇唤出）。Console 未运行时（通过
-        /// DebugxStaticData.RuntimeConsoleEnabled 关闭，或首个场景加载之前）不做任何事。本程序集只在定义了 DEBUG_X 时编译，
-        /// 调用处请包在 <c>#if DEBUG_X</c> 里。
+        /// Show or hide the in-game console panel, e.g. from your own gesture / hotkey (shake-to-open). Main thread only.
+        /// <c>SetVisible(true)</c> creates the console first when there is none, whatever
+        /// <see cref="DebugxStaticData.RuntimeConsoleEnabled"/> says, and doesn't change that setting. Logs from before the
+        /// console was created are not in it. <c>SetVisible(false)</c> without a console does nothing. While the console's
+        /// GameObject is inactive the call is only remembered, and takes effect once it is active again. This assembly only
+        /// compiles with DEBUG_X defined, so wrap calls in <c>#if DEBUG_X</c>.
+        /// 显示或隐藏游戏内 Console 面板，例如绑定到自己的手势/热键（摇一摇唤出）。只能在主线程调用。没有 Console 时，
+        /// <c>SetVisible(true)</c> 会先创建，不管 <see cref="DebugxStaticData.RuntimeConsoleEnabled"/> 是什么值，也不改它；
+        /// 创建之前的日志不在其中。没有 Console 时 <c>SetVisible(false)</c> 不做任何事。Console 的 GameObject 被停用期间，
+        /// 调用只会记下来，重新激活后才生效。
+        /// 本程序集只在定义了 DEBUG_X 时编译，调用处请包在 <c>#if DEBUG_X</c> 里。
         /// </summary>
         public static void SetVisible(bool visible)
         {
+            // Not while quitting: called from some OnDestroy after the console is gone, it would leave a new object behind.
+            // 退出时不创建：Console 已销毁后，若某个 OnDestroy 里调用到这里，会留下一个新物体。
+            if (_instance == null && visible && Application.isPlaying && !Application.exitCancellationToken.IsCancellationRequested)
+                Create();
+            _openRequested = visible;
             if (_instance != null) _instance.SetPanelVisible(visible);
         }
 
+        /// <summary>
+        /// Whether the in-game console panel is open. False when there is no console or it is disabled.
+        /// 游戏内 Console 面板是否开着。没有 Console 或它被停用时为 false。
+        /// </summary>
+        public static bool IsVisible => _instance != null && _instance._running && _instance._visible;
+
+        /// <summary>
+        /// Raised on the main thread with the new <see cref="IsVisible"/> each time it changes, however the panel was opened or
+        /// closed; disabling or destroying the console while it is open counts as closing. An exception in a subscriber is
+        /// logged and doesn't affect the others. A subscriber may call <see cref="SetVisible"/>: that change is raised after
+        /// every subscriber has received the current one. If subscribers keep undoing each other, their calls are ignored after
+        /// a few rounds. Subscribe from <see cref="RuntimeInitializeLoadType.BeforeSceneLoad"/> on, and unsubscribe when the
+        /// subscriber is destroyed; subscriptions don't carry over to the next Play.
+        /// <see cref="IsVisible"/> 每次变化时在主线程触发，参数为新值，不论面板是怎么开关的；开着时停用或销毁 Console 也算关上。
+        /// 某个订阅者抛出的异常会打印出来，不影响其他订阅者。订阅者里可以调用 <see cref="SetVisible"/>：等所有订阅者都收到当前这次之后，
+        /// 再触发新的变化。几个订阅者一直互相改回时，几轮之后不再理会它们的调用。最早从
+        /// <see cref="RuntimeInitializeLoadType.BeforeSceneLoad"/> 起订阅，订阅者销毁时要退订；订阅不会带到下一次 Play。
+        /// </summary>
+        public static event Action<bool> VisibilityChanged;
+
+        // Odd, so subscribers that keep undoing each other end on the state asked for first.
+        // 取奇数：订阅者一直互相改回时，最后停在最初要求的状态。
+        private const int MaxReportRounds = 5;
+
+        private static bool _reportedVisible; // what the subscribers were last told. 上次告诉订阅者的状态。
+        private static bool _reporting, _lastReportRound;
+        private static bool _openRequested; // the last SetVisible, see EarlyCapture. 最近一次 SetVisible 的要求，见 EarlyCapture。
+        private static bool _missingWarned;
+
+#if DEBUG_X
+        // Without a domain reload on entering Play, statics keep the last run's values. 进入 Play 不重载域时，静态字段会留着上一次运行的值。
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetVisibilityState()
+        {
+            VisibilityChanged = null;
+            _reportedVisible = _openRequested = IsVisible;
+            _reporting = _lastReportRound = _missingWarned = false;
+        }
+#endif
+
+        // Call after anything that may change IsVisible. 凡是可能改变 IsVisible 的地方，之后都要调用。
+        private static void ReportVisibility()
+        {
+            if (_reporting) return; // called from a subscriber: the loop below picks the change up. 由订阅者触发：下面的循环会处理这次变化。
+            _reporting = true;
+            for (int round = 1; round <= MaxReportRounds && _reportedVisible != IsVisible; round++)
+            {
+                _lastReportRound = round == MaxReportRounds;
+                bool visible = _reportedVisible = IsVisible;
+                if (VisibilityChanged == null) continue;
+                foreach (Delegate subscriber in VisibilityChanged.GetInvocationList())
+                {
+                    try { ((Action<bool>)subscriber)(visible); }
+                    catch (Exception e) { Debug.LogException(e); }
+                }
+            }
+            _reporting = _lastReportRound = false;
+        }
+
+        // Every way to open or close the panel goes through here. 打开与关闭面板的所有途径都经过这里。
         private void SetPanelVisible(bool visible)
         {
+            if (visible == _visible) return;
+            if (_lastReportRound)
+            {
+                Debug.LogWarning("[Debugx] SetVisible ignored: VisibilityChanged subscribers keep opening and closing the runtime Console. 已忽略 SetVisible：VisibilityChanged 的订阅者一直在反复开关游戏内 Console。");
+                return;
+            }
+
             _visible = visible;
             if (visible) _newErrors = 0; // seen now. 已经看到了。
             ApplyVisible();
@@ -395,6 +496,7 @@ namespace DebugxLog.Console.Runtime
                 _store.TryRebuildView();
                 RefreshView();
             }
+            ReportVisibility();
         }
 
         private void ApplyVisible()

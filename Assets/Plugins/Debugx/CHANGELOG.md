@@ -21,6 +21,8 @@
 - **Runtime Console**: a maximize / restore button next to Close. Maximized fills the safe area, restored takes 66% of it, as before. Phones start maximized, and the choice is kept between sessions.
 - **Runtime Console**: while the panel is closed, the floating button counts the errors (Error, Exception, Assert) that arrive, including those logged during startup, and turns red. Opening the panel resets the count.
 - **Runtime Console**: when the list is scrolled up, a **+N** button at its bottom shows how many logs that pass the current filter have arrived since it left the bottom. Tapping it goes back to the bottom.
+- **Runtime Console**: `DebugxRuntimeConsole.SetVisible(true)` now creates the Console when there is none, so it can be opened in the middle of a run, whatever `DebugxStaticData.RuntimeConsoleEnabled` says. That switch still only decides whether the Console is created at startup, and `SetVisible` doesn't change it. Logs from before the Console was created are not in it. `SetVisible(true)` while the panel is already open does nothing; it used to scroll the list to the bottom.
+- `DebugxRuntimeConsole.IsVisible` and `DebugxRuntimeConsole.VisibilityChanged`: whether the panel of the runtime Console is open, and an event raised each time that changes, such as to block the game's own input meanwhile. Disabling or destroying the Console counts as closing.
 
 ### Changed
 - **Runtime Console**: usable on phones. On a panel narrower than 640 the toolbar keeps Clear, Copy, the three counts and **More**, which shows the rest. On a narrow or short panel the detail pane shows only while a log is selected, with a button that closes it. Popups shrink to fit the panel.

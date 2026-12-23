@@ -278,7 +278,7 @@ Debugx にはいくつかの固定プリセットメンバーが組み込まれ�
 <!-- スクリーンショット占位：エディター Console で Editor パネルを展開（ビューオプション + オーバーレイ有効化スイッチ + 実行時スイッチ + テストスイッチ + 言語） -->
 
 ### ゲーム内実行時オーバーレイ
-`DebugxRuntimeConsole` は UI Toolkit ベースのゲーム内ログオーバーレイで、実機 / ビルド版で直接ログを閲覧できます。既定では**オフ**で、以下の条件を満たすと自動生成されます：
+`DebugxRuntimeConsole` は UI Toolkit ベースのゲーム内ログオーバーレイで、実機 / ビルド版で直接ログを閲覧できます。既定では**オフ**で、以下の条件を満たすと起動時に自動生成されます（[実行中に開く](#実行中に開く場合とゲーム入力の停止)こともできます）：
 
 1. プロジェクトに `DEBUG_X` マクロが追加されている。オーバーレイのアセンブリ `DebugxLog.Console.Runtime.UI` はマクロがある場合のみ、Console の共有層 `DebugxLog.Console` はエディター内かマクロがある場合のみコンパイルされるため、マクロなしのリリースビルドには Console のコードは含まれません。
 2. 実行時オーバーレイスイッチ `DebugxStaticData.RuntimeConsoleEnabled` が有効（既定でオフ）：
@@ -293,7 +293,7 @@ Debugx にはいくつかの固定プリセットメンバーが組み込まれ�
 条件を満たすと、オーバーレイは最初のシーン読み込み後に自動生成され（`DontDestroyOnLoad`）、既定では非表示です。**呼び出し / 収納の方法：**
 - デスクトップ：**バッククォートキー**（`` ` `` / `BackQuote`）を押す。
 - タッチ：画面を**3 本指で同時にタップ**。
-- 共通：画面隅のフローティング **Debugx** ボタン。または、ゲームコードで `DebugxRuntimeConsole.SetVisible(true/false)`（名前空間 `DebugxLog.Console.Runtime`）を呼び、独自のジェスチャー / ホットキーに紐付け。このクラスは `DEBUG_X` がある場合にのみ存在するため、呼び出しは `#if DEBUG_X` で囲んでください。囲まないとマクロを外した時点でコンパイルが通らなくなります。
+- 共通：画面隅のフローティング **Debugx** ボタン。または、ゲームコードで `DebugxRuntimeConsole.SetVisible(true/false)`（名前空間 `DebugxLog.Console.Runtime`）を呼び、独自のジェスチャー / ホットキーに紐付け。オーバーレイがまだ無い場合、`SetVisible(true)` は先に生成します。このクラスは `DEBUG_X` がある場合にのみ存在するため、呼び出しは `#if DEBUG_X` で囲んでください。囲まないとマクロを外した時点でコンパイルが通らなくなります。
 
 > [!NOTE]
 > バッククォートキーと 3 本指ジェスチャーは旧 **Input Manager** と新 **Input System** のどちらでも使えます。新 Input System のみを有効にしている場合は、シーンに `EventSystem`（Input System UI Input Module 付き）が必要です。ないとオーバーレイのボタンがクリックを受け取りません。
@@ -314,6 +314,37 @@ Debugx にはいくつかの固定プリセットメンバーが組み込まれ�
 
 > [!TIP]
 > 実行時オーバーレイのリングバッファは既定で 4000 件です。**Settings** ポップアップの `Capacity` で変更できます（Enter で確定）。
+
+#### 実行中に開く場合とゲーム入力の停止
+オーバーレイがまだ無い場合、`DebugxRuntimeConsole.SetVisible(true)` は生成してから表示します。再起動は不要で、`RuntimeConsoleEnabled` の値にも左右されません（この設定は変更されず、起動時に自動生成するかどうかだけを決めます）。**生成前のログは収集されていないため、オーバーレイには表示されません**。起動時のログを見たい場合は、`RuntimeConsoleEnabled` で起動時に生成してください。
+
+`DebugxRuntimeConsole.IsVisible` はパネルが開いているかどうかを表し、`VisibilityChanged` イベントは値が変わるたびに新しい値を渡して発生します。どの方法で開閉しても発生し、オーバーレイの無効化や破棄も「閉じた」とみなします。例えば、パネルが開いている間はゲーム入力を止めるには：
+
+```csharp
+using UnityEngine;
+#if DEBUG_X
+using DebugxLog.Console.Runtime;
+#endif
+
+public class BlockInputWhileConsoleOpen : MonoBehaviour
+{
+    public Behaviour gameInput; // ゲーム入力を読むコンポーネント
+
+#if DEBUG_X
+    private void OnEnable()
+    {
+        DebugxRuntimeConsole.VisibilityChanged += OnConsoleVisibility;
+        OnConsoleVisibility(DebugxRuntimeConsole.IsVisible); // すでに開いている場合がある
+    }
+
+    private void OnDisable() => DebugxRuntimeConsole.VisibilityChanged -= OnConsoleVisibility; // 静的イベントなので必ず解除する
+
+    private void OnConsoleVisibility(bool visible) => gameInput.enabled = !visible;
+#endif
+}
+```
+
+コードが独自の asmdef にある場合は、`DebugxLog.Console.Runtime.UI` を参照に追加してください。
 
 ## 🧩 DebugxManager マネージャー
 `DebugxManager` はゲーム実行時に**自動生成**され、通常は手動管理は不要です。主な役割は `LogOutput` 関連の処理（記録の開始 / 終了、出力パスの設定など）です。  
