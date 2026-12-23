@@ -58,19 +58,19 @@ $marker = '.debugx-verify'
 $alwaysAssemblies = 'Debugx', 'Debugx.Editor', 'DebugxLog.Console', 'Debugx.Tests.Editor'
 $debugxAssemblies = 'DebugxLog.Console.Runtime.UI', 'Debugx.Tests.PlayMode'
 
-# Three projects per version (key = folder suffix), so the tests and the two compiles (each followed by its build) don't
-# wait for each other. The two test runs share one: the first compiles it with DEBUG_X, which the second needs too.
-# 每个版本三个工程（键是目录后缀）：跑测与两种编译（各自接着打包）互相不用等。两种测试共用一个：先跑的那个会带 DEBUG_X 编译，后一个也用得上。
+# Three projects per version (key = folder suffix), so EditMode, the slowest step, and the two compiles (each followed by
+# its build) don't wait for each other. PlayMode goes before the build, which adds the smoke scripts to its project.
+# 每个版本三个工程（键是目录后缀）：最慢的 EditMode 与两种编译（各自接着打包）互相不用等。PlayMode 排在打包之前：打包会往那个工程里加冒烟脚本。
 $groups = [ordered]@{
     '-nodefine' = @(
         @{ Id = 'compile-nodefine'; Name = '编译（无 DEBUG_X）'; Define = $false }
     )
     '-build' = @(
         @{ Id = 'compile-debugx'; Name = '编译（DEBUG_X）'; Define = $true }
+        @{ Id = 'playmode'; Name = 'PlayMode'; Platform = 'PlayMode' }
     )
     '' = @(
         @{ Id = 'editmode'; Name = 'EditMode'; Platform = 'EditMode'; Define = $true }
-        @{ Id = 'playmode'; Name = 'PlayMode'; Platform = 'PlayMode' }
     )
 }
 if ($Build) {
