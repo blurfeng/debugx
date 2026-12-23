@@ -151,12 +151,13 @@ function Start-Step($run) {
     }
 
     if (-not $run.Results.Count) {
-        # The project's first step: set the macro, and force a full recompile; otherwise a reused project compiles nothing
-        # and reports no warnings.
-        # 工程的第一步：设好宏，并强制全量重编译；否则复用的工程什么都不编，警告也不会再打印。
+        # The project's first step: set the macro. A compile step also forces a full recompile; otherwise a reused project
+        # compiles nothing and reports no warnings. The test project may compile just what changed: the others check warnings.
+        # 工程的第一步：设好宏。编译步骤还要强制全量重编译，否则复用的工程什么都不编，警告也不会再打印。跑测的工程只编改过的就行，
+        # 警告由另外两个工程查。
         if ($step.Define) { Set-Content -LiteralPath "$proj\Assets\csc.rsp" -Value '-define:DEBUG_X' -Encoding ASCII }
         foreach ($cache in "$proj\Library\Bee", "$proj\Library\ScriptAssemblies") {
-            if (Test-Path -LiteralPath $cache) { Remove-Item -LiteralPath $cache -Recurse -Force }
+            if (-not $step.Platform -and (Test-Path -LiteralPath $cache)) { Remove-Item -LiteralPath $cache -Recurse -Force }
         }
     }
 
