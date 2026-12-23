@@ -167,8 +167,22 @@ namespace DebugxLog.Tests
 
             List<int> kept = keeper.Reconcile(Rows(Range(4, 13), Off), out int primary);
 
-            CollectionAssert.AreEqual(new[] { 1, 3 }, kept);
+            CollectionAssert.AreEquivalent(new[] { 1, 3 }, kept);
             Assert.AreEqual(3, primary);
+        }
+
+        // ListView takes the first selected index for the primary row, so the list must start with it.
+        // ListView 把选中列表的第一个当作主选中行，故返回的列表要以它开头。
+        [Test]
+        public void PrimaryRow_ComesFirst_OthersInListOrder()
+        {
+            var keeper = new ListSelectionKeeper();
+            keeper.Capture(Rows(Range(1, 10), Off), new[] { 6, 1, 8, 4 }, 6, Off);
+
+            List<int> kept = keeper.Reconcile(Rows(Range(1, 12), Off), out int primary);
+
+            CollectionAssert.AreEqual(new[] { 6, 1, 4, 8 }, kept);
+            Assert.AreEqual(6, primary);
         }
 
         [Test]

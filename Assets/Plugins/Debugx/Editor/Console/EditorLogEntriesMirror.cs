@@ -81,6 +81,7 @@ namespace DebugxLog.Console.Editor
             public int Line;
             public int Mode;
             public string Stack; // native mirror only; null for compile entries. 仅原生镜像使用；编译条目为 null。
+            public long ContextId; // native mirror only. The object's id, 0 for none. 仅原生镜像使用。物体的 ID，没有时为 0。
 
             /// <summary>Stable identity used to de-dup across repeated scans. 用于多次扫描去重的稳定标识。</summary>
             public string Key => Mode + "|" + File + "|" + Line + "|" + Message;
@@ -103,6 +104,7 @@ namespace DebugxLog.Console.Editor
         private static FieldInfo _fLine;      // int line
         private static FieldInfo _fMode;      // int mode
         private static FieldInfo _fCallstackStart;     // int callstackTextStartUTF16 (where the stack begins in message; optional)
+        private static FieldInfo _fContextId;          // int instanceID, or EntityId entityId from 6000.4 on (the log's object; optional)
         private static MethodInfo _getCountsByType;    // void GetCountsByType(ref int, ref int, ref int) (optional)
         private static PropertyInfo _consoleFlags;     // int consoleFlags (native Console filter toggles; optional)
         private static MethodInfo _getFilteringText;   // string GetFilteringText() (native Console search; optional)
@@ -143,6 +145,13 @@ namespace DebugxLog.Console.Editor
                 _fLine = _logEntryType.GetField("line", IFlags);
                 _fMode = _logEntryType.GetField("mode", IFlags);
                 _fCallstackStart = _logEntryType.GetField("callstackTextStartUTF16", IFlags);
+#if UNITY_6000_4_OR_NEWER
+                _fContextId = _logEntryType.GetField("entityId", IFlags);
+                if (_fContextId?.FieldType != typeof(EntityId)) _fContextId = null;
+#else
+                _fContextId = _logEntryType.GetField("instanceID", IFlags);
+                if (_fContextId?.FieldType != typeof(int)) _fContextId = null;
+#endif
                 _getCountsByType = logEntries.GetMethod("GetCountsByType", SFlags, null,
                     new[] { typeof(int).MakeByRefType(), typeof(int).MakeByRefType(), typeof(int).MakeByRefType() }, null);
 
@@ -269,17 +278,13 @@ namespace DebugxLog.Console.Editor
                     if (mode == 0 || (mode & skipMask) != 0) continue;
 
                     object logEntry = row(i);
-                    // The stored message is condition + stack; split where Unity says the stack starts.
-                    // 存储的消息是 condition + 堆栈；按 Unity 给出的堆栈起点切开。
-                    string msg = MessageOf(logEntry);
-                    int split = _fCallstackStart != null ? Convert.ToInt32(_fCallstackStart.GetValue(logEntry)) : -1;
-                    bool hasSplit = split > 0 && split < msg.Length;
-                    string stack = hasSplit ? msg.Substring(split).Trim() : null;
+                    (string message, string stack) = SplitMessage(logEntry);
                     result.Add(new Entry
                     {
                         Mode = mode,
-                        Message = (hasSplit ? msg.Substring(0, split) : msg).TrimEnd('\r', '\n'),
-                        Stack = string.IsNullOrEmpty(stack) ? null : stack,
+                        Message = message,
+                        Stack = stack.Length == 0 ? null : stack,
+                        ContextId = ContextIdOf(logEntry),
                         File = _fFile != null ? _fFile.GetValue(logEntry) as string : null,
                         Line = _fLine != null ? Convert.ToInt32(_fLine.GetValue(logEntry)) : 0,
                         Type = NativeTypeOf(mode),
@@ -333,6 +338,114 @@ namespace DebugxLog.Console.Editor
         }
 
         private static string MessageOf(object logEntry) => _fMessage.GetValue(logEntry) as string ?? string.Empty;
+
+        // The stored message is condition + stack; split where Unity says the stack starts.
+        // 存储的消息是 condition + 堆栈；按 Unity 给出的堆栈起点切开。
+        private static (string Message, string Stack) SplitMessage(object logEntry)
+        {
+            string msg = MessageOf(logEntry);
+            int split = _fCallstackStart != null ? Convert.ToInt32(_fCallstackStart.GetValue(logEntry)) : -1;
+            bool hasSplit = split > 0 && split < msg.Length;
+            return (TrimLineEnd(hasSplit ? msg.Substring(0, split) : msg), hasSplit ? msg.Substring(split).Trim() : string.Empty);
+        }
+
+        private static string TrimLineEnd(string s) => s.TrimEnd('\r', '\n');
+
+        // Same value as DebugxLogEntry.ContextId. 与 DebugxLogEntry.ContextId 同值。
+        private static long ContextIdOf(object logEntry)
+        {
+            if (_fContextId == null) return 0;
+#if UNITY_6000_4_OR_NEWER
+            return (long)EntityId.ToULong((EntityId)_fContextId.GetValue(logEntry));
+#else
+            return (int)_fContextId.GetValue(logEntry);
+#endif
+        }
+
+        // shortcut: the search below gives up after this long: past 50,000 rows or more, or about 5,000 when they all repeat the log
+        // asked for. An index of the store kept up to date would reach further, at a cost for every log.
+        // 捷径：下面的查找超过这个时间就放弃：至少能往回找 5 万行；若全是所查日志的重复，约 5 千行。为存储维护一份索引可以找得更远，
+        // 但每条日志都要付出开销。
+        private const double ContextSearchSeconds = 0.1;
+
+        /// <summary>
+        /// Look up the objects of logs captured from the log callback, which doesn't pass them on. Logs with the same type, text
+        /// and stack are told apart by their order from the newest, so <paramref name="newestFirst"/> must hold every such log
+        /// captured since the oldest one asked for. Main thread only.
+        /// 查找经日志回调采集的日志所带的物体（回调不传物体）。级别、文字、堆栈都相同的日志按“从新到旧第几条”区分，故
+        /// <paramref name="newestFirst"/> 必须包含自所查的最旧一条以来采集到的每一条这样的日志。仅主线程。
+        /// </summary>
+        /// <returns>Object id (0 for none) by <see cref="DebugxLogEntry.SequenceId"/>; logs that were not found are left out.
+        /// 以 <see cref="DebugxLogEntry.SequenceId"/> 为键的物体 ID（没有物体时为 0）；没找到的日志不在其中。</returns>
+        internal static Dictionary<long, long> ReadContextIds(IEnumerable<DebugxLogEntry> newestFirst)
+        {
+            var ids = new Dictionary<long, long>();
+            Resolve();
+            if (_fContextId == null) return ids;
+
+            // One log repeated thousands of times is common, so a repeat reuses the group of the one before it: hashing its text and
+            // stack again would take longer than reading the row. 同一条日志重复几千次很常见，故与前一条相同时沿用它的分组：重新计算
+            // 文字与堆栈的哈希比读取这一行还慢。
+            var wanted = new Dictionary<(LogType, string, string), Queue<long>>();
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            string firstLine = null; // the one all of them share, if any. 它们共同的第一行（若有）。
+            DebugxLogEntry last = null;
+            Queue<long> group = null;
+            int left = 0;
+            foreach (DebugxLogEntry e in newestFirst)
+            {
+                if (watch.Elapsed.TotalSeconds > ContextSearchSeconds) return ids;
+                if (last == null || e.LogType != last.LogType || e.RichText != last.RichText || e.StackTrace != last.StackTrace)
+                {
+                    var key = (e.LogType, TrimLineEnd(e.RichText ?? string.Empty), (e.StackTrace ?? string.Empty).Trim());
+                    if (!wanted.TryGetValue(key, out group)) wanted[key] = group = new Queue<long>();
+                    string line = FirstLine(e.RichText);
+                    firstLine = last == null || line == firstLine ? line : null;
+                }
+                group.Enqueue(e.SequenceId);
+                last = e;
+                left++;
+            }
+            if (left == 0) return ids;
+
+            ReadAllRows((count, row) =>
+            {
+                string lastMessage = null;
+                int lastMode = 0;
+                for (int i = count - 1; i >= 0 && ids.Count < left; i--)
+                {
+                    if (watch.Elapsed.TotalSeconds > ContextSearchSeconds) return;
+                    if (firstLine != null && _linesAndMode != null)
+                    {
+                        // Only the first line is copied, about five times cheaper than the whole row. It starts with the time while
+                        // the native Console shows timestamps. 只复制第一行，开销约为整行的五分之一。原生 Console 显示时间戳时，它以时间开头。
+                        int mode = 0;
+                        string line = null;
+                        _linesAndMode(i, 1, ref mode, ref line);
+                        if (line == null || !line.EndsWith(firstLine, StringComparison.Ordinal)) continue;
+                    }
+
+                    object logEntry = row(i);
+                    string message = MessageOf(logEntry);
+                    int rowMode = Convert.ToInt32(_fMode.GetValue(logEntry));
+                    if (rowMode != lastMode || message != lastMessage)
+                    {
+                        (string text, string stack) = SplitMessage(logEntry);
+                        wanted.TryGetValue((NativeTypeOf(rowMode), text, stack), out group);
+                        lastMode = rowMode;
+                        lastMessage = message;
+                    }
+                    if (group != null && group.Count > 0) ids[group.Dequeue()] = ContextIdOf(logEntry);
+                }
+            });
+            return ids;
+        }
+
+        private static string FirstLine(string s)
+        {
+            int nl = s == null ? -1 : s.IndexOf('\n');
+            return nl >= 0 ? s.Substring(0, nl) : s ?? string.Empty;
+        }
 
         // Mode of row i, for read callbacks of ReadAllRows. GetLinesAndModeFromEntryInternal copies only the row's first
         // line, not its whole message and stack, so the rows a scan skips (most of them) cost about a fifth. Without it,

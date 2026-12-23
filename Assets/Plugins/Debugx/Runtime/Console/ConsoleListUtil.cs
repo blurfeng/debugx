@@ -163,9 +163,10 @@ namespace DebugxLog.Console
         }
 
         /// <summary>
-        /// After the rebuild: the indices in <paramref name="rows"/> of the rows still selected, in list order. The list is
-        /// reused: read it before the next call.
-        /// 重建后：仍被选中的行在 <paramref name="rows"/> 中的下标，按列表顺序。该列表会被复用：须在下次调用前读完。
+        /// After the rebuild: the indices in <paramref name="rows"/> of the rows still selected, the primary one first (a ListView
+        /// takes the first index for its primary row), the others in list order. The list is reused: read it before the next call.
+        /// 重建后：仍被选中的行在 <paramref name="rows"/> 中的下标，主选中行在最前（ListView 把第一个下标当作主选中行），其余按列表顺序。
+        /// 该列表会被复用：须在下次调用前读完。
         /// </summary>
         /// <param name="rows">The rebuilt rows. 重建后的行。</param>
         /// <param name="primaryIndex">The primary row's new index, or -1 when it is gone. 主选中行的新下标；已不在时为 -1。</param>
@@ -183,8 +184,12 @@ namespace DebugxLog.Console
                 if (e == null) continue;
                 LogCollapser.RowKey id = LogCollapser.RowIdentity(e, _mode);
                 if (!_selected.Contains(id)) continue;
-                _indices.Add(i);
-                if (_hasPrimary && id.Equals(_primary)) primaryIndex = i;
+                if (_hasPrimary && id.Equals(_primary))
+                {
+                    primaryIndex = i;
+                    _indices.Insert(0, i);
+                }
+                else _indices.Add(i);
             }
             return _indices;
         }

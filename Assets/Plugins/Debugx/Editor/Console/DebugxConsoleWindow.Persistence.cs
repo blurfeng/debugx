@@ -72,6 +72,8 @@ namespace DebugxLog.Console.Editor
 
             LogRingBuffer buf = _store.Buffer;
             var payload = new PersistPayload { dropped = Dropped };
+            NoteDroppedLogs();
+            var lookUp = new List<DebugxLogEntry>();
 
             // Walk newest -> oldest, keep up to MaxPersistEntries non-compile entries, then reverse back to oldest -> newest.
             // 从最新到最旧遍历，保留至多 MaxPersistEntries 条非编译条目，再反转回 最旧->最新。
@@ -83,6 +85,19 @@ namespace DebugxLog.Console.Editor
                 chars += (e.RichText?.Length ?? 0) + (e.PlainText?.Length ?? 0) + (e.StackTrace?.Length ?? 0);
                 if (chars > MaxPersistChars && payload.entries.Count > 0) break;
                 payload.entries.Add(ToPersisted(e));
+                if (NeedsContextLookup(e)) lookUp.Add(e);
+            }
+
+            // Look the objects of plain logs up now: logs printed until this window subscribes again are missing from the buffer,
+            // so later the kept ones could no longer be told apart by their order.
+            // 趁现在查出普通日志的物体：从此刻到本窗口重新订阅之间的日志不会进缓冲，之后就不能再按先后次序区分留存的这些了。
+            Dictionary<long, long> found = EditorLogEntriesMirror.ReadContextIds(lookUp);
+            for (int i = 0; i < payload.entries.Count; i++)
+            {
+                PersistedEntry p = payload.entries[i];
+                if (!found.TryGetValue(p.sequenceId, out long id) && !_mirroredContextIds.TryGetValue(p.sequenceId, out id)) continue;
+                p.contextId = id;
+                payload.entries[i] = p;
             }
             payload.entries.Reverse();
 

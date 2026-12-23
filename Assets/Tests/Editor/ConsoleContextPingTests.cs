@@ -118,10 +118,12 @@ namespace DebugxLog.Tests
             return i;
         }
 
-        private VisualElement BoundRow(string message)
+        private VisualElement BoundRow(string message) => BoundRow(Row(message));
+
+        private VisualElement BoundRow(int index)
         {
             var row = (VisualElement)Call("MakeRow");
-            Call("BindRow", row, Row(message));
+            Call("BindRow", row, index);
             return row;
         }
 
@@ -135,6 +137,28 @@ namespace DebugxLog.Tests
             using (PointerDownEvent evt = PointerDown(button, clickCount, modifiers))
                 Call("OnRowPointerDown", evt, BoundRow(message));
         }
+
+        // What each row showing the message highlights when clicked, top to bottom. 从上到下点击显示该消息的每一行，各高亮了什么。
+        private int[] ClickAll(string message)
+        {
+            var ids = new List<int>();
+            List<CollapsedRow> rows = Field<List<CollapsedRow>>("_rows");
+            for (int i = 0; i < rows.Count; i++)
+            {
+                if (rows[i].Entry.PlainText != message) continue;
+                Pinged();
+                using (PointerDownEvent evt = PointerDown()) Call("OnRowPointerDown", evt, BoundRow(i));
+                ids.Add(Pinged());
+            }
+            return ids.ToArray();
+        }
+
+        // Without a stack trace, so an entry made by hand can look the same. 不带堆栈，使手工构造的条目能与它相同。
+        private static void Plain(string message, Object context, LogType type = LogType.Log) =>
+            Debug.LogFormat(type, LogOption.NoStacktrace, context, "{0}", message);
+
+        private int A => _a.GetInstanceID();
+        private int B => _b.GetInstanceID();
 
         private void Select(string message) => List.SetSelection(Row(message));
 
@@ -201,6 +225,21 @@ namespace DebugxLog.Tests
             List.AddToSelection(Row("on A"));
             Assert.AreEqual("on B", Field<DebugxLogEntry>("_detailEntry").PlainText);
             Assert.AreEqual(0, Pinged());
+        }
+
+        // A refresh puts the selection back; the detail pane must stay on the row selected first when more are added after it.
+        // 刷新会恢复选中；之后再加选时，详情应仍停在最先选中的那一行。
+        [Test]
+        public void AddingToTheSelection_AfterARefresh_KeepsTheDetail()
+        {
+            LogRows();
+            Select("on nothing");
+            List.AddToSelection(Row("on A"));
+            Debugx.Log(Key, "later");
+            Refresh();
+            List.AddToSelection(Row("on B"));
+            Assert.AreEqual("on nothing", Field<DebugxLogEntry>("_detailEntry").PlainText);
+            CollectionAssert.AreEquivalent(new[] { Row("on nothing"), Row("on A"), Row("on B") }, List.selectedIndices);
         }
 
         // The list is rebuilt whenever logs come in, and a filter moves the selected row: both put the selection back.
@@ -313,6 +352,143 @@ namespace DebugxLog.Tests
             Assert.AreEqual(0, e.ContextId);
             Click("old");
             Assert.AreEqual(0, Pinged());
+        }
+
+        // From here on: logs not printed by Debugx, whose object the log callback doesn't pass on (P3-10).
+        // 从这里起：不是 Debugx 打的日志，日志回调不传它们的物体（P3-10）。
+        [Test]
+        public void PlainLog_HighlightsItsObject()
+        {
+            LogAssert.ignoreFailingMessages = true;
+            string longLine = new string('x', 10000);
+            Debug.Log("plain", _a);
+            Debug.LogWarning("warning\r\n", _b);
+            Debug.LogError("<b>rich</b> error\nsecond line\n", _a);
+            Debug.Log(longLine, _b);
+            Debug.Log("\nstarts empty", _a);
+            Debug.Log("no object");
+            Refresh();
+            CollectionAssert.AreEqual(new[] { A }, ClickAll("plain"));
+            CollectionAssert.AreEqual(new[] { A }, ClickAll("plain"), "clicked again");
+            CollectionAssert.AreEqual(new[] { B }, ClickAll("warning\r\n"));
+            CollectionAssert.AreEqual(new[] { A }, ClickAll("rich error\nsecond line\n"));
+            CollectionAssert.AreEqual(new[] { B }, ClickAll(longLine));
+            CollectionAssert.AreEqual(new[] { A }, ClickAll("\nstarts empty"));
+            CollectionAssert.AreEqual(new[] { 0 }, ClickAll("no object"));
+        }
+
+        private class ThrowsOnEnable : ScriptableObject
+        {
+            public static int Id;
+
+            private void OnEnable()
+            {
+                Id = GetInstanceID();
+                throw new InvalidOperationException("caught by Unity");
+            }
+        }
+
+        [Test]
+        public void ExceptionsAndEngineErrors_HighlightTheirObject()
+        {
+            LogAssert.ignoreFailingMessages = true;
+            Debug.LogException(new InvalidOperationException("logged"), _a);
+            Object thrower = ScriptableObject.CreateInstance<ThrowsOnEnable>();
+            _b.AddComponent<Camera>();
+            _b.AddComponent<Camera>(); // refused with an error on B. 被拒绝，报错带的物体是 B。
+            Refresh();
+            CollectionAssert.AreEqual(new[] { A }, ClickAll("InvalidOperationException: logged"));
+            CollectionAssert.AreEqual(new[] { ThrowsOnEnable.Id }, ClickAll("InvalidOperationException: caught by Unity"));
+            string refused = Field<List<CollapsedRow>>("_rows").Last().Entry.PlainText;
+            StringAssert.Contains("Camera", refused);
+            CollectionAssert.AreEqual(new[] { B }, ClickAll(refused));
+            Object.DestroyImmediate(thrower);
+        }
+
+        [Test]
+        public void SameText_EachHighlightsItsOwnObject()
+        {
+            LogAssert.ignoreFailingMessages = true;
+            foreach (Object o in new Object[] { _a, _b, null, _a }) Debug.Log("same", o);
+            Debug.LogWarning("same", _b);
+            Debug.Log("same but longer", _b);
+            Debugx.Log(Key, "same", _b);
+            Refresh();
+            CollectionAssert.AreEqual(new[] { A, B, 0, A, B, B }, ClickAll("same"));
+
+            Debug.Log("same", _b); // not in the list yet, but in Unity's store. 还没进列表，但已在 Unity 的存储里。
+            CollectionAssert.AreEqual(new[] { A, B, 0, A, B, B }, ClickAll("same"));
+
+            Store.CollapseMode = LogCollapser.Mode.ByMemberAndMessage;
+            Refresh();
+            CollectionAssert.AreEqual(new[] { A, B, B }, ClickAll("same"), "collapsed: the oldest log of the row");
+        }
+
+        // The native Console was cleared: its store holds only the newer logs. 原生 Console 被清空过：存储里只有较新的日志。
+        [Test]
+        public void MissingFromUnitysStore_DoesNotHighlight()
+        {
+            string text = "cleared " + Guid.NewGuid(); // earlier runs are still in the store. 之前跑测的日志还在存储里。
+            Store.Pump();
+            for (int i = 0; i < 2; i++) Store.Collector.InjectExternal(LogType.Log, text, null);
+            Plain(text, _a);
+            Plain(text, _b);
+            Refresh();
+            CollectionAssert.AreEqual(new[] { 0, 0, A, B }, ClickAll(text));
+        }
+
+        // Dropped logs are in Unity's store only, so the order no longer tells the older ones apart.
+        // 被丢弃的日志只在 Unity 的存储里，之前的日志就不能再按次序区分。
+        [Test]
+        public void LogsBeforeADrop_DoNotHighlight()
+        {
+            string text = "dropped " + Guid.NewGuid();
+            Store.Pump();
+            Plain(text, _a);
+            Store.Collector.MaxPendingEntries = 1;
+            Plain(text, _b);
+            Refresh();
+            Store.Collector.MaxPendingEntries = 100;
+            CollectionAssert.AreEqual(new[] { 0 }, ClickAll(text));
+            Plain(text, _a);
+            Refresh();
+            CollectionAssert.AreEqual(new[] { 0, A }, ClickAll(text));
+        }
+
+        [Test]
+        public void KeptPlainLogs_StillHighlight_WhateverWasLoggedMeanwhile()
+        {
+            string text = "kept " + Guid.NewGuid();
+            Plain(text, _a);
+            Plain(text, _b);
+            Plain(text, null);
+            CloseWindow();
+            Plain(text, _a);
+            OpenWindow();
+            Plain(text, _b);
+            Refresh();
+            CollectionAssert.AreEqual(new[] { A, B, 0, B }, ClickAll(text));
+        }
+
+        // The first scan after a domain reload adds the logs printed before the window subscribed again.
+        // 域重载后的第一次扫描会补上窗口重新订阅之前打的日志。
+        [Test]
+        public void LogsAddedAfterAReload_Highlight_UnlessTheSameTextWasAlsoLoggedLive()
+        {
+            string once = "once " + Guid.NewGuid(), twice = "twice " + Guid.NewGuid();
+            Refresh();
+            Call("ResetNativeMirrorCursor");
+            Store.Stop();
+            Plain(once, _a);
+            Plain(twice, _a);
+            Store.Start();
+            Plain(twice, _b);
+            Store.Pump();
+            typeof(DebugxConsoleWindow).GetField("_nativeScanScriptRows", Private).SetValue(_window, true);
+            Call("ScanNativeRows");
+            Refresh();
+            CollectionAssert.AreEqual(new[] { A }, ClickAll(once));
+            Assert.AreEqual(0, ClickAll(twice)[0], "live");
         }
 
         // Ids no longer fit an int from Unity 6000.5 on. 从 Unity 6000.5 起 ID 超出 int。

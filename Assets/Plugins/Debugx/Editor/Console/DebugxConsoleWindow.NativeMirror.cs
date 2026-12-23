@@ -58,6 +58,17 @@ namespace DebugxLog.Console.Editor
         // 已与某行配对的 live 条目，以及本镜像自己注入的条目：不再参与匹配。
         private readonly HashSet<long> _nativeUsedSeqs = new HashSet<long>();
 
+        // The object id (0 for none) of each entry this mirror injected, by SequenceId: known from its row, so never looked up.
+        // 本镜像注入的每个条目的物体 ID（没有时为 0），以 SequenceId 为键：读行时已知，不用再查。
+        // shortcut: entries evicted from the buffer stay in here until the next Clear or reload; drop them by the buffer's oldest
+        // SequenceId if engine messages ever pile up. 捷径：已被缓冲淘汰的条目会留到下次清空或重载；若引擎消息真的堆积，再按缓冲最旧的 SequenceId 清理。
+        private readonly Dictionary<long, long> _mirroredContextIds = new Dictionary<long, long>();
+        // Entries up to here are not looked up, since the ones after them may have gaps, which would pair them with another log's
+        // object: logs kept from before the window was enabled (looked up when saved), and logs from before some were dropped.
+        // 到此为止的条目不再查找，因为它们之后可能有缺漏，会配到别的日志的物体上：窗口启用之前留存的日志（保存时已查过），以及发生丢弃之前的日志。
+        private long _contextFloorSeq;
+        private long _contextDroppedSeen;
+
         // Called from OnEnable after the persisted logs are restored. 在 OnEnable 中、恢复持久化日志之后调用。
         private void EnableNativeMirror()
         {
@@ -66,7 +77,9 @@ namespace DebugxLog.Console.Editor
             _nativeScanScriptRows = SessionState.GetBool(NativeReloadPendingKey, false);
             SessionState.EraseBool(NativeReloadPendingKey);
             // Restored entries were paired before the reload. 恢复的条目在重载前已配对过。
-            _nativeMatchFloorSeq = _nativeLastScanSeq = LastBufferSequence();
+            _nativeMatchFloorSeq = _nativeLastScanSeq = _contextFloorSeq = LastBufferSequence();
+            _contextDroppedSeen = 0;
+            _mirroredContextIds.Clear();
             _nativeLastTotal = -1;
             _nextNativePoll = 0;
         }
@@ -153,8 +166,50 @@ namespace DebugxLog.Console.Editor
                 }
 
                 string stack = r.Stack ?? (!string.IsNullOrEmpty(r.File) && r.Line > 0 ? $"(at {r.File}:{r.Line})" : null);
-                _nativeUsedSeqs.Add(_store.Collector.InjectExternal(r.Type, r.Message, stack));
+                long id = _store.Collector.InjectExternal(r.Type, r.Message, stack);
+                _nativeUsedSeqs.Add(id);
+                _mirroredContextIds[id] = r.ContextId;
+                // The same text was logged both before and after this window subscribed: which of the rows is the live copy's is
+                // unknown. 本窗口订阅之前和之后都打过同样的文字：分不清哪一行才是 live 副本的。
+                if (scriptRows && ids != null) _contextFloorSeq = _nativeLastScanSeq;
             }
+        }
+
+        // Call after pumping: every entry in the buffer may be older than the logs dropped since the last call.
+        // 在 Pump 之后调用：缓冲里的每个条目都可能早于上次调用以来丢弃的日志。
+        private void NoteDroppedLogs()
+        {
+            if (_store.DroppedByBackpressure == _contextDroppedSeen) return;
+            _contextDroppedSeen = _store.DroppedByBackpressure;
+            _contextFloorSeq = LastBufferSequence();
+        }
+
+        private bool NeedsContextLookup(DebugxLogEntry e) =>
+            e.Category == LogEntryCategory.Uncategorized && e.ContextId == 0 && e.SequenceId > _contextFloorSeq
+            && !_mirroredContextIds.ContainsKey(e.SequenceId);
+
+        // The id of the object an entry was logged with, 0 when it had none or that can't be told for certain. The log callback
+        // doesn't pass the object of a plain Debug.Log(message, context) on, so it is looked up in the editor console's store.
+        // 条目所带物体的 ID；没有物体或无法确定时为 0。日志回调不传普通 Debug.Log(message, context) 的物体，故到编辑器控制台的存储里查。
+        private long FindContextId(DebugxLogEntry e)
+        {
+            _store.Pump(); // the store may hold newer logs than the buffer. 原生存储里可能有比缓冲更新的日志。
+            NoteDroppedLogs();
+            if (!NeedsContextLookup(e)) return _mirroredContextIds.TryGetValue(e.SequenceId, out long known) ? known : e.ContextId;
+
+            return EditorLogEntriesMirror.ReadContextIds(SameLogsBackTo(e)).TryGetValue(e.SequenceId, out long id) ? id : 0;
+        }
+
+        // The logs with the same text as an entry, from the newest back to it. 与某条目文字相同的日志，从最新的往回到它为止。
+        private IEnumerable<DebugxLogEntry> SameLogsBackTo(DebugxLogEntry e)
+        {
+            LogRingBuffer buf = _store.Buffer;
+            for (int i = buf.Count - 1; i >= 0 && buf[i] != e; i--)
+            {
+                DebugxLogEntry other = buf[i];
+                if (other.LogType == e.LogType && other.RichText == e.RichText && NeedsContextLookup(other)) yield return other;
+            }
+            yield return e;
         }
 
         // Called from ClearConsole: rows logged before the clear are not mirrored afterwards.
@@ -164,6 +219,7 @@ namespace DebugxLog.Console.Editor
             EditorLogEntriesMirror.ReadNativeEntries(ref _nativeRowsSeen, ref _nativeAnchor, collect: false, out bool cursorLost);
             if (cursorLost) _compileCacheStale = true;
             _nativeUsedSeqs.Clear();
+            _mirroredContextIds.Clear();
             _nativeScanScriptRows = false; // script rows after the clear arrive live. 清空之后的脚本行都会经 live 送达。
         }
 

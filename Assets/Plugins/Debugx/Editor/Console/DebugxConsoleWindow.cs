@@ -826,6 +826,7 @@ namespace DebugxLog.Console.Editor
             if (_store == null) return;
             PumpCompileMirror();           // may inject compiler/import entries into the collector queue. 可能向采集队列注入编译器/导入条目。
             _store.Pump();                 // drains them (and live-channel entries) into the buffer. 将它们（及 live 通道条目）排空进缓冲。
+            NoteDroppedLogs();
             PumpNativeMirror();            // native-only rows, matched against the live entries just drained. 纯原生行，与刚排空的 live 条目配对。
             if (_listView == null) return; // UI not built yet (OnEnable runs before CreateGUI). UI 尚未构建。
             if (_revealText != null) TryReveal();
@@ -1445,7 +1446,7 @@ namespace DebugxLog.Console.Editor
             if (evt.button != 0 || evt.clickCount != 1 || evt.ctrlKey || evt.commandKey || evt.shiftKey) return;
             int index = row.userData is int i ? i : -1;
             if (index < 0 || index >= _rows.Count) return;
-            long id = _rows[index].Entry.ContextId;
+            long id = FindContextId(_rows[index].Entry);
             if (id == 0) return;
 
             // Look the object up first instead of passing the id on: PingObject(id) clears the search even when the object is
