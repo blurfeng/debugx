@@ -116,6 +116,7 @@ namespace DebugxLog.Console.Runtime
             ApplyPlacement();
             Show(_handle, !_maximized && !OnPhone);
             Show(_resizeCorner, !_maximized && !OnPhone);
+            _panelRoot.EnableInClassList("debugx-resizable", !_maximized && !OnPhone);
 
             // One window: maximize. Two overlapping ones: restore. 一个方框是“最大化”，两个叠着的是“还原”。
             float size = _maximized ? 8f : 11f;

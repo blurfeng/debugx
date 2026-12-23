@@ -1,5 +1,6 @@
 using System;
 using System.Reflection;
+using DebugxLog.Console;
 using DebugxLog.Console.Editor;
 using NUnit.Framework;
 using UnityEditor;
@@ -29,6 +30,10 @@ namespace DebugxLog.Tests
 
         private string _prefix, _userPrefix, _userLanguagePrefix;
         private bool _redirect;
+        private Action<string> _copy;
+
+        /// <summary>What the Console copied last, which never reaches the user's clipboard. Console 上次复制的内容，不会进用户的剪贴板。</summary>
+        protected string Copied { get; private set; }
 
         protected string PersistKey => _prefix + "PersistedLogs"; // DebugxConsoleWindow.PersistKey
 
@@ -76,6 +81,9 @@ namespace DebugxLog.Tests
         [SetUp]
         public void IsolateConsole()
         {
+            _copy = ConsoleTextUtil.Copy;
+            ConsoleTextUtil.Copy = text => Copied = text;
+            Copied = null;
             _userPrefix = (string)PrefPrefix.GetValue(null);
             _redirect = (bool)Redirect.GetValue(null);
             _prefix = "ConsoleWindowTestBase." + Guid.NewGuid().ToString("N") + ".";
@@ -89,6 +97,7 @@ namespace DebugxLog.Tests
         [TearDown]
         public void RestoreConsole()
         {
+            ConsoleTextUtil.Copy = _copy;
             PrefPrefix.SetValue(null, _userPrefix);
             LanguagePrefPrefix.SetValue(null, _userLanguagePrefix);
             Redirect.SetValue(null, _redirect);

@@ -143,7 +143,7 @@ namespace DebugxLog.Console
         /// 设置把非 Debugx 日志归入项目设置中某个成员的规则；取第一条匹配的，编译消息不受影响。只影响之后的 <see cref="Pump"/> 交付的日志。
         /// 成员在此刻查找，故设置改变后要再调用一次。仅限主线程。
         /// </summary>
-        public void SetMemberRules(IEnumerable<LogMemberRule> rules) => _memberRules = LogMemberRules.Create(rules);
+        internal void SetMemberRules(IEnumerable<LogMemberRule> rules) => _memberRules = LogMemberRules.Create(rules);
 
         // Main thread only. A destroyed object is fine: it keeps its id in the editor and has none in a build.
         // 仅限主线程。物体已销毁也没关系：编辑器里它仍保留 ID，打包版里则没有 ID。

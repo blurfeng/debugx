@@ -1,5 +1,8 @@
+using System.Runtime.CompilerServices;
 using UnityEditor;
 using UnityEngine;
+
+[assembly: InternalsVisibleTo("Debugx.Tests.Editor")]
 
 namespace DebugxLog.Console.Editor
 {
@@ -52,7 +55,6 @@ namespace DebugxLog.Console.Editor
         public static LangWidth ErrorPauseWidth = new LangWidth(74f, 56f);
         public static LangWidth EditorWidth = new LangWidth(44f, 44f);
         public static LangWidth MembersWidth = new LangWidth(76f, 48f);
-        public static LangWidth NetWidth = new LangWidth(56f, 72f);
         public static LangWidth CountWidth = new LangWidth(34f, 34f);
         /// <summary>Search field preferred (flex-basis) width. 搜索栏首选（flex-basis）宽度。</summary>
         public static readonly float SearchWidth = 160f;
@@ -70,17 +72,17 @@ namespace DebugxLog.Console.Editor
         // ---- List row ----
         public static readonly float ListItemHeight = 20f;
         /// <summary>Height each further line adds to a row when rows show more than one (View > Lines per Row). Not less than the row font's line height. 每行显示多行时（视图 > 每行行数），每多一行增加的行高。不小于行字体的行高。</summary>
-        public static readonly float ListExtraLineHeight = 12f;
+        internal const float ListExtraLineHeight = 12f;
         /// <summary>Most lines a row can show. 每行最多显示的行数。</summary>
-        public static readonly int ListMaxLines = 5;
+        internal const int ListMaxLines = 5;
         /// <summary>The list keeps at least this height, whatever height the detail pane was dragged to. 无论详情面板拖到多高，列表至少保留的高度。</summary>
-        public static readonly float ListMinHeight = 60f;
+        internal const float ListMinHeight = 60f;
         public static readonly float RowIconSize = 16f;
         public static readonly float RowIconMarginRight = 4f;
         /// <summary>Width of the optional timestamp column. 可选时间戳列的宽度。</summary>
         public static readonly float TimestampWidth = 58f;
         /// <summary>Width of the optional frame number column, until a longer number needs more. 可选帧号列的宽度；帧号更长时再加宽。</summary>
-        public static readonly float FrameWidth = 46f;
+        internal const float FrameWidth = 46f;
         /// <summary>Muted color for the timestamp column. 时间戳列的柔和颜色。</summary>
         public static Color TimestampColor = new Color(0.5f, 0.5f, 0.5f);
 
@@ -105,8 +107,6 @@ namespace DebugxLog.Console.Editor
         // ---- Colors ----
         /// <summary>Bottom border color of the editor panel. 编辑面板底部边框颜色。</summary>
         public static Color EditorPanelBorderColor = new Color(0f, 0f, 0f, 0.3f);
-        /// <summary>Search text color while its regex is not in use (invalid or too slow). 搜索正则未生效（写错或太慢）时的搜索文字颜色。</summary>
-        public static Color SearchErrorColor = new Color(0.9f, 0.3f, 0.25f);
         /// <summary>Muted color for hint text. 提示文字的柔和颜色。</summary>
         public static Color HintColor = new Color(0.6f, 0.6f, 0.6f);
         /// <summary>Color of the list/detail splitter hairline. Dark gray and static (no hover recolor), like the native Console. 列表/详情分隔线颜色。深灰、静态（悬停不变色），仿原生 Console。</summary>
@@ -117,9 +117,8 @@ namespace DebugxLog.Console.Editor
         public static readonly float DetailDividerGrabSize = 5f;
 
         // ---- Colours that follow the skin. 随皮肤变化的颜色。 ----
-        // They replace TimestampColor, HintColor, SearchErrorColor, ToolbarDividerColor and DetailDividerColor above, which
-        // stay only because they were public.
-        // 代替上面的 TimestampColor、HintColor、SearchErrorColor、ToolbarDividerColor、DetailDividerColor；那几个只因公开过而保留。
+        // They replace TimestampColor, HintColor, ToolbarDividerColor and DetailDividerColor above, which stay only because they were public.
+        // 代替上面的 TimestampColor、HintColor、ToolbarDividerColor、DetailDividerColor；那几个只因公开过而保留。
         internal static Color SecondaryText => Skin(0xA2A2A2, 0x525252);
         internal static Color ErrorText => Skin(0xFF7D72, 0xA01207);
         internal static Color Separator => Skin(0x232323, 0x999999);

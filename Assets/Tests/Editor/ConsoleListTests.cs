@@ -126,8 +126,7 @@ namespace DebugxLog.Tests
             CollectionAssert.AreEqual(new[] { "one", "two", "UnregisteredMember : three", "four", "by rule" },
                 Enumerable.Range(0, 5).Select(RowRich));
 
-            // Copy gives what it always gave. Not read from the clipboard, which test runs in parallel share.
-            // 复制的内容与以前一样。不从剪贴板读：并行的测试共用同一个剪贴板。
+            // Copy gives what it always gave. 复制的内容与以前一样。
             Assert.AreEqual("one\n" + Own + "\n\ntwo", ConsoleTextUtil.FormatEntriesForCopy(new[] { Store.Buffer[0], Store.Buffer[1] }, true));
 
             var menu = new DropdownMenu();
@@ -326,6 +325,53 @@ namespace DebugxLog.Tests
             Assert.AreEqual(4, Store.Rows.Count);
         }
 
+        // Rows bound again without a change are left alone, so every option and the search have to count as one.
+        // 没有变化的行重新绑定时会跳过，所以每个选项与搜索都要算作变化。
+        [Test]
+        public void Rows_FollowTheSearchTheOptionsAndTheirCount()
+        {
+            Open();
+            AddBlur("needle one", stack: Own);
+            AddBlur("needle one", stack: Own);
+            Refresh();
+            object Text(string field)
+            {
+                object text = Row(0)[1].userData;
+                return text.GetType().GetField(field).GetValue(text);
+            }
+
+            Assert.IsNull(Text("Visible"));
+            Field<ToolbarSearchField>("_searchField").value = "needle";
+            Assert.IsNotNull(Text("Visible"), "search hits");
+            Field<ToolbarSearchField>("_searchField").value = "";
+            Assert.IsNull(Text("Visible"), "gone again");
+
+            foreach (string option in new[] { "_showTimestamp", "_showFrame" })
+            {
+                FieldInfo f = typeof(DebugxConsoleWindow).GetField(option, Any);
+                float left = (float)Text("TextLeft");
+                f.SetValue(_window, !(bool)f.GetValue(_window));
+                List.RefreshItems();
+                Assert.AreNotEqual(left, (float)Text("TextLeft"), option);
+            }
+            typeof(DebugxConsoleWindow).GetField("_memberTags", Any).SetValue(_window, false);
+            List.RefreshItems();
+            StringAssert.StartsWith("[Debugx]", RowRich(0), "the original text");
+
+            Store.CollapseMode = LogCollapser.Mode.ByMemberAndMessage;
+            Refresh();
+            Assert.AreEqual("2", Row(0).Q<Label>("badge").text);
+            AddBlur("needle one", stack: Own);
+            Refresh();
+            Assert.AreEqual("3", Row(0).Q<Label>("badge").text);
+
+            Field<ToolbarToggle>("_stackToggle").value = true;
+            Field<ToolbarSearchField>("_searchField").value = "Loader";
+            Assert.AreEqual("In stack", Row(0).Q<Label>("in-stack").text);
+            SetLanguage(chinese: true);
+            Assert.AreEqual("命中堆栈", Row(0).Q<Label>("in-stack").text);
+        }
+
         // ---------- Scrolling 滚动 ----------
 
         [Test]
@@ -384,6 +430,13 @@ namespace DebugxLog.Tests
             Layout();
             Assert.IsTrue(Shown(button));
             Assert.AreEqual("↓ 2 new", button.text, "only what the filters show");
+            // Fewer lines make the list shorter: its old position is past the new end, for a moment.
+            // 行数变少时列表变矮，旧位置会有一瞬间超出新的末尾。
+            SetLines(5);
+            ScrollTo(scroll.verticalScroller.highValue / 2f);
+            SetLines(1);
+            Assert.AreEqual("↓ 2 new", button.text);
+            Assert.IsTrue(Shown(button), "still not seen");
             using (NavigationSubmitEvent press = NavigationSubmitEvent.GetPooled()) Send(button, press);
             Layout();
             Assert.IsFalse(Shown(button));

@@ -63,12 +63,10 @@ namespace DebugxLog.Console.Editor
         }
 
         private bool IsMemberVisible(int key) =>
-            (_criteria.VisibleMemberKeys == null || _criteria.VisibleMemberKeys.Contains(key))
-            && (_criteria.HiddenMemberKeys == null || !_criteria.HiddenMemberKeys.Contains(key));
+            _criteria.HiddenMemberKeys == null || !_criteria.HiddenMemberKeys.Contains(key);
 
         private bool MemberFilterActive() =>
-            (_criteria.VisibleMemberKeys != null || _criteria.HiddenMemberKeys != null)
-            && ListedMembers().Any(m => !IsMemberVisible(m.Key));
+            _criteria.HiddenMemberKeys != null && ListedMembers().Any(m => !IsMemberVisible(m.Key));
 
         // Every key there is to hide right now; a member added later is in none of the hidden sets and so shows.
         // 当前能藏的全部 Key；之后新增的成员不在任何隐藏集合里，所以看得见。
@@ -169,7 +167,13 @@ namespace DebugxLog.Console.Editor
             return root;
         }
 
-        private void SyncChecks(VisualElement members) => members.Query<Toggle>("visible")
-            .ForEach(t => t.SetValueWithoutNotify(IsMemberVisible((int)t.userData)));
+        private void SyncChecks(VisualElement members)
+        {
+            List<Toggle> checks = members.Query<Toggle>("visible").ToList();
+            foreach (Toggle t in checks) t.SetValueWithoutNotify(IsMemberVisible((int)t.userData));
+            // None and Only also hide Admin and Unregistered, which get a row now: else nothing would say so, or show them again.
+            // “全不选”与“只看”也会藏起 Admin 与未登记，这时要给它们补上一行：否则看不出来，也没法单独重新显示。
+            if (checks.Count != ListedMembers().Count) _popup?.Rebuild();
+        }
     }
 }

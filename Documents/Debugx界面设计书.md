@@ -120,7 +120,7 @@
 | 设置，长期 | 最多保留（条）、代替 Unity 自带的 Console、Play 时启用游戏内 Console、界面语言 | Logs to keep, Replace the native Console, Enable in-game Console in Play, Language |
 | 设置，其他 | 测试打印；打开日志文件夹、配置成员…、我的设置… | Test logs; Open Log Folder, Configure Members…, My Settings… |
 | 右键 | 打开源码、只看 X、隐藏 X、复制消息和堆栈、复制消息、复制堆栈 | Open Source, Only show X, Hide X, Copy Message + Stack, Copy Message, Copy Stack |
-| 过滤提示条 | 过滤藏了 N 条，其中错误 M 条；全部清除 | N hidden by filters, M errors; Clear all |
+| 过滤提示条 | 过滤藏了 N 条，其中错误 M 条；全部清除 | N hidden by filters, M errors; Clear All |
 | 其他提示 | 已丢弃 N 条最旧的日志（最多保留 M 条）；没有符合条件的日志；还没有日志；↓ N 条新日志；命中堆栈；还有 N 行内部调用；收起内部调用 | Dropped the oldest N logs (keeps M); No matching logs; No logs yet; ↓ N new; In stack; N more internal calls; Hide internal calls |
 
 丢弃数里，缓冲已满丢最旧的，日志来得太快丢新来的。后一种发生时写成“已丢弃 N 条日志”，不写“最旧的”。

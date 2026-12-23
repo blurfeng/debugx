@@ -9,7 +9,7 @@ namespace DebugxLog.Console
     /// 两个 Console 与设置页怎么显示成员配置的颜色。配置的颜色不改；换算时只保留色相（灰色仍是灰色），使它在所在的皮肤上看得清。
     /// <c>darkSkin</c> 在编辑器深色皮肤与游戏内 Console（一直是深色）时为 true。
     /// </summary>
-    public static class ConsoleColorUtil
+    internal static class ConsoleColorUtil
     {
         // The editor's window background; the in-game panel is darker than the dark one, so what reads here reads there.
         // 编辑器的窗口底色；游戏内面板比深色底更暗，这里看得清的在那里也看得清。

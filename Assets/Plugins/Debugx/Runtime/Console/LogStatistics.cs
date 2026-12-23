@@ -23,7 +23,7 @@ namespace DebugxLog.Console
     /// A number of entries by severity.
     /// 按严重级别分的条数。
     /// </summary>
-    public struct SeverityCounts
+    internal struct SeverityCounts
     {
         /// <summary>Log-severity entries. Log 级别条数。</summary>
         public int Log;

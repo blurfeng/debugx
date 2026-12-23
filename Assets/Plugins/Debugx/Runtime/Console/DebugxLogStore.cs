@@ -1,5 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+
+// The two Consoles and the settings pages are assemblies of their own; what only they need stays internal.
+// 两个 Console 与设置页各是一个程序集；只有它们要用的保持 internal。
+[assembly: InternalsVisibleTo("Debugx.Editor")]
+[assembly: InternalsVisibleTo("DebugxLog.Console.Runtime.UI")]
+[assembly: InternalsVisibleTo("Debugx.Tests.Editor")]
+[assembly: InternalsVisibleTo("Debugx.Tests.PlayMode")]
 
 namespace DebugxLog.Console
 {
@@ -36,13 +44,13 @@ namespace DebugxLog.Console
         /// level's count button shows.
         /// 通过只看 Debugx、成员、网络标签与搜索过滤的条数，不受级别开关影响：级别计数按钮上显示的数。
         /// </summary>
-        public SeverityCounts Matched { get; private set; }
+        internal SeverityCounts Matched { get; private set; }
 
         /// <summary>Entries the Debugx-only, member and net tag filters hide. 被只看 Debugx、成员、网络标签过滤藏起的条数。</summary>
-        public SeverityCounts Hidden { get; private set; }
+        internal SeverityCounts Hidden { get; private set; }
 
         /// <summary>Whether the buffer holds a log with a network tag. 缓冲里是否有带网络标签的日志。</summary>
-        public bool HasNetTag { get; private set; }
+        internal bool HasNetTag { get; private set; }
 
         /// <summary>The active filter. Change its criteria via <see cref="SetFilterCriteria"/>. 当前过滤器。用 <see cref="SetFilterCriteria"/> 修改条件。</summary>
         public LogFilter Filter { get; } = new LogFilter();
@@ -129,7 +137,7 @@ namespace DebugxLog.Console
         /// 只更新 <see cref="Statistics"/>、<see cref="Matched"/>、<see cref="Hidden"/> 与 <see cref="HasNetTag"/>，
         /// <see cref="Rows"/> 不动：用于日志还在进来、列表却要停住的时候。
         /// </summary>
-        public void Recount() => Walk(null);
+        internal void Recount() => Walk(null);
 
         // One pass over the buffer: every count, and the visible entries when asked for. Returns the search error it ran under.
         // 把缓冲过一遍：数出全部计数，需要时收集可见条目。返回这一遍所按的搜索状态。

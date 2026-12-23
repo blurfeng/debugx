@@ -98,6 +98,16 @@ namespace DebugxLog.Console.Runtime
             void Sync()
             {
                 foreach (var check in checks) check.Toggle.SetValueWithoutNotify(IsMemberVisible(check.Key));
+                // None and Only also hide Admin and Unregistered, which get a row now: else nothing would say so, or show them again.
+                // Deferred, as the button just pressed goes too.
+                // None 与 Only 也会藏起 Admin 与未登记，这时要给它们补上一行：否则看不出来，也没法单独重新显示。延后执行，因为刚按下的按钮也会被换掉。
+                if (checks.Count == ListedMembers().Count) return;
+                list.schedule.Execute(() =>
+                {
+                    if (_popupKind != PopupKind.Members) return;
+                    list.Clear();
+                    FillMembers(list);
+                });
             }
 
             VisualElement header = MakePopupRow();

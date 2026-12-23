@@ -74,6 +74,9 @@ function Initialize-Project($proj, $ver) {
         Copy-Item -LiteralPath "$repo\Assets\$meta" -Destination "$proj\Assets\$meta" -Force
     }
     Copy-Item -LiteralPath "$PSScriptRoot\ui-shots\UiShots.cs" -Destination "$proj\Assets\UiShots\Editor"
+    # Named like the test assembly, which the plugin lets see its internals. 与测试程序集同名，插件对它开放 internal。
+    Set-Content -LiteralPath "$proj\Assets\UiShots\Editor\Debugx.Tests.Editor.asmdef" -Encoding ASCII -Value ('{ "name": "Debugx.Tests.Editor", ' +
+        '"references": ["Debugx", "Debugx.Editor", "DebugxLog.Console", "DebugxLog.Console.Runtime.UI"], "includePlatforms": ["Editor"] }')
     if (-not $NoDefine) { Set-Content -LiteralPath "$proj\Assets\csc.rsp" -Value '-define:DEBUG_X' -Encoding ASCII }
     Set-Content -LiteralPath "$proj\ProjectSettings\ProjectVersion.txt" -Value "m_EditorVersion: $ver" -Encoding ASCII
     $modules = 'imageconversion', 'imgui', 'jsonserialize', 'ui', 'uielements' | ForEach-Object { "    `"com.unity.modules.$_`": `"1.0.0`"" }

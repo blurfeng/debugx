@@ -95,7 +95,11 @@ namespace DebugxLog.Console.Runtime
 
             _safeRoot = new VisualElement { pickingMode = PickingMode.Ignore };
             _safeRoot.style.position = Position.Absolute;
-            _safeRoot.RegisterCallback<GeometryChangedEvent>(_ => ApplyPlacement());
+            _safeRoot.RegisterCallback<GeometryChangedEvent>(_ =>
+            {
+                ClosePopup(); // placed for the old area, which may have moved without the panel changing size. 按旧区域摆放的；区域平移时面板大小可能不变。
+                ApplyPlacement();
+            });
             _screenSize = default; // apply the safe area to this new element. 让安全区作用到这个新元素上。
             _uiRoot.Add(_safeRoot);
             UpdateSafeArea();
@@ -735,9 +739,7 @@ namespace DebugxLog.Console.Runtime
             else if (_store.Buffer.Count > 0) _seenSequence = _store.Buffer[_store.Buffer.Count - 1].SequenceId;
 
             _rows.Clear();
-            IReadOnlyList<CollapsedRow> src = _store.Rows;
-            for (int i = 0; i < src.Count; i++)
-                _rows.Add(src[i]);
+            _rows.AddRange(_store.Rows);
 
             _countedVersion = _store.Buffer.Version;
             ReconcileSelection(); // before binding: selected rows look different. 在绑定之前：选中的行样子不同。
@@ -828,7 +830,7 @@ namespace DebugxLog.Console.Runtime
             // 放得下的列表就算在底部：之后行数超出一屏时要继续追新，否则上翻后过滤到只剩几行，列表会停在顶部（Update 也不再刷新它）。
             // The same for a filter that leaves more than a screenful but ends above the old position: the list is moved to its new end
             // without a scroll event. 过滤后仍超出一屏、但比原来的位置短时也一样：列表被挪到新的末尾，不会触发滚动事件。
-            if (!ListCanScroll() || _listScroll.verticalScroller.value >= _listScroll.verticalScroller.highValue - 1f) _stickToBottom = true;
+            if (!ListCanScroll() || _listScroll.verticalScroller.value >= _listScroll.verticalScroller.highValue - 1f) StickToBottom();
             if (!_stickToBottom || _rows.Count == 0) return;
             _listView.ScrollToItem(_rows.Count - 1);
         }
@@ -872,10 +874,18 @@ namespace DebugxLog.Console.Runtime
             // Only scrolling up leaves the bottom. A shorter list (rotation, maximize, "More") moves the end away without the
             // user doing anything; FollowNewest catches up then.
             // 只有向上滚才算离开底部。列表变矮（旋转、最大化、“More”）时用户什么都没做、底部却跑远了，由 FollowNewest 追上。
-            if (value >= s.highValue - 1f) _stickToBottom = true;
+            if (value >= s.highValue - 1f) StickToBottom();
             else if (value < _lastScrollValue) _stickToBottom = false;
             _lastScrollValue = value;
             if (wasAtBottom && !_stickToBottom) RecountNewBelow(); // some may have arrived since the last refresh. 上次刷新后可能又来了几条。
+        }
+
+        private void StickToBottom()
+        {
+            // Refresh even if no log came in since the last one: only that notes what has been seen, or "+N" would count it again.
+            // 上次刷新后没有新日志也要刷新：只有刷新时才记下看到了哪条，否则“+N”会把它们再数一遍。
+            if (!_stickToBottom) _store.MarkViewDirty();
+            _stickToBottom = true;
         }
 
         // Once a frame: bring a following list back to the end after a resize. 每帧一次：尺寸变化后让追新中的列表回到末尾。
@@ -1040,11 +1050,16 @@ namespace DebugxLog.Console.Runtime
 
         private void CopyLatest(Button button)
         {
-            int start = Math.Max(0, _rows.Count - CopyAllMaxRows);
+            // Not _rows, which stays as it was while the list is scrolled up. Left dirty, so that the list still catches up later.
+            // 不用 _rows：列表上翻时它停在旧内容。留着脏标记，之后列表照样会补刷。
+            _store.TryRebuildView();
+            IReadOnlyList<CollapsedRow> rows = _store.Rows;
+            _store.MarkViewDirty();
+            int start = Math.Max(0, rows.Count - CopyAllMaxRows);
             var latest = new List<DebugxLogEntry>();
-            for (int i = start; i < _rows.Count; i++) latest.Add(_rows[i].Entry);
+            for (int i = start; i < rows.Count; i++) latest.Add(rows[i].Entry);
             CopyEntries(latest, withStack: true);
-            Flash(button, start > 0 ? $"Copied {latest.Count}/{_rows.Count}" : $"Copied {latest.Count}");
+            Flash(button, start > 0 ? $"Copied {latest.Count}/{rows.Count}" : $"Copied {latest.Count}");
         }
 
         // Show on the button for a moment that the click did something. 在按钮上短暂显示这一下起了作用。
@@ -1079,7 +1094,7 @@ namespace DebugxLog.Console.Runtime
         private static void CopyEntries(List<DebugxLogEntry> entries, bool withStack)
         {
             if (entries == null || entries.Count == 0) return;
-            GUIUtility.systemCopyBuffer = ConsoleTextUtil.FormatEntriesForCopy(entries, withStack);
+            ConsoleTextUtil.Copy(ConsoleTextUtil.FormatEntriesForCopy(entries, withStack));
         }
 
         private void SetNetTag(NetTagFilterMode mode)

@@ -73,6 +73,7 @@ namespace DebugxLog.Console.Editor
             ApplyMemberRules();
             _popup?.Rebuild(); // the members may have changed. 成员可能变了。
             UpdatePrintNotice();
+            UpdateFilterNotice(); // it names members. 上面写着成员名。
             Repaint();
         }
 

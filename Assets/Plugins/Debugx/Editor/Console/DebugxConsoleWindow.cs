@@ -99,7 +99,9 @@ namespace DebugxLog.Console.Editor
         private Texture _iconLog, _iconWarn, _iconError;
         // Gray "_g" variants used on a count button when that severity's count is 0. 计数为 0 时计数按钮使用的灰色 "_g" 变体。
         private Texture _iconLogGray, _iconWarnGray, _iconErrorGray;
-        private Color _logIconTint = Color.white;
+        // The plugin's info icon is near white, invisible on the light skin; Unity's own fallback has its light variant.
+        // 插件的信息图标接近白色，浅色皮肤下看不见；Unity 自带的回退图标本身有浅色版。
+        private Color LogIconTint => _iconLog != null && _iconLog.name == "icon_info" ? DebugxConsoleStyle.LogIconTint : Color.white;
 
         private const float DetailMinHeight = 30f; // smallest the user can drag it to. 能拖到的最小高度。
         private float _detailHeight; // what the user dragged to, not what the window currently allows. 用户拖的值，不是窗口当前放得下的值。
@@ -173,9 +175,6 @@ namespace DebugxLog.Console.Editor
             _iconLogGray = Resources.Load<Texture2D>("Debugx/icon_info_g");
             _iconWarnGray = Resources.Load<Texture2D>("Debugx/icon_warning_g");
             _iconErrorGray = Resources.Load<Texture2D>("Debugx/icon_error_g");
-            // The plugin's info icon is near white, invisible on the light skin; Unity's own fallback has its light variant.
-            // 插件的信息图标接近白色，浅色皮肤下看不见；Unity 自带的回退图标本身有浅色版。
-            _logIconTint = _iconLog != null && _iconLog.name == "icon_info" ? DebugxConsoleStyle.LogIconTint : Color.white;
 
             VisualElement root = rootVisualElement;
             root.focusable = true; // a click beside the controls keeps the keys coming. 点在控件以外时，按键仍送到这里。
@@ -389,6 +388,16 @@ namespace DebugxLog.Console.Editor
             element.userData = index; // consumed by the row's context menu. 供该行右键菜单读取。
 
             RowText rt = TextOf(element);
+            // Skipped while nothing it shows changed: every refresh binds the rows in view again.
+            // 显示的内容没有变化时跳过：每次刷新都会重新绑定看得见的行。
+            var bound = (e, row.Count, _store.Filter.SearchId, (_rowLines, _memberTags, _showTimestamp, _showFrame, _frameColumn,
+                EditorGUIUtility.isProSkin, DebugxEditorLanguage.IsChinese));
+            if (rt.Bound.Equals(bound))
+            {
+                StyleRow(element);
+                return;
+            }
+            rt.Bound = bound;
             rt.Icon.image = IconFor(e.LogType);
             rt.Time = _showTimestamp ? TimestampText(e) : null;
             rt.Frame = _showFrame ? FrameText(e) : null;
@@ -428,6 +437,8 @@ namespace DebugxLog.Console.Editor
             public Image Icon;
             public LogTags Tags;
             public Label InStack, Badge;
+            /// <summary>What the row was last bound to: the entry, its count, the search and the view options. 该行上次绑定的内容：条目、条数、搜索与显示选项。</summary>
+            public (DebugxLogEntry, int, int, (int, bool, bool, bool, float, bool, bool)) Bound;
             /// <summary>Whether <see cref="Tags"/> shows any. <see cref="Tags"/> 里有没有显示标签。</summary>
             public bool HasTags;
             /// <summary>What the row was last styled for; null = not yet. 该行上次按什么设的样式；null = 还没设过。</summary>
@@ -984,9 +995,7 @@ namespace DebugxLog.Console.Editor
             if (_store.Filter.SearchError != _shownSearchError) UpdateSearchState();
 
             _rows.Clear();
-            IReadOnlyList<CollapsedRow> src = _store.Rows;
-            for (int i = 0; i < src.Count; i++)
-                _rows.Add(src[i]);
+            _rows.AddRange(_store.Rows);
 
             _rowsProSkin = EditorGUIUtility.isProSkin;
             _listView.RefreshItems();
@@ -1102,7 +1111,7 @@ namespace DebugxLog.Console.Editor
             // 某类型计数为 0 时用灰色 "_g" 图标；否则用彩色（灰色缺失则保持彩色）。
             SetCountIcon(_logButton, c.Log, _iconLog, _iconLogGray);
             Image logIcon = _logButton.Q<Image>("count-icon");
-            if (logIcon != null) logIcon.tintColor = c.Log > 0 ? _logIconTint : Color.white; // the gray icon stays gray. 灰图标保持灰色。
+            if (logIcon != null) logIcon.tintColor = c.Log > 0 ? LogIconTint : Color.white; // the gray icon stays gray. 灰图标保持灰色。
             SetCountIcon(_warnButton, c.Warning, _iconWarn, _iconWarnGray);
             SetCountIcon(_errorButton, c.Error, _iconError, _iconErrorGray);
 

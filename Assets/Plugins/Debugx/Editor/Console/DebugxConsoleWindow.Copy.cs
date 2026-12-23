@@ -131,10 +131,10 @@ namespace DebugxLog.Console.Editor
         private static void CopyEntries(List<DebugxLogEntry> entries, bool withStack)
         {
             if (entries == null || entries.Count == 0) return;
-            EditorGUIUtility.systemCopyBuffer = ConsoleTextUtil.FormatEntriesForCopy(entries, withStack);
+            ConsoleTextUtil.Copy(ConsoleTextUtil.FormatEntriesForCopy(entries, withStack));
         }
 
-        private static void CopyStacks(List<DebugxLogEntry> entries) => EditorGUIUtility.systemCopyBuffer = string.Join("\n\n",
-            entries.Where(e => !string.IsNullOrEmpty(e.StackTrace)).Select(e => StackTraceParser.StripHiddenFrames(e.StackTrace)));
+        private static void CopyStacks(List<DebugxLogEntry> entries) => ConsoleTextUtil.Copy(string.Join("\n\n",
+            entries.Where(e => !string.IsNullOrEmpty(e.StackTrace)).Select(e => StackTraceParser.StripHiddenFrames(e.StackTrace))));
     }
 }

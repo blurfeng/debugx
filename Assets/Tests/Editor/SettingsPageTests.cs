@@ -190,6 +190,22 @@ namespace DebugxLog.Tests
             Call(Project, "ChangeKey", 2, 3); // taken: a new one. 已被占用：换一个新的。
             CollectionAssert.AreEqual(new[] { 21, 20, 3 }, Keys);
             CollectionAssert.AreEqual(new[] { 20, 21 }, _asset.memberRules.Select(r => r.memberKey));
+
+            _asset.customMemberAssets[2].key = 20; // as a merge can leave it. 合并分支后可能这样。
+            Call(Project, "ChangeKey", 4, 30);
+            CollectionAssert.AreEqual(new[] { 21, 20, 30 }, Keys);
+            CollectionAssert.AreEqual(new[] { 20, 21 }, _asset.memberRules.Select(r => r.memberKey), "the rules may be the other one's");
+        }
+
+        // Every script reload brings DebugxLogger up to date, but not to members that were never saved.
+        // 每次重载脚本都会更新 DebugxLogger，但不能按没保存的成员来。
+        [Test]
+        public void ScriptReload_LeavesUnsavedMembersOutOfTheCode()
+        {
+            string file = (string)Field(Generator, "DebugxClassPath").GetRawConstantValue(), before = System.IO.File.ReadAllText(file);
+            EditorUtility.SetDirty(_asset);
+            Call(Generator, "GenerateOnEditorLoad");
+            Assert.AreEqual(before, System.IO.File.ReadAllText(file));
         }
 
         [Test]

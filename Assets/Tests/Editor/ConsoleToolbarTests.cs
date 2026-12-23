@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -285,6 +286,59 @@ namespace DebugxLog.Tests
             Assert.IsTrue(content.Query<Toggle>("visible").ToList().All(t => t.value));
             content.Q<Toggle>("debugx-only").value = true;
             Assert.IsTrue(Field<LogFilterCriteria>("_criteria").OnlyDebugx);
+        }
+
+        // Hiding them all hides Admin and Unregistered too, which had no row: they need one then.
+        // 全部藏起时，原来没有列出的 Admin 与未登记也被藏起，这时要给它们补上一行。
+        [UnityTest]
+        public IEnumerator MemberWindow_None_ListsWhatItHidUnseen()
+        {
+            Open();
+            // Loading them later would rebuild the open popup too, and hide a missing row. 晚一点才加载也会重建开着的弹窗，会掩盖少了一行。
+            Assert.IsNotNull(DebugxProjectSettings.Instance);
+            var popup = (ConsolePopup)Activator.CreateInstance(typeof(ConsolePopup), Any, null,
+                new object[] { 320f, (Func<VisualElement>)(() => (VisualElement)Call("BuildMembersContent")) }, null);
+            var host = ScriptableObject.CreateInstance<EditorWindow>();
+            try
+            {
+                host.Show();
+                typeof(PopupWindowContent).GetProperty("editorWindow", Any).SetValue(popup, host);
+                typeof(DebugxConsoleWindow).GetField("_popup", Any).SetValue(_window, popup);
+                popup.OnOpen();
+                string unregistered = "member-" + DebugxRawLog.UnregisteredKey;
+                VisualElement root = host.rootVisualElement;
+                Assert.IsNull(root.Q(unregistered));
+
+                Press(root.Q<Button>("members-none"));
+                for (double end = EditorApplication.timeSinceStartup + 5; root.Q(unregistered) == null && EditorApplication.timeSinceStartup < end;)
+                    yield return null; // rebuilt a moment later. 稍后才重建。
+                Assert.IsNotNull(root.Q(unregistered), "hidden, so it can be shown again");
+                foreach (Toggle box in root.Query<Toggle>("visible").ToList()) box.value = true;
+                Assert.IsNull(Field<LogFilterCriteria>("_criteria").HiddenMemberKeys, "every box ticked: nothing is hidden");
+            }
+            finally
+            {
+                typeof(DebugxConsoleWindow).GetField("_popup", Any).SetValue(_window, null);
+                Close(host);
+            }
+        }
+
+        // The controls are put into rows again when the counts get wider. 计数变宽时各控件会重新排进行里。
+        [Test]
+        public void SearchBox_KeepsTheFocus_WhenItMovesToAnotherRow()
+        {
+            Open();
+            var search = Field<UnityEditor.UIElements.ToolbarSearchField>("_searchField");
+            Root.style.width = 1200;
+            Layout();
+            Call("ArrangeToolbar", 1200f);
+            VisualElement wide = search.parent.parent; // of the box with its options. 搜索框与选项合起来的上一层。
+            search.Focus();
+            var focused = Root.panel.focusController.focusedElement;
+            Assert.IsNotNull(focused);
+            Call("ArrangeToolbar", 400f);
+            Assert.AreNotSame(wide, search.parent.parent, "moved to the second row");
+            Assert.AreSame(focused, Root.panel.focusController.focusedElement);
         }
 
         // ---------- Capacity 容量 ----------

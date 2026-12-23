@@ -157,7 +157,7 @@ namespace DebugxLog.Console.Editor
         {
             bool selected = row.userData is int i && _listView.selectedIndices.Contains(i);
             RowText rt = TextOf(row);
-            rt.Icon.tintColor = !selected && rt.Icon.image == _iconLog ? _logIconTint : Color.white;
+            rt.Icon.tintColor = !selected && rt.Icon.image == _iconLog ? LogIconTint : Color.white;
 
             // Skipped while nothing changed: rows are bound again at every refresh. 没有变化时跳过：每次刷新都会重新绑定各行。
             var style = (selected, EditorGUIUtility.isProSkin);
@@ -252,7 +252,8 @@ namespace DebugxLog.Console.Editor
             }
             else
             {
-                for (int i = buffer.Count - 1; i >= 0 && buffer[i].SequenceId > _seenSequence; i--)
+                for (int i = buffer.Count - 1; i >= 0 && buffer[i].SequenceId > _seenSequence
+                     && count <= ConsoleListUtil.CountOverflowThreshold; i--) // "999+" beyond that. 再多也只写 “999+”。
                     if (_store.Filter.IsVisible(buffer[i])) count++;
             }
             if (count == _shownNewLogs) return;

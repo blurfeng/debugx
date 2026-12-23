@@ -74,7 +74,7 @@ namespace DebugxLog.Console.Editor
 
         private void CopyExample()
         {
-            EditorGUIUtility.systemCopyBuffer = ExampleCode;
+            ConsoleTextUtil.Copy(ExampleCode);
             _copyExampleButton.text = EditorText.Copied;
             _copyExampleButton.schedule.Execute(() => _copyExampleButton.text = EditorText.CopyExample).StartingIn(1500);
         }
@@ -84,7 +84,7 @@ namespace DebugxLog.Console.Editor
         // An empty list while something is filtered is another matter, even when there is nothing to filter.
         // 开着过滤时的空列表是另一回事，哪怕本来就没有日志。
         private static bool NoLogsYet(int count, LogFilterCriteria c) =>
-            count == 0 && c.ShowLog && c.ShowWarning && c.ShowError && !c.OnlyDebugx && c.VisibleMemberKeys == null
+            count == 0 && c.ShowLog && c.ShowWarning && c.ShowError && !c.OnlyDebugx
             && c.HiddenMemberKeys == null && c.NetTagMode == NetTagFilterMode.All && c.Search.IsEmpty;
 
         private void LocalizeFirstUse()

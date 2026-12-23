@@ -8,7 +8,7 @@ namespace DebugxLog.Console
     /// <summary>
     /// Why a regex search is matching as plain text instead. 正则搜索为何改按普通文本匹配。
     /// </summary>
-    public enum SearchError
+    internal enum SearchError
     {
         /// <summary>No problem. 没有问题。</summary>
         None,
@@ -61,10 +61,13 @@ namespace DebugxLog.Console
         /// <see cref="SearchError.RegexTooSlow"/> while matching.
         /// 正则搜索为何改按普通文本匹配，直到搜索改变。匹配途中可能变为 <see cref="SearchError.RegexTooSlow"/>。
         /// </summary>
-        public SearchError SearchError { get; private set; }
+        internal SearchError SearchError { get; private set; }
 
         /// <summary>What is wrong with the regex (.NET's text, English); null unless it is invalid. 正则哪里写错（.NET 给出的英文）；没写错时为 null。</summary>
-        public string InvalidRegexMessage { get; private set; }
+        internal string InvalidRegexMessage { get; private set; }
+
+        /// <summary>Changes whenever entries may match differently. 条目的匹配结果可能改变时就会变。</summary>
+        internal int SearchId => _searchId;
 
         /// <summary>The search in effect. 生效中的搜索。</summary>
         internal SearchQuery Query => _query;
@@ -228,7 +231,7 @@ namespace DebugxLog.Console
         /// For an entry the search found: whether only its stack trace matches, so that the row has nothing to highlight.
         /// 用于搜索命中的条目：是否只有堆栈命中，即行里没有可高亮的地方。
         /// </summary>
-        public bool FoundOnlyInStack(DebugxLogEntry e) =>
+        internal bool FoundOnlyInStack(DebugxLogEntry e) =>
             _query.SearchStackTrace && !_query.IsEmpty && !MatchesShownText(e);
 
         private bool MatchesAnyText(DebugxLogEntry e) =>

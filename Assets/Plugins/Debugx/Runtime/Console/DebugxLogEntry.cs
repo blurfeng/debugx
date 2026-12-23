@@ -113,7 +113,7 @@ namespace DebugxLog.Console
         /// 随日志传入的物体的 ID，没有时为 0。条目从不持有物体本身；ID 离开打出它的那次编辑器会话就没有意义。
         /// Unity 6000.4 之前是 int 的 instance ID，之后是 EntityId。
         /// </summary>
-        public long ContextId { get; internal set; }
+        internal long ContextId { get; set; }
 
         /// <summary>
         /// Time.frameCount when the log was printed, -1 when unknown: a log from a background thread, from a MonoBehaviour's
@@ -121,7 +121,7 @@ namespace DebugxLog.Console
         /// 打出日志时的 Time.frameCount，未知时为 -1：后台线程、MonoBehaviour 的构造函数或字段初始化器、已连接的玩家程序、
         /// 从编辑器控制台镜像来的日志。
         /// </summary>
-        public int FrameCount { get; }
+        internal int FrameCount { get; }
 
         // Result of the last search this entry was matched against; owned by LogFilter. 上一次搜索对本条目的匹配结果；由 LogFilter 读写。
         internal int SearchId;
@@ -133,7 +133,6 @@ namespace DebugxLog.Console
         /// </summary>
         public const int UncategorizedKey = int.MinValue + 1;
 
-        // Kept for assemblies compiled against 3.0.0. 为对着 3.0.0 编译的程序集保留。
         public DebugxLogEntry(
             LogType logType, string richText, string plainText, string stackTrace,
             int memberKey, string memberSignature, string colorHex, string header,
@@ -144,25 +143,11 @@ namespace DebugxLog.Console
         {
         }
 
-        public DebugxLogEntry(
+        internal DebugxLogEntry(
             LogType logType, string richText, string plainText, string stackTrace,
             int memberKey, string memberSignature, string colorHex, string header,
             NetTag netTag, bool isDebugx, LogEntryCategory category,
-            DateTime timestamp, long sequenceId, long contextId)
-            : this(logType, richText, plainText, stackTrace, memberKey, memberSignature, colorHex, header,
-                netTag, isDebugx, category, timestamp, sequenceId, contextId, -1)
-        {
-        }
-
-        /// <summary>
-        /// The same, with the frame the log was printed in (<see cref="FrameCount"/>); -1 when unknown.
-        /// 同上，并带上打出日志时的帧号（<see cref="FrameCount"/>）；未知时传 -1。
-        /// </summary>
-        public DebugxLogEntry(
-            LogType logType, string richText, string plainText, string stackTrace,
-            int memberKey, string memberSignature, string colorHex, string header,
-            NetTag netTag, bool isDebugx, LogEntryCategory category,
-            DateTime timestamp, long sequenceId, long contextId, int frameCount)
+            DateTime timestamp, long sequenceId, long contextId, int frameCount = -1)
         {
             LogType = logType;
             RichText = richText;

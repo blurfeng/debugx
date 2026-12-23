@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace DebugxLog.Console
 {
     /// <summary>What a <see cref="LogMemberRule"/> compares its text with. <see cref="LogMemberRule"/> 拿什么来比较。</summary>
-    public enum LogMemberRuleType
+    internal enum LogMemberRuleType
     {
         /// <summary>
         /// The start of the log's text, without rich-text tags and without the device prefix of a player's log.
@@ -21,7 +21,7 @@ namespace DebugxLog.Console
     /// Puts logs not printed by Debugx under a member; see <see cref="DebugxLogCollector.SetMemberRules"/>. Case-sensitive.
     /// 把非 Debugx 日志归入某个成员；见 <see cref="DebugxLogCollector.SetMemberRules"/>。区分大小写。
     /// </summary>
-    public readonly struct LogMemberRule
+    internal readonly struct LogMemberRule
     {
         /// <summary>What to compare with. 拿什么来比较。</summary>
         public readonly LogMemberRuleType Type;

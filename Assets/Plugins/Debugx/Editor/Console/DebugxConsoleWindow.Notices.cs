@@ -136,7 +136,6 @@ namespace DebugxLog.Console.Editor
         // Drops the three filters the notice is about; levels and search stay. 去掉提示条说的三种过滤；级别与搜索不动。
         private void ClearFilters()
         {
-            _criteria.VisibleMemberKeys = null;
             _criteria.HiddenMemberKeys = null;
             _criteria.OnlyDebugx = false;
             _criteria.NetTagMode = NetTagFilterMode.All;

@@ -228,6 +228,11 @@ namespace DebugxLog.Editor
         /// </summary>
         internal static void GenerateOnEditorLoad()
         {
+            // Members not saved yet (Auto save off, or a read-only file) would get methods that the committed asset has no member for.
+            // 还没保存的成员（关着自动保存，或文件只读）不生成：否则会有方法，而提交的资源里没有对应的成员。
+            DebugxProjectSettingsAsset asset = DebugxProjectSettingsAsset.Instance;
+            if (asset && EditorUtility.IsDirty(asset)) return;
+
             _quietWarnings = true;
             try { GenerateDebugxLoggerClass(); }
             finally { _quietWarnings = false; }

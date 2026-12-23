@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using DebugxLog.Console.Editor;
 using UnityEditor;
@@ -66,6 +67,9 @@ namespace DebugxLog.Editor
         private static void Enable(string searchContext, VisualElement rootElement)
         {
             DebugxProjectSettingsAssetEditor.CheckDebugxProjectSettingsAsset();
+            // A domain reload drops the reason, but not the unsaved changes. 域重载会丢掉原因，没保存的改动却还在。
+            string path = AssetDatabase.GetAssetPath(SettingsAsset);
+            _assetReadOnly = HasUnsavedChanges && File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReadOnly) != 0;
 
             DebugxStaticDataEditor.OnAutoSaveChange -= OnAutoSaveChange; // activated twice: still one subscription. 重复激活时仍只订阅一次。
             DebugxStaticDataEditor.OnAutoSaveChange += OnAutoSaveChange;

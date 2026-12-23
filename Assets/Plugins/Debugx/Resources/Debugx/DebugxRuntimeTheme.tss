@@ -72,6 +72,11 @@
     background-color: rgb(35, 35, 38);
 }
 
+/* Clear of the corner that resizes the panel. 给缩放面板的角让出位置。 */
+.debugx-console .debugx-resizable .unity-scroller--vertical {
+    margin-bottom: 16px;
+}
+
 .debugx-console .unity-scroller__low-button,
 .debugx-console .unity-scroller__high-button {
     display: none;

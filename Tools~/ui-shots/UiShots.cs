@@ -36,12 +36,16 @@ public static class UiShots
         ("console-popups", () => Popups()),
         ("projectsettings", () => ProjectSettings()),
         ("preferences", () => Preferences()),
+        ("tooltip", () => Tooltip()),
         (InputCheck, () => CheckInput(DebugxProjectSettingsAsset.Instance)),
     };
 
     // Only when named with -Only, and one Unity version at a time: typing needs the editor in front.
     // 只有用 -Only 点名才跑，而且一次只跑一个 Unity 版本：打字要求编辑器在前台。
     private const string InputCheck = "settings-input";
+
+    // The page the settings windows open on, which every project on the machine shares. 设置窗口打开时停在哪一页，本机所有工程共用。
+    private static readonly string[] LastPages = { "SettingsWindow_Preferences_current_provider", "SettingsWindow_Project Settings_current_provider" };
 
     // A pass takes one skin. Between them the scripts are reloaded, so progress is kept in the SessionState.
     // 一遍截一种皮肤；两遍之间重载脚本，进度存在 SessionState 里。
@@ -60,6 +64,7 @@ public static class UiShots
         SessionState.SetString(OutKey, Arg("-shotsOut"));
         SessionState.SetString(OnlyKey, Arg("-shotsOnly") ?? "");
         SessionState.SetInt(Pass, 0);
+        foreach (string key in LastPages) SessionState.SetString(key, EditorPrefs.GetString(key));
         Start();
     }
 
@@ -407,6 +412,12 @@ public static class UiShots
                      {
                          ("list", () => { }),
                          ("selected", () => list.SetSelection(list.itemsSource.Count - 3)),
+                         ("readme", () => // everyday logs only. 只有平常的日志。
+                         {
+                             FillLogs(store, 200);
+                             Do("ForceRefresh");
+                             list.SetSelection(list.itemsSource.Count - 3);
+                         }),
                          ("members", () => { Do("ClearListSelection"); Popup("Members"); }),
                          ("more", () => { Do("ClosePopup"); Popup("More"); }),
                          ("settings", () => { Do("ClosePopup"); Popup("Settings"); }),
@@ -613,6 +624,23 @@ public static class UiShots
         CallPage("Preferences", "RevertAll");
     }
 
+    // A tooltip as Unity draws it, on its own: it is a window that only shows under a resting mouse.
+    // Unity 画出来的 tooltip，单独一张：它是一个窗口，平时只在鼠标停住时出现。
+    private static IEnumerable Tooltip()
+    {
+        EditorWindow window = SettingsService.OpenProjectSettings("Project/Debugx");
+        yield return 0.6;
+        Type tooltip = typeof(EditorWindow).Assembly.GetType("UnityEditor.TooltipView", true);
+        object host = typeof(EditorWindow).GetField("m_Parent", Any).GetValue(window);
+        string text = EditorType("DebugxLog.Editor.EditorText").GetField("TipEnableLog", Any).GetValue(null).ToString();
+        tooltip.GetMethod("Show", Any).Invoke(null, new[] { text, new Rect(100, 100, 100, 20), host });
+        yield return 0.2;
+        SaveHost(Resources.FindObjectsOfTypeAll(tooltip).Last(), "tooltip");
+        tooltip.GetMethod("ForceClose", Any)?.Invoke(null, null);
+        window.Close();
+        yield return 0.2;
+    }
+
     private static IEnumerable Settings(string name, int width, int height, Action before = null, Action after = null)
     {
         EditorWindow window = name.StartsWith("projectsettings")
@@ -714,7 +742,11 @@ public static class UiShots
     {
         typeof(EditorWindow).GetMethod("RepaintImmediately", Any).Invoke(window, null);
         typeof(EditorWindow).GetMethod("RepaintImmediately", Any).Invoke(window, null);
-        object host = typeof(EditorWindow).GetField("m_Parent", Any).GetValue(window);
+        SaveHost(typeof(EditorWindow).GetField("m_Parent", Any).GetValue(window), view);
+    }
+
+    private static void SaveHost(object host, string view)
+    {
         var area = (Rect)host.GetType().GetProperty("position", Any).GetValue(host);
         float scale = EditorGUIUtility.pixelsPerPoint;
         int width = Mathf.RoundToInt(area.width * scale), height = Mathf.RoundToInt(area.height * scale);
@@ -781,7 +813,13 @@ public static class UiShots
         {
             foreach (string key in ((IDictionary)Static(typeof(DebugxStaticData), "_editorIntCache")).Keys.Cast<string>().ToList())
                 DebugxStaticData.PlayerPrefsDeleteKey(key);
-            DebugxStaticData.PlayerPrefsDeleteKey("Debugx.RuntimeConsole.HiddenMembers"); // text, so not among those. 是文本，不在上面那些里。
+            foreach (string key in LastPages) EditorPrefs.SetString(key, SessionState.GetString(key, ""));
+            // Text, or written in the first pass, so not among those. 是文本，或第一遍写的，不在上面那些里。
+            foreach (string key in new[] { "ShowLog", "ShowWarning", "ShowError", "OnlyDebugx", "SearchRegex", "SearchMatchCase", "SearchStack", "ShowTimestamp",
+                         "Maximized", "NetTagMode", "Collapse", "HiddenMembers", "DetailHeight", "PanelX", "PanelY", "PanelWidth", "PanelHeight" })
+                DebugxStaticData.PlayerPrefsDeleteKey("Debugx.RuntimeConsole." + key);
+            DebugxStaticData.PlayerPrefsDeleteKey("DebugxStaticData.MemberEnableDefaultDic");
+            DebugxStaticData.PlayerPrefsDeleteKey("DebugxStaticData.MemberMinLevelDefaultDic");
             foreach (string key in new[]
                      {
                          "Language", "Console.LangChinese", "Console.ShowLog", "Console.ShowWarning", "Console.ShowError",

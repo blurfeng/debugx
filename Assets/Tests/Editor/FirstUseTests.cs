@@ -110,8 +110,7 @@ namespace DebugxLog.Tests
         {
             ["level"] = c => c.ShowWarning = false,
             ["debugx only"] = c => c.OnlyDebugx = true,
-            ["members"] = c => c.VisibleMemberKeys = new HashSet<int> { 1 },
-            ["hidden members"] = c => c.HiddenMemberKeys = new HashSet<int> { 1 },
+            ["members"] = c => c.HiddenMemberKeys = new HashSet<int> { 1 },
             ["net"] = c => c.NetTagMode = NetTagFilterMode.Server,
             ["search"] = c => c.Search.Text = "a",
         };

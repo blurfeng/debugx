@@ -70,7 +70,7 @@ namespace DebugxLog.Console
         /// 要隐藏的成员 key；null 或空集表示不隐藏。与 <see cref="VisibleMemberKeys"/> 不同，之后新增的成员默认看得见，
         /// 所以跨会话保存的是它。两者同时生效。
         /// </summary>
-        public HashSet<int> HiddenMemberKeys;
+        internal HashSet<int> HiddenMemberKeys;
 
         /// <summary>The search query. 搜索查询。</summary>
         public SearchQuery Search;

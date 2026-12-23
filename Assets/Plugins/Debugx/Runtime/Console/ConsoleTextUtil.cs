@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using UnityEngine;
 
 namespace DebugxLog.Console
 {
@@ -32,6 +33,9 @@ namespace DebugxLog.Console
         // 同一标签集合，锚定在指定下标（\G），使遍历富文本的调用方恰好跳过 StripRichText 会移除的标签，其他 '<'
         // （List<int>、hp <= 0、<null>）都当作可见文本。
         private static readonly Regex _richTagAtRegex = new Regex(@"\G" + RichTagPattern, TagOptions);
+
+        /// <summary>Puts text on the clipboard; the tests swap it, to leave the user's alone. 把文字放进剪贴板；测试会换掉它，不动用户的剪贴板。</summary>
+        internal static Action<string> Copy = text => GUIUtility.systemCopyBuffer = text;
 
         /// <summary>
         /// Returns the message with recognized Unity rich-text tags removed. Null/empty inputs pass through.
@@ -63,7 +67,7 @@ namespace DebugxLog.Console
         /// or 0 when the text has none.
         /// Unity 编辑器加在已连接玩家程序日志前面的前缀（<c>&lt;i&gt;AndroidPlayer "名字"&lt;/i&gt; </c>）的长度；没有该前缀时返回 0。
         /// </summary>
-        public static int DevicePrefixLength(string text)
+        internal static int DevicePrefixLength(string text)
         {
             const string start = "<i>", end = "\"</i> ";
             if (text == null || !text.StartsWith(start, StringComparison.Ordinal)) return 0;
@@ -88,7 +92,7 @@ namespace DebugxLog.Console
         /// <param name="darkSkin">Shown on a dark background. 显示在深色底上。</param>
         /// <param name="enough">How many characters the caller needs: a longer text may come back cut somewhere after them, so that
         /// a list row doesn't copy a huge message. 调用方需要的字符数：更长的文本可能在这之后被截断，免得列表行复制整段超长消息。</param>
-        public static string ShownText(DebugxLogEntry entry, bool hidePrefix, bool hideTime, bool darkSkin, int enough = int.MaxValue) =>
+        internal static string ShownText(DebugxLogEntry entry, bool hidePrefix, bool hideTime, bool darkSkin, int enough = int.MaxValue) =>
             DebugxTextParser.ShownText(entry, hidePrefix, hideTime, darkSkin, enough);
 
         /// <summary>Max characters shown in a list row (it only ever shows one line). 列表行最多显示的字符数（行只显示一行）。</summary>

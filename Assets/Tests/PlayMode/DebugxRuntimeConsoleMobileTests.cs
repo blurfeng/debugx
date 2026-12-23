@@ -30,6 +30,8 @@ namespace DebugxLog.Tests
         };
 
         private object _prefix, _early;
+        private System.Action<string> _copy;
+        private string _copied; // instead of the user's clipboard. 代替用户的剪贴板。
         private PanelSettings _settings;
         private readonly List<Object> _made = new List<Object>();
         private GameObject _go;
@@ -59,6 +61,8 @@ namespace DebugxLog.Tests
         [SetUp]
         public void SetUp()
         {
+            _copy = ConsoleTextUtil.Copy;
+            ConsoleTextUtil.Copy = text => _copied = text;
             _prefix = Field("PrefPrefix", StaticFlags).GetValue(null);
             _early = Field("_earlyStore", StaticFlags).GetValue(null);
             Field("PrefPrefix", StaticFlags).SetValue(null, TestPrefix);
@@ -77,6 +81,7 @@ namespace DebugxLog.Tests
         [TearDown]
         public void TearDown()
         {
+            ConsoleTextUtil.Copy = _copy;
             DestroyConsole();
             foreach (Object o in _made) Object.DestroyImmediate(o);
             _made.Clear();
@@ -827,6 +832,17 @@ namespace DebugxLog.Tests
 
         private static Rect Rounded(Rect r) => new Rect(Mathf.Round(r.x), Mathf.Round(r.y), Mathf.Round(r.width), Mathf.Round(r.height));
 
+        [UnityTest]
+        public IEnumerator ResizeCorner_LeavesTheScrollBarFree()
+        {
+            Assume.That(!UnityEngine.Device.Application.isMobilePlatform);
+            yield return Open(1280, 720, maximized: false, logs: 100);
+            Rect corner = Root.Q("debugx-resize").worldBound, bar = List.Q<ScrollView>().verticalScroller.worldBound;
+            Assert.Greater(corner.height, 0f);
+            Assert.Greater(bar.height, 0f);
+            Assert.LessOrEqual(bar.yMax, corner.yMin + 1f);
+        }
+
         // Disabled, or hidden by the shortcut, in the middle of a drag. 拖到一半时被停用，或用快捷键关掉。
         [UnityTest]
         public IEnumerator DragCutShort_DoesNotStick()
@@ -1029,6 +1045,56 @@ namespace DebugxLog.Tests
             }
         }
 
+        // The list doesn't follow while it is scrolled up; what is copied must. 列表上翻时不跟着更新，复制的内容却要是最新的。
+        [UnityTest]
+        public IEnumerator CopyLatest_WhileScrolledUp_TakesTheNewest()
+        {
+            yield return Open(549, 600, maximized: true, logs: 100);
+            ScrollView scroll = List.Q<ScrollView>();
+            scroll.verticalScroller.value = 0;
+            yield return Settle();
+            Debug.Log("mobile-later");
+            yield return Settle();
+            OpenPopup("More");
+            Press(Popup.Q<Button>("debugx-copy-latest"));
+            StringAssert.Contains("mobile-later", _copied);
+            StringAssert.Contains("mobile-row 0", _copied);
+            yield return Settle();
+            Assert.AreEqual(100, List.itemsSource.Count, "the list being read stays");
+            scroll.verticalScroller.value = scroll.verticalScroller.highValue;
+            yield return Settle();
+            Assert.AreEqual(101, List.itemsSource.Count, "and catches up at the bottom");
+        }
+
+        // None hides Admin and Unregistered too, which had no row. None 也会藏起原来没有列出的 Admin 与未登记。
+        [UnityTest]
+        public IEnumerator MembersNone_ListsWhatItHidUnseen()
+        {
+            yield return Open(549, 600, maximized: true, logs: 1);
+            string unregistered = "debugx-member-" + DebugxRawLog.UnregisteredKey;
+            OpenPopup("Members");
+            Assert.IsNull(Popup.Q(unregistered));
+            Press(Popup.Q<Button>("debugx-members-none"));
+            yield return Settle();
+            Assert.IsNotNull(Popup.Q(unregistered), "hidden, so it can be shown again");
+        }
+
+        // An inset that moves to the other side leaves the panel's size as it was. 挖孔换到另一侧时，面板大小不变。
+        [UnityTest]
+        public IEnumerator Popup_Closes_WhenTheSafeAreaMoves()
+        {
+            yield return Open(549, 247, maximized: true);
+            var screen = new Vector2(UnityEngine.Device.Screen.width, UnityEngine.Device.Screen.height);
+            Call("ApplySafeArea", new Rect(screen.x * 0.1f, 0, screen.x * 0.9f, screen.y), screen);
+            yield return WaitForLayout();
+            OpenPopup("More");
+            yield return WaitForLayout();
+            Assert.IsTrue(IsShown(Popup));
+            Call("ApplySafeArea", new Rect(0, 0, screen.x * 0.9f, screen.y), screen);
+            yield return WaitForLayout();
+            Assert.IsFalse(IsShown(Popup));
+        }
+
         [UnityTest]
         public IEnumerator OpenButton_CountsErrorsWhileThePanelIsClosed()
         {
@@ -1147,6 +1213,13 @@ namespace DebugxLog.Tests
             Debug.Log("mobile-again");
             yield return Settle();
             Assert.AreEqual("+1", button.text, "counted from the last time it was at the bottom");
+
+            Call("ForceRefresh"); // now in the list, so reaching the bottom brings nothing new. 已在列表里，滚到底部时没有新内容。
+            scroll.verticalScroller.value = scroll.verticalScroller.highValue;
+            yield return Settle();
+            scroll.verticalScroller.value = 0;
+            yield return Settle();
+            Assert.IsFalse(IsShown(button), "seen at the bottom");
 
             Call("ClearConsole");
             yield return Settle();

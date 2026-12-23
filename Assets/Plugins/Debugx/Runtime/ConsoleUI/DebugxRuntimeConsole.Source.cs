@@ -168,7 +168,7 @@ namespace DebugxLog.Console.Runtime
                 Button copy = null;
                 copy = MakeButton("Copy path", () =>
                 {
-                    GUIUtility.systemCopyBuffer = directory;
+                    ConsoleTextUtil.Copy(directory);
                     Flash(copy, "Copied");
                 }, "log-files-copy");
                 titleRow.Add(copy);

@@ -397,8 +397,9 @@ namespace DebugxLog.Editor
             {
                 int oldKey = Member(index).key;
                 if (CheckMemberKeyRepetition(key, oldKey) && !AutoGetMemberKey(out key, oldKey)) return;
-                MoveMemberRules(SettingsAsset.memberRules, oldKey, key);
                 Member(index).key = key;
+                // Not while another member has the old key too (after a merge): the rules may be that one's. 合并后另一个成员也用着旧 Key 时不动：规则可能是它的。
+                if (!CheckMemberKeyRepetition(oldKey)) MoveMemberRules(SettingsAsset.memberRules, oldKey, key);
             });
         }
 

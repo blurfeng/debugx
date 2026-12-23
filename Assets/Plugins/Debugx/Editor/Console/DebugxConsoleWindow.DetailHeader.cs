@@ -93,7 +93,7 @@ namespace DebugxLog.Console.Editor
             if (e == null) return;
 
             _detailIcon.image = IconFor(e.LogType);
-            _detailIcon.tintColor = _detailIcon.image == _iconLog ? _logIconTint : Color.white;
+            _detailIcon.tintColor = _detailIcon.image == _iconLog ? LogIconTint : Color.white;
             _detailTime.text = TimestampText(e);
             _detailFrame.text = EditorText.FrameOf.Format(FrameText(e));
             _detailTime.style.color = _detailFrame.style.color = DebugxConsoleStyle.SecondaryText;
@@ -130,6 +130,7 @@ namespace DebugxLog.Console.Editor
 
         private void ToggleInternalCalls()
         {
+            GUIUtility.keyboardControl = 0; // text being selected in is drawn from its own copy, which would stay the old one. 正在选字的文本框画的是自己的副本，不会跟着更新。
             _internalCallsOpen = !_internalCallsOpen;
             RebuildDetailText();
             _detailImgui.MarkDirtyRepaint();

@@ -93,7 +93,7 @@ namespace DebugxLog.Console
         /// 先清空，再填入每个命中的长度，不会为 0。相连的正则命中合为一处。</param>
         /// <param name="richIndex">As in the other overload. 同另一重载。</param>
         /// <returns>The visible text, or null when nothing matched (or the search is empty). 可见文本；无命中（或搜索为空）时为 null。</returns>
-        public static string FindHits(string richText, LogFilter filter, List<int> hitStarts, List<int> hitLengths, List<int> richIndex = null)
+        internal static string FindHits(string richText, LogFilter filter, List<int> hitStarts, List<int> hitLengths, List<int> richIndex = null)
         {
             hitStarts.Clear();
             hitLengths.Clear();
