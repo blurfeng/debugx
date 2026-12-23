@@ -321,7 +321,9 @@ $runs = @(foreach ($ver in $Version) {
     $exe = $roots | ForEach-Object { "$_\$ver\Editor\Unity.exe" } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
     if (-not $exe) { throw "找不到 Unity $ver 的编辑器，查过：$($roots -join '；')。用 -EditorRoot 指定。" }
     foreach ($suffix in $groups.Keys) {
-        $run = @{ Version = $ver; Exe = $exe; Proj = "$WorkDir\$ver$suffix"; Product = "Smoke-$ver$suffix"; Queue = New-Object Collections.Queue; Results = @(); Proc = $null }
+        # No dots: Unity turns them into underscores in persistentDataPath. 不能有点：Unity 在 persistentDataPath 里会把它换成下划线。
+        $product = "Smoke-$ver$suffix".Replace('.', '_')
+        $run = @{ Version = $ver; Exe = $exe; Proj = "$WorkDir\$ver$suffix"; Product = $product; Queue = New-Object Collections.Queue; Results = @(); Proc = $null }
         Initialize-Project $run.Proj $ver
         foreach ($step in $groups[$suffix]) { $run.Queue.Enqueue($step) }
         $run
