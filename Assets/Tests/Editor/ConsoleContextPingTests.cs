@@ -319,6 +319,21 @@ namespace DebugxLog.Tests
             }
             Assert.AreEqual(Row("on B"), List.selectedIndex, "the arrow key must have moved the selection");
             Assert.AreEqual(0, Pinged());
+
+            // The member's tag in the row filters instead: neither the object nor the selection. 行里的成员标签是过滤用的：不高亮物体，也不改变选中。
+            Debugx.Log(-1, "tagged", _b);
+            Refresh();
+            Select("on B");
+            VisualElement tagged = BoundRow("tagged");
+            _window.rootVisualElement.Add(tagged);
+            using (PointerDownEvent click = PointerDown())
+            {
+                click.target = tagged.Q("member-tag");
+                tagged.Q("member-tag").SendEvent(click);
+            }
+            Assert.AreEqual(0, Pinged());
+            Assert.AreEqual("on B", Field<DebugxLogEntry>("_detailEntry")?.PlainText ?? "on B");
+            Assert.IsTrue(Store.Rows.All(r => r.Entry.MemberKey == -1), "only that member shows");
         }
 
         // Closing and opening the window goes through the same save and restore as a domain reload.
@@ -386,6 +401,29 @@ namespace DebugxLog.Tests
                 Id = GetInstanceID();
                 throw new InvalidOperationException("caught by Unity");
             }
+        }
+
+        // A compile message has no object; its script is highlighted, and what is selected in the editor stays selected.
+        // 编译消息没有物体，高亮的是它的脚本；编辑器里的选中不变。
+        [Test]
+        public void CompileMessage_HighlightsItsScript()
+        {
+            string path = AssetDatabase.GUIDToAssetPath(AssetDatabase.FindAssets("t:MonoScript DebugxConsoleStyle").First());
+            Store.Collector.InjectExternal(LogType.Error, "broken", $"(at {path.Replace('/', '\\')}:3)", LogEntryCategory.Compile);
+            Store.Collector.InjectExternal(LogType.Error, "no file", null, LogEntryCategory.Compile);
+            Refresh();
+            Object[] selected = Selection.objects;
+            Selection.activeObject = _a;
+            try
+            {
+                Pinged();
+                Click("broken");
+                Assert.AreEqual(AssetDatabase.LoadMainAssetAtPath(path).GetInstanceID(), Pinged());
+                Click("no file");
+                Assert.AreEqual(0, Pinged());
+                Assert.AreEqual(_a, Selection.activeObject);
+            }
+            finally { Selection.objects = selected; }
         }
 
         [Test]

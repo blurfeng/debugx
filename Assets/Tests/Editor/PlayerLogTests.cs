@@ -118,7 +118,22 @@ namespace DebugxLog.Tests
                 Assert.AreEqual(net == "" ? NetTag.None : net == "server" ? NetTag.Server : NetTag.Client, direct.NetTag);
                 Assert.AreEqual(Describe(direct), Describe(Arrived(Device + direct.RichText + PlayerEnd, LogType.Warning)), "from a player");
                 Assert.AreEqual(Describe(direct), Describe(Arrived(direct.RichText)), "without a device prefix");
+                AssertShown(direct, message);
             }
+        }
+
+        // What the Consoles show of it: the message, the header and the text for unregistered members, without the rest.
+        // 两个 Console 显示的内容：消息、header 与未注册成员的说明，其余都去掉。
+        private static void AssertShown(DebugxLogEntry e, string message)
+        {
+            string expected = (e.Category == LogEntryCategory.Unregistered ? "UnregisteredMember : " : e.Header != null ? e.Header + " : " : "") + message;
+            string shown = ConsoleTextUtil.ShownText(e, true, true, true);
+            if (e.ColorHex != null)
+            {
+                StringAssert.StartsWith("<color=#", shown);
+                expected = shown.Substring(0, "<color=#FFFFFF>".Length) + expected + "</color>";
+            }
+            Assert.AreEqual(expected, shown);
         }
 
         [Test]

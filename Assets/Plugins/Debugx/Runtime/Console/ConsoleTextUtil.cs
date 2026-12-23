@@ -71,6 +71,26 @@ namespace DebugxLog.Console
             return i < 0 || text.IndexOf('\n', 0, i) >= 0 ? 0 : i + end.Length;
         }
 
+        /// <summary>
+        /// The rich text both Consoles show for an entry. The colour Debugx put around a member's log is adjusted to be readable
+        /// (<see cref="ConsoleColorUtil.MemberText"/>), and the parts Debugx put in front can be left out for a Console that shows
+        /// them as labels: the Debugx tag, the net tag and the member's signature. What the project put there itself, the device
+        /// prefix, the header and "UnregisteredMember" stay. A text that doesn't start the way Debugx writes it keeps
+        /// all of it. For display only: search, collapsing and Copy use the entry's own texts.
+        /// 两个 Console 为一条日志显示的富文本。Debugx 给成员日志加的颜色会换算成看得清的（<see cref="ConsoleColorUtil.MemberText"/>）；
+        /// 用标签显示成员的 Console 还可以去掉 Debugx 加在前面的几段：Debugx 标签、网络标签、成员签名。项目自己加的文字、设备前缀、
+        /// header 与 “UnregisteredMember” 保留。开头不是 Debugx 的写法时，文字一段都不去掉。只用于显示：搜索、折叠、复制都用条目自己的文本。
+        /// </summary>
+        /// <param name="entry">The log. 日志。</param>
+        /// <param name="hidePrefix">Leave the parts out; false keeps the whole text. 去掉那几段；为 false 时保留全文。</param>
+        /// <param name="hideTime">With <paramref name="hidePrefix"/>, also leave out the time in the text when it is the entry's own
+        /// (the Console shows it in a column). 与 <paramref name="hidePrefix"/> 一起用：文本里的时间与条目的时间相同时也去掉（Console 用一列显示它）。</param>
+        /// <param name="darkSkin">Shown on a dark background. 显示在深色底上。</param>
+        /// <param name="enough">How many characters the caller needs: a longer text may come back cut somewhere after them, so that
+        /// a list row doesn't copy a huge message. 调用方需要的字符数：更长的文本可能在这之后被截断，免得列表行复制整段超长消息。</param>
+        public static string ShownText(DebugxLogEntry entry, bool hidePrefix, bool hideTime, bool darkSkin, int enough = int.MaxValue) =>
+            DebugxTextParser.ShownText(entry, hidePrefix, hideTime, darkSkin, enough);
+
         /// <summary>Max characters shown in a list row (it only ever shows one line). 列表行最多显示的字符数（行只显示一行）。</summary>
         public const int RowTextMaxLength = 512;
 

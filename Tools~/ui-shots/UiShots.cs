@@ -26,6 +26,8 @@ public static class UiShots
     {
         ("console", () => Console("console")),
         ("console-empty", () => Console("console-empty", logs: false)),
+        ("console-rows", () => Rows()),
+        ("console-detail", () => Detail()),
         ("console-widths", () => Widths()),
         ("console-notices", () => Notices()),
         ("console-popups", () => Popups()),
@@ -178,6 +180,89 @@ public static class UiShots
         }
     }
 
+    // Every kind of row, then the same rows with several lines, search hits and the original text.
+    // 每一种行，再加上多行、搜索命中与显示原文。
+    private static IEnumerable Rows()
+    {
+        yield return Open(796, false);
+        var store = Get<DebugxLogStore>(_console, "_store");
+        FillRowKinds(store);
+        SetField("_showFrame", true);
+        Call(_console, "ForceRefresh");
+        var list = Get<ListView>(_console, "_listView");
+        list.SetSelection(2);
+        yield return 0.5;
+        Save(_console, "console-rows");
+
+        var search = Get<UnityEditor.UIElements.ToolbarSearchField>(_console, "_searchField");
+        var stack = Get<UnityEditor.UIElements.ToolbarToggle>(_console, "_stackToggle");
+        stack.value = true;
+        foreach ((string text, string name) in new[] { ("scene", "hits"), ("Blur", "tag-hits"), ("Loader", "stack-hits") })
+        {
+            search.value = text;
+            yield return 0.5;
+            Save(_console, "console-rows-" + name);
+        }
+        stack.value = false;
+        search.value = "";
+
+        _console.GetType().GetMethod("SetRowLines", Any).Invoke(_console, new object[] { 3 });
+        search.value = "line";
+        yield return 0.5;
+        Save(_console, "console-rows-lines");
+        _console.GetType().GetMethod("SetRowLines", Any).Invoke(_console, new object[] { 1 });
+        search.value = "";
+
+        SetField("_memberTags", false);
+        Call(_console, "ForceRefresh");
+        Call(_console, "RefreshSelectedDetail");
+        yield return 0.5;
+        Save(_console, "console-rows-original");
+        SetField("_memberTags", true);
+
+        // Collapsed, scrolled up, with new logs below. 折叠、上翻、下方有新日志。
+        store.CollapseMode = LogCollapser.Mode.ByMemberAndMessage;
+        FillRowKinds(store);
+        FillRowKinds(store);
+        FillLogs(store);
+        Call(_console, "ForceRefresh");
+        yield return 0.5;
+        list.Q<ScrollView>().scrollOffset = Vector2.zero;
+        yield return 0.3;
+        FillLogs(store, 5000);
+        Call(_console, "ForceRefresh");
+        yield return 0.5;
+        Save(_console, "console-rows-new");
+        store.CollapseMode = LogCollapser.Mode.Off;
+        SetField("_showFrame", false); // saved when the window closes. 关窗时会保存。
+        yield return Shut();
+    }
+
+    // The detail pane: nothing selected, the internal calls opened, no source at all, and a narrow window.
+    // 详情：没有选中、展开内部调用、完全没有源文件、窗口窄。
+    private static IEnumerable Detail()
+    {
+        foreach (int width in new[] { 796, 400 })
+        {
+            yield return Open(width, false);
+            FillRowKinds(Get<DebugxLogStore>(_console, "_store"));
+            Call(_console, "ForceRefresh");
+            var list = Get<ListView>(_console, "_listView");
+            yield return 0.3;
+            if (width == 796) Save(_console, "console-detail-none");
+            list.SetSelection(1);
+            Call(_console, "ToggleInternalCalls");
+            yield return 0.3;
+            Save(_console, "console-detail-open-" + width);
+            list.SetSelection(8);
+            yield return 0.3;
+            if (width == 796) Save(_console, "console-detail-nosource");
+            yield return Shut();
+        }
+    }
+
+    private static void SetField(string name, object value) => _console.GetType().GetField(name, Any).SetValue(_console, value);
+
     // The five notices at once. 五种提示条一起。
     private static IEnumerable Notices()
     {
@@ -283,20 +368,50 @@ public static class UiShots
                                  "Game.Loader:Finish () (at Assets/Game/Loader.cs:42)\n" +
                                  "Game.Loader:Update () (at Assets/Game/Loader.cs:18)";
 
-    private static void FillLogs(DebugxLogStore store)
+    // A log as the DLL writes it. 一条日志，文本与 DLL 拼出来的一样。
+    private static void AddLog(DebugxLogStore store, long id, LogType type, string signature, string color, int key, string message,
+        string trace = Stack, NetTag tag = NetTag.None, bool writesName = true, string before = "",
+        LogEntryCategory category = LogEntryCategory.Member)
     {
-        var time = new DateTime(2026, 1, 1, 10, 24, 31);
-        long id = 0;
+        string rich = before + "[Debugx]" + (tag == NetTag.None ? "" : tag + ": ")
+            + (category == LogEntryCategory.Unregistered ? " UnregisteredMember : " + message
+                : (writesName ? $"[Sig: {signature}]" : "") + (color != null ? $" <color=#{color}>{message}</color>" : " " + message));
+        store.Buffer.Add(new DebugxLogEntry(type, rich, ConsoleTextUtil.StripRichText(message), trace, key, signature, color, null, tag,
+            true, category, new DateTime(2026, 1, 1, 10, 24, 31).AddSeconds(id), id, 0, 1200 + (int)id * 17));
+    }
 
+    // Not printed by Debugx, or put under a member by a rule. 不是 Debugx 打的，或由规则归入成员。
+    private static void AddPlain(DebugxLogStore store, long id, LogType type, string message, string trace = Stack, string signature = null, string color = null) =>
+        store.Buffer.Add(new DebugxLogEntry(type, message, ConsoleTextUtil.StripRichText(message), trace,
+            signature != null ? 2 : DebugxLogEntry.UncategorizedKey, signature, color, null, NetTag.None, false,
+            signature != null ? LogEntryCategory.Member : LogEntryCategory.Uncategorized,
+            new DateTime(2026, 1, 1, 10, 24, 31).AddSeconds(id), id, 0, -1));
+
+    private static void FillRowKinds(DebugxLogStore store)
+    {
+        long id = store.Buffer.Count == 0 ? 0 : store.Buffer[store.Buffer.Count - 1].SequenceId;
+        AddLog(store, ++id, LogType.Log, "Normal", "FFFFFF", -1, "Game started, white member");
+        AddLog(store, ++id, LogType.Log, "Blur", "C8F0FF", 1, "Loading <b>scene \"Main\"</b> scene finished");
+        AddLog(store, ++id, LogType.Warning, "Pathfinding.NavMesh.Builder", "FFD0A0", 3, "Long member name\nsecond line\nthird line\nfourth line", tag: NetTag.Server);
+        AddLog(store, ++id, LogType.Log, "Gray", "9A9A9A", 4, "Gray member", tag: NetTag.Client);
+        AddLog(store, ++id, LogType.Log, "Dark", "102040", 5, "A colour too dark for the dark skin");
+        AddLog(store, ++id, LogType.Log, "NoColor", null, 6, "Member without a colour");
+        AddLog(store, ++id, LogType.Log, "Silent", "C8FFC8", 7, "Member that doesn't write its name", writesName: false);
+        AddLog(store, ++id, LogType.Log, null, null, DebugxRawLog.UnregisteredKey, "from key 99", tag: NetTag.Server, category: LogEntryCategory.Unregistered);
+        AddLog(store, ++id, LogType.Error, "Blur", "C8F0FF", 1, "Log of a phone, no source files", "Game.Loader:Finish ()\nGame.Loader:Update ()",
+            before: "<i>AndroidPlayer \"Phone\"</i> ");
+        AddLog(store, ++id, LogType.Log, "Blur", "C8F0FF", 1, "The project's own text in front", before: "[1234] ");
+        AddPlain(store, ++id, LogType.Log, "Put under a member by a rule", signature: "Network", color: "CFF2CF");
+        AddPlain(store, ++id, LogType.Warning, "A plain Debug.Log\nline two");
+    }
+
+    private static void FillLogs(DebugxLogStore store, long id = 0)
+    {
         void Add(LogType type, int key, string message, string trace = Stack, NetTag tag = NetTag.None)
         {
             DebugxMemberInfo member = DebugxProjectSettings.Instance.members.FirstOrDefault(m => m.key == key);
-            string plain = member != null ? $"[Debugx][Sig: {member.signature}]{message}" : message;
-            string rich = member != null ? $"<color=#{member.color}>{plain}</color>" : message;
-            store.Buffer.Add(new DebugxLogEntry(type, rich, plain, trace,
-                member != null ? key : DebugxLogEntry.UncategorizedKey, member?.signature, member?.color, null,
-                tag, member != null, member != null ? LogEntryCategory.Member : LogEntryCategory.Uncategorized,
-                time.AddSeconds(id), ++id, 0, 1200 + (int)id));
+            if (member != null) AddLog(store, ++id, type, member.signature, member.color, key, message, trace, tag);
+            else AddPlain(store, ++id, type, message, trace);
         }
 
         Add(LogType.Log, -1, "Game started");
@@ -382,7 +497,7 @@ public static class UiShots
                          "Language", "Console.LangChinese", "Console.ShowLog", "Console.ShowWarning", "Console.ShowError",
                          "Console.OnlyDebugx", "Console.NetTagMode", "Console.SearchRegex", "Console.SearchMatchCase",
                          "Console.SearchStack", "Console.ClearOnPlay", "Console.ClearOnRecompile", "Console.ClearOnBuild",
-                         "Console.ShowTimestamp", "Console.StackScriptOnly", "Console.Collapse", "Console.BufferCapacity",
+                         "Console.ShowTimestamp", "Console.MemberTags", "Console.InternalCalls", "Console.Collapse", "Console.BufferCapacity",
                          "Console.ShowFrame", "Console.RowLines", "Console.DetailHeight",
                      })
                 EditorPrefs.DeleteKey(_prefs + key);

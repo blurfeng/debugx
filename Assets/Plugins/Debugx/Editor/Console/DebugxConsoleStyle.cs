@@ -79,8 +79,8 @@ namespace DebugxLog.Console.Editor
         public static readonly float RowIconMarginRight = 4f;
         /// <summary>Width of the optional timestamp column. 可选时间戳列的宽度。</summary>
         public static readonly float TimestampWidth = 58f;
-        /// <summary>Width of the optional frame number column. 可选帧号列的宽度。</summary>
-        public static readonly float FrameWidth = 52f;
+        /// <summary>Width of the optional frame number column, until a longer number needs more. 可选帧号列的宽度；帧号更长时再加宽。</summary>
+        public static readonly float FrameWidth = 46f;
         /// <summary>Muted color for the timestamp column. 时间戳列的柔和颜色。</summary>
         public static Color TimestampColor = new Color(0.5f, 0.5f, 0.5f);
 
@@ -129,7 +129,13 @@ namespace DebugxLog.Console.Editor
         internal static Color WarningNoticeText => Skin(0xFFDF85, 0x3B2C00);
         internal static Color FilterNotice => Skin(0x27425B, 0xB3CDE8);
         internal static Color FilterNoticeText => Skin(0xDCEBFA, 0x0C2338);
-        internal static Color SelectedBackground => Skin(0x2C5D87, 0x3A72B0); // a search option that is on. 打开着的搜索选项。
+        internal static Color SelectedBackground => Skin(0x2C5D87, 0x3A72B0); // a selected row, a search option that is on. 选中的行、打开着的搜索选项。
+        internal static Color SelectedSecondaryText => Skin(0xC4D3E0, 0xF0F5FA);
+        internal static Color Link => Skin(0x83A7FF, 0x0B45C4);
+        internal static Color ServerTag => Skin(0x2B5573, 0xA9CDE9);
+        internal static Color ServerTagText => Skin(0xCFE9FF, 0x06283F);
+        internal static Color ClientTag => Skin(0x34603A, 0xACD8AE);
+        internal static Color ClientTagText => Skin(0xD4F5D6, 0x0B330F);
 
         private static Color Skin(int dark, int light)
         {

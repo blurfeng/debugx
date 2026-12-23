@@ -68,7 +68,6 @@ namespace DebugxLog.Console.Editor
         private Vector2 _detailScrollPos;                  // cached scroll position for the detail block. 详情块缓存滚动位置。
         private string _detailCombinedText = string.Empty; // cached combined rich text (message + hyperlinked stack). 缓存的合并富文本（消息 + 带超链接堆栈）。
         private readonly GUIContent _detailContent = new GUIContent(string.Empty); // reused for CalcHeight/GetRect (no per-repaint alloc). 复用于 CalcHeight/GetRect（避免每帧分配）。
-        private bool _detailScriptOnlyCache;               // ScriptOnly state the cache was built under; rebuild when it flips. 构建缓存时的 仅脚本 状态；翻转时重建。
         private GUIStyle _detailStyle;                     // lazily built "CN Message" (or fallback) clone. 惰性构建的 "CN Message"（或回退）克隆样式。
         private bool _detailStyleIsProSkin;                // editor skin the style was built under; rebuild when it flips (skin switch doesn't reload the domain). 构建样式时的编辑器皮肤；翻转时重建（切换皮肤不重载脚本域）。
         private ScrollView _listScroll;      // the ListView's internal scroll view, for tail (stick-to-bottom) detection. ListView 内部滚动视图，用于 tail(贴底)检测。
@@ -80,6 +79,7 @@ namespace DebugxLog.Console.Editor
         private long _droppedNewBaseline; // the part of it for logs dropped on arrival. 其中“新来就丢掉”的那部分。
         private long _shownDropped;
         private long Dropped => _store.Buffer.DroppedCount + _store.DroppedByBackpressure - _droppedBaseline;
+        private bool _rowsProSkin; // the skin the rows were bound with. 绑定各行时的皮肤。
         // Centered "No results for …" overlay shown over the list when an active search matches nothing.
         // 搜索有内容但无匹配时，覆盖在列表上居中显示的 “No results for …” 提示。
         private Label _noResultsLabel;
@@ -157,6 +157,8 @@ namespace DebugxLog.Console.Editor
         {
             _errorPauseToggle?.SetValueWithoutNotify(NativeConsoleRedirect.ErrorPause);
             UpdateGear();
+            // Without a focused element the window gets no key events. 没有元素得到焦点时，窗口收不到按键。
+            if (rootVisualElement.panel?.focusController.focusedElement == null) _listView?.Focus();
         }
 
         public void CreateGUI()
@@ -176,6 +178,10 @@ namespace DebugxLog.Console.Editor
             _logIconTint = _iconLog != null && _iconLog.name == "icon_info" ? DebugxConsoleStyle.LogIconTint : Color.white;
 
             VisualElement root = rootVisualElement;
+            root.focusable = true; // a click beside the controls keeps the keys coming. 点在控件以外时，按键仍送到这里。
+            root.RegisterCallback<KeyDownEvent>(OnWindowKeyDown, TrickleDown.TrickleDown);
+            root.RegisterCallback<ValidateCommandEvent>(OnFindCommand, TrickleDown.TrickleDown);
+            root.RegisterCallback<ExecuteCommandEvent>(OnFindCommand, TrickleDown.TrickleDown);
             root.Add(BuildToolbar());
             root.Add(BuildDefineNotice());
             BuildNotices(root);
@@ -196,11 +202,14 @@ namespace DebugxLog.Console.Editor
             // The visible divider is the pane's top border. 可见分隔线就是面板的上边框。
             detailPane.style.borderTopWidth = DebugxConsoleStyle.DetailDividerThickness;
             detailPane.style.borderTopColor = DebugxConsoleStyle.Separator;
+            detailPane.Add(BuildDetailHeader());
             detailPane.Add(BuildDetailPane());
+            detailPane.Add(BuildDetailHint());
             detailPane.Add(BuildDetailGrip(body, detailPane));
             body.Add(detailPane);
             root.Add(body);
 
+            UpdateDetailHeader();
             ApplyLanguage();
             ApplyCriteriaToStore();
             ForceRefresh();
@@ -293,6 +302,7 @@ namespace DebugxLog.Console.Editor
             wrapper.Add(_noResultsLabel);
             wrapper.Add(BuildEmptyState());
             LocalizeFirstUse();
+            wrapper.Add(BuildNewLogsButton());
 
             return wrapper;
         }
@@ -302,8 +312,8 @@ namespace DebugxLog.Console.Editor
             var row = new VisualElement();
             row.style.flexDirection = FlexDirection.Row;
             row.style.alignItems = Align.Center;
-            row.style.paddingLeft = 4;
-            row.style.paddingRight = 4;
+            row.style.paddingLeft = RowPadding;
+            row.style.paddingRight = RowPadding;
 
             var icon = new Image { name = "icon", scaleMode = ScaleMode.ScaleToFit };
             icon.style.alignSelf = Align.FlexStart; // stays with the first line of a taller row. 行更高时仍与首行对齐。
@@ -325,9 +335,22 @@ namespace DebugxLog.Console.Editor
             text.style.alignSelf = Align.Stretch;
             text.style.overflow = Overflow.Hidden;
 
+            // Laid over the text, which leaves room for them: one IMGUIContainer a row is enough that way.
+            // 盖在文字上，文字给它们留出位置：这样每行一个 IMGUIContainer 就够了。
+            var tags = new LogTags(this, () => row.userData is int i && i < _rows.Count ? _rows[i].Entry : null);
+            tags.style.position = Position.Absolute;
+            tags.style.top = Mathf.Floor((DebugxConsoleStyle.ListItemHeight - TagHeight) / 2f);
+            tags.RegisterCallback<GeometryChangedEvent>(_ => text.MarkDirtyRepaint());
+
+            Label inStack = MakeTag("in-stack");
+            inStack.pickingMode = PickingMode.Ignore;
+            inStack.style.marginLeft = TagPadding;
+            inStack.style.marginRight = 0;
+
             var badge = new Label { name = "badge" };
             badge.style.flexShrink = 0;
             badge.style.minWidth = 22;
+            badge.style.marginLeft = TagPadding;
             badge.style.unityTextAlign = TextAnchor.MiddleCenter;
             badge.style.unityFontStyleAndWeight = FontStyle.Bold;
             // Rounded pill background behind the collapse count, like the native Console. The row is Center-aligned, so
@@ -343,9 +366,15 @@ namespace DebugxLog.Console.Editor
             badge.style.borderBottomLeftRadius = DebugxConsoleStyle.BadgeCornerRadius;
             badge.style.borderBottomRightRadius = DebugxConsoleStyle.BadgeCornerRadius;
 
+            rowText.Icon = icon;
+            rowText.Tags = tags;
+            rowText.InStack = inStack;
+            rowText.Badge = badge;
             row.Add(icon);
-            row.Add(text);
+            row.Add(text); // TextIndex
+            row.Add(inStack);
             row.Add(badge);
+            row.Add(tags);
             row.AddManipulator(new ContextualMenuManipulator(evt => BuildRowContextMenu(evt, row))); // right-click copy. 右键复制。
             row.RegisterCallback<PointerDownEvent>(evt => OnRowPointerDown(evt, row)); // click highlights the context object. 单击高亮 context 物体。
             return row;
@@ -359,52 +388,74 @@ namespace DebugxLog.Console.Editor
 
             element.userData = index; // consumed by the row's context menu. 供该行右键菜单读取。
 
-            var icon = element.Q<Image>("icon");
-            icon.image = IconFor(e.LogType);
-            TintRowIcon(icon);
-
-            var text = element.Q<IMGUIContainer>("text");
-            var rt = (RowText)text.userData;
+            RowText rt = TextOf(element);
+            rt.Icon.image = IconFor(e.LogType);
             rt.Time = _showTimestamp ? TimestampText(e) : null;
             rt.Frame = _showFrame ? FrameText(e) : null;
+            rt.TextLeft = (_showTimestamp ? DebugxConsoleStyle.TimestampWidth : 0f)
+                + (_showFrame ? rt.FrameWidth = FrameColumnFor(rt.Frame) : 0f);
             rt.Lines = _rowLines;
-            rt.Rich = LineText(e.RichText, _rowLines);
+            rt.Rich = LineText(ConsoleTextUtil.ShownText(e, _memberTags, _showTimestamp, EditorGUIUtility.isProSkin,
+                ConsoleTextUtil.RowTextMaxLength * _rowLines), _rowLines);
+            rt.RichSelected = null;
             // Search matches get a blue background drawn behind them (list rows only; IMGUI can't render <mark>).
             // 搜索命中处在其后绘制蓝色底（仅列表行；IMGUI 不支持 <mark>）。
-            rt.Visible = ConsoleListUtil.FindHits(rt.Rich, _store.Filter, rt.Hits, rt.HitLengths);
+            rt.Visible = ConsoleListUtil.FindHits(rt.Rich, _store.Filter, rt.Hits, rt.HitLengths, rt.RichIndex);
             SplitHits(rt.Visible, rt.Hits, rt.HitLengths, rt.Segments);
             rt.Widths.Clear(); // new text / hits: measure again on the next repaint. 新文本/命中：下次重绘时重新测量。
-            text.MarkDirtyRepaint(); // IMGUIContainer only redraws when marked dirty. IMGUIContainer 仅在标脏后重绘。
+            element[TextIndex].MarkDirtyRepaint(); // IMGUIContainer only redraws when marked dirty. IMGUIContainer 仅在标脏后重绘。
 
-            var badge = element.Q<Label>("badge");
-            if (row.Count > 1)
-            {
-                badge.text = ConsoleListUtil.CountText(row.Count);
-                badge.style.display = DisplayStyle.Flex;
-            }
-            else
-            {
-                badge.style.display = DisplayStyle.None;
-            }
+            bool foundInTag = FoundInTag(e, rt);
+            rt.HasTags = BindTags(rt.Tags, e, foundInTag);
+            rt.Tags.style.left = RowPadding + DebugxConsoleStyle.RowIconSize + DebugxConsoleStyle.RowIconMarginRight + rt.TextLeft;
+
+            bool onlyInStack = rt.Visible == null && !foundInTag && _store.Filter.FoundOnlyInStack(e);
+            if (onlyInStack) rt.InStack.text = EditorText.InStack;
+            SetVisible(rt.InStack, onlyInStack);
+
+            if (row.Count > 1) rt.Badge.text = ConsoleListUtil.CountText(row.Count);
+            SetVisible(rt.Badge, row.Count > 1);
+            StyleRow(element);
         }
 
-        /// <summary>Per-row text bound by BindRow and drawn by DrawRowText. 由 BindRow 绑定、DrawRowText 绘制的行文本数据。</summary>
+        /// <summary>
+        /// Per-row text bound by BindRow and drawn by DrawRowText, and the row's other parts: looking them up by name would take
+        /// most of the time of a bind.
+        /// 由 BindRow 绑定、DrawRowText 绘制的行文本数据，以及行的其他部件：按名字查找会占去绑定的大部分时间。
+        /// </summary>
         private sealed class RowText
         {
+            public Image Icon;
+            public LogTags Tags;
+            public Label InStack, Badge;
+            /// <summary>Whether <see cref="Tags"/> shows any. <see cref="Tags"/> 里有没有显示标签。</summary>
+            public bool HasTags;
+            /// <summary>What the row was last styled for; null = not yet. 该行上次按什么设的样式；null = 还没设过。</summary>
+            public (bool Selected, bool ProSkin)? Styled;
             /// <summary>Timestamp text; null = column hidden. 时间戳文本；null = 隐藏该列。</summary>
             public string Time;
             /// <summary>Frame number text; null = column hidden. 帧号文本；null = 隐藏该列。</summary>
             public string Frame;
+            /// <summary>Width of that column. 该列的宽度。</summary>
+            public float FrameWidth;
+            /// <summary>Width of the two columns together. 两列合计的宽度。</summary>
+            public float TextLeft;
+            /// <summary>Whether the row is selected. 该行是否选中。</summary>
+            public bool Selected;
             /// <summary>Lines a row shows. 每行显示的行数。</summary>
             public int Lines;
             /// <summary>Rich message, its line breaks kept when <see cref="Lines"/> is more than one. 富文本消息，<see cref="Lines"/> 大于 1 时保留换行。</summary>
             public string Rich;
+            /// <summary><see cref="Rich"/> without its colours, for a selected row; made when first drawn. 去掉颜色的 <see cref="Rich"/>，选中时用；首次绘制时生成。</summary>
+            public string RichSelected;
             /// <summary>Tag-stripped message, set only when there are search hits. 去标签后的消息，仅在有搜索命中时设置。</summary>
             public string Visible;
             /// <summary>Search hit starts in <see cref="Visible"/>. 搜索命中在 <see cref="Visible"/> 中的起点。</summary>
             public readonly List<int> Hits = new List<int>();
             /// <summary>Length of each hit. 每个命中的长度。</summary>
             public readonly List<int> HitLengths = new List<int>();
+            /// <summary>Index in <see cref="Rich"/> of each character of <see cref="Visible"/>. <see cref="Visible"/> 每个字符在 <see cref="Rich"/> 中的下标。</summary>
+            public readonly List<int> RichIndex = new List<int>();
             /// <summary>The hits cut at line breaks, in order; see <see cref="SplitHits"/>. 按换行切开的命中，按先后排列；见 <see cref="SplitHits"/>。</summary>
             public readonly List<(int Line, int LineStart, int Start, int End)> Segments =
                 new List<(int, int, int, int)>();
@@ -467,6 +518,7 @@ namespace DebugxLog.Console.Editor
         }
 
         private static GUIStyle s_rowStyle, s_rowLinesStyle, s_rowMeasureStyle, s_rowTimeStyle;
+        private static GUIStyle s_selectedRowStyle, s_selectedRowLinesStyle, s_selectedRowTimeStyle;
         private static bool s_rowStyleProSkin;
         private static float s_rowLineHeight;
         private static Color s_rowHighlightColor;
@@ -487,9 +539,11 @@ namespace DebugxLog.Console.Editor
                     padding = new RectOffset(2, 2, 0, 0), margin = new RectOffset(),
                 };
                 s_rowLinesStyle = new GUIStyle(s_rowStyle) { alignment = TextAnchor.UpperLeft };
-                s_rowMeasureStyle = new GUIStyle(s_rowStyle) { richText = false, padding = new RectOffset() };
-                s_rowTimeStyle = new GUIStyle(s_rowMeasureStyle) { padding = s_rowStyle.padding };
-                s_rowTimeStyle.normal.textColor = DebugxConsoleStyle.SecondaryText;
+                s_rowMeasureStyle = new GUIStyle(s_rowStyle) { padding = new RectOffset() };
+                s_rowTimeStyle = Colored(s_rowStyle, DebugxConsoleStyle.SecondaryText);
+                s_selectedRowStyle = Colored(s_rowStyle, Color.white);
+                s_selectedRowLinesStyle = Colored(s_rowLinesStyle, Color.white);
+                s_selectedRowTimeStyle = Colored(s_rowStyle, DebugxConsoleStyle.SelectedSecondaryText);
                 s_rowLineHeight = s_rowMeasureStyle.CalcHeight(new GUIContent("A\nA"), 100f)
                     - s_rowMeasureStyle.CalcHeight(new GUIContent("A"), 100f);
                 ColorUtility.TryParseHtmlString("#" + ConsoleListUtil.SearchHighlightHex, out s_rowHighlightColor);
@@ -498,15 +552,16 @@ namespace DebugxLog.Console.Editor
             Rect r = container.contentRect;
             // The columns stay level with the first line. 各列与首行对齐。
             float firstLineHeight = rt.Lines > 1 ? DebugxConsoleStyle.ListItemHeight : r.height;
-            if (rt.Time != null) DrawColumn(ref r, rt.Time, DebugxConsoleStyle.TimestampWidth, firstLineHeight);
-            if (rt.Frame != null) DrawColumn(ref r, rt.Frame, DebugxConsoleStyle.FrameWidth, firstLineHeight);
+            GUIStyle columnStyle = rt.Selected ? s_selectedRowTimeStyle : s_rowTimeStyle;
+            if (rt.Time != null) GUI.Label(new Rect(r.x, r.y, DebugxConsoleStyle.TimestampWidth, firstLineHeight), rt.Time, columnStyle);
+            if (rt.Frame != null)
+                GUI.Label(new Rect(r.x + rt.TextLeft - rt.FrameWidth, r.y, rt.FrameWidth, firstLineHeight), rt.Frame, columnStyle);
+            r.xMin += rt.TextLeft + (rt.HasTags ? rt.Tags.layout.width : 0f);
             float textTop = rt.Lines > 1
                 ? r.y + Mathf.Floor((DebugxConsoleStyle.ListItemHeight - s_rowLineHeight) / 2f) : r.y;
 
             if (rt.Visible != null)
             {
-                // Hit x-offsets are measured on the tag-stripped text: exact for <color>, ~1px off after <b>/<i>.
-                // 命中横向偏移在去标签文本上测量：<color> 下精确，<b>/<i> 之后约有 1px 偏差。
                 if (rt.WidthsProSkin != s_rowStyleProSkin)
                 {
                     rt.Widths.Clear();
@@ -522,8 +577,7 @@ namespace DebugxLog.Console.Editor
                     if (line == fullLine) continue;
                     Vector2 w = rt.Widths[i];
                     if (w.x < 0f)
-                        rt.Widths[i] = w = new Vector2(MeasureRowText(rt.Visible, lineStart, start),
-                            MeasureRowText(rt.Visible, lineStart, end));
+                        rt.Widths[i] = w = new Vector2(MeasureRowText(rt, lineStart, start), MeasureRowText(rt, lineStart, end));
                     float x0 = textX + w.x;
                     if (x0 >= textRight) { fullLine = line; continue; }
                     float x1 = Mathf.Min(textX + w.y, textRight);
@@ -534,22 +588,26 @@ namespace DebugxLog.Console.Editor
                 }
             }
 
-            if (rt.Lines > 1) GUI.Label(new Rect(r.x, textTop, r.width, r.yMax - textTop), rt.Rich, s_rowLinesStyle);
-            else GUI.Label(r, rt.Rich, s_rowStyle);
+            string rich = rt.Selected ? rt.RichSelected ?? (rt.RichSelected = s_colorTags.Replace(rt.Rich, string.Empty)) : rt.Rich;
+            if (rt.Lines > 1)
+                GUI.Label(new Rect(r.x, textTop, r.width, r.yMax - textTop), rich, rt.Selected ? s_selectedRowLinesStyle : s_rowLinesStyle);
+            else GUI.Label(r, rich, rt.Selected ? s_selectedRowStyle : s_rowStyle);
         }
 
-        private static void DrawColumn(ref Rect r, string text, float width, float height)
+        private static GUIStyle Colored(GUIStyle style, Color color)
         {
-            GUI.Label(new Rect(r.x, r.y, width, height), text, s_rowTimeStyle);
-            r.xMin += width;
+            var colored = new GUIStyle(style);
+            colored.normal.textColor = colored.hover.textColor = color;
+            return colored;
         }
 
         private static readonly GUIContent s_measureContent = new GUIContent();
 
-        private static float MeasureRowText(string text, int start, int end)
+        // Width of the visible characters start..end. 可见字符 start..end 的宽度。
+        private static float MeasureRowText(RowText rt, int start, int end)
         {
             if (end <= start) return 0f;
-            s_measureContent.text = text.Substring(start, end - start);
+            s_measureContent.text = RichPart(rt.Rich, rt.RichIndex[start], rt.RichIndex[end]);
             return s_rowMeasureStyle.CalcSize(s_measureContent).x;
         }
 
@@ -612,44 +670,38 @@ namespace DebugxLog.Console.Editor
             return grip;
         }
 
-        // Entry point on selection change and ClearConsole. Stores the entry, rebuilds the combined rich text under the
-        // current ScriptOnly filter, resets scroll, and forces one repaint (data changed outside the IMGUI event loop).
-        // 选中变化与 ClearConsole 的入口。存条目、按当前 仅脚本 过滤重建合并富文本、重置滚动，并强制一次重绘（数据在 IMGUI 事件循环外变化）。
+        // Entry point on selection change and ClearConsole. Stores the entry, rebuilds the header and the combined rich text,
+        // resets scroll, and forces one repaint (data changed outside the IMGUI event loop).
+        // 选中变化与 ClearConsole 的入口。存条目、重建标题行与合并富文本、重置滚动，并强制一次重绘（数据在 IMGUI 事件循环外变化）。
         private void UpdateDetail(DebugxLogEntry e)
         {
+            if (e != _detailEntry) _internalCallsOpen = false;
             _detailEntry = e;
+            UpdateDetailHeader();
             RebuildDetailText();
             _detailScrollPos = Vector2.zero;
             _detailImgui?.MarkDirtyRepaint();
         }
 
         // Build the cached combined rich text: message (RichText, member colors) + each visible stack frame, with source
-        // frames wrapped as <a href="path" line="n">raw</a> so the native hyperlink handler navigates on click. Respects
-        // the ScriptOnly (IsStackFrameVisible) filter and records the ScriptOnly state the cache was built under.
+        // frames wrapped as <a href="path" line="n">raw</a> so the native hyperlink handler navigates on click.
         // 构建缓存的合并富文本：消息（RichText，成员色）+ 每个可见堆栈帧，源码帧包成 <a href="path" line="n">raw</a>，
-        // 使原生超链接处理器点击可跳转。遵循 仅脚本(IsStackFrameVisible) 过滤，并记录构建时的 仅脚本 状态。
+        // 使原生超链接处理器点击可跳转。
         private void RebuildDetailText()
         {
-            _detailScriptOnlyCache = _stackScriptOnly;
-
             DebugxLogEntry e = _detailEntry;
             if (e == null)
             {
                 _detailCombinedText = string.Empty;
                 _detailContent.text = string.Empty;
+                _foldedCalls = 0;
                 return;
             }
 
             var sb = new StringBuilder();
-            sb.Append(e.RichText);
-
-            List<StackFrameInfo> frames = StackTraceParser.Parse(e.StackTrace);
-            foreach (StackFrameInfo frame in frames)
-            {
-                if (frame.HideInCallstack) continue;       // [HideInCallstack] forwarder frames are always dropped. [HideInCallstack] 转发帧始终剔除。
-                if (!IsStackFrameVisible(frame)) continue; // Script-Only / Full toggle (View menu). 仅脚本/完整 切换（视图菜单）。
+            sb.Append(ConsoleTextUtil.ShownText(e, _memberTags, true, EditorGUIUtility.isProSkin));
+            foreach (StackFrameInfo frame in DetailFrames(e.StackTrace, _showInternalCalls || _internalCallsOpen, out _foldedCalls))
                 sb.Append('\n').Append(BuildStackFrameRichLine(frame));
-            }
             _detailCombinedText = sb.ToString();
             _detailContent.text = _detailCombinedText;
         }
@@ -686,9 +738,6 @@ namespace DebugxLog.Console.Editor
         // 渲染可选中富文本（成员色 + 可点击的 <a href> 源码链接），并提供右键 复制全部 / 复制堆栈 菜单。
         private void OnDetailGUI()
         {
-            // Safety: if the ScriptOnly filter changed since the last rebuild, refresh the cache. 安全：仅脚本 过滤若已变则刷新缓存。
-            if (_detailScriptOnlyCache != _stackScriptOnly) RebuildDetailText();
-
             GUIStyle style = DetailStyle;
             string text = _detailCombinedText;
 
@@ -715,6 +764,7 @@ namespace DebugxLog.Console.Editor
             // EditorGUI.DoTextField -> hyperLinkClicked -> the global file-opener (we do not subscribe -> no double-open).
             // SelectableLabel：跨行拖选 + Ctrl/Cmd+C；richText 保留成员色；<a> 点击经 EditorGUI.DoTextField -> hyperLinkClicked -> 全局打开文件（我们不订阅 -> 不会重复打开）。
             EditorGUI.SelectableLabel(labelRect, text, style);
+            DrawInternalCallsLine(); // a line of its own, so it is never part of a selection. 单独一行，不会混进选中的文字。
 
             // Trailing pad inside the scroll content so the last wrapped line fully clears the viewport bottom when scrolled
             // down — CalcHeight can under-measure the wrapped height by up to ~a line, otherwise clipping half the last row.
@@ -770,8 +820,7 @@ namespace DebugxLog.Console.Editor
             menu.AddItem(new GUIContent(EditorText.CopyMessageAndStack), false,
                 () => CopyEntries(new List<DebugxLogEntry> { e }, withStack: true));
             if (!string.IsNullOrEmpty(e.StackTrace))
-                menu.AddItem(new GUIContent(EditorText.CopyStack), false,
-                    () => EditorGUIUtility.systemCopyBuffer = StackTraceParser.StripHiddenFrames(e.StackTrace));
+                menu.AddItem(new GUIContent(EditorText.CopyStack), false, () => CopyStacks(new List<DebugxLogEntry> { e }));
             menu.ShowAsContext();
         }
 
@@ -787,6 +836,13 @@ namespace DebugxLog.Console.Editor
             PumpNativeMirror();            // native-only rows, matched against the live entries just drained. 纯原生行，与刚排空的 live 条目配对。
             if (_listView == null) return; // UI not built yet (OnEnable runs before CreateGUI). UI 尚未构建。
             if (_revealText != null) TryReveal();
+            // Rows and the detail text hold colours of the skin they were made with. 行与详情文字里存着当时皮肤的颜色。
+            if (_rowsProSkin != EditorGUIUtility.isProSkin)
+            {
+                ForceRefresh();
+                UpdateDetailHeader();
+                RebuildDetailText();
+            }
 
             // Throttled, and skipped while hidden: user actions still refresh at once through ForceRefresh.
             // 限频，且隐藏时跳过：用户操作仍经 ForceRefresh 立即刷新。
@@ -808,6 +864,7 @@ namespace DebugxLog.Console.Editor
                     _countedBufferVersion = _store.Buffer.Version;
                     _store.Recount();
                     UpdateCounts();
+                    UpdateNewLogs();
                 }
                 return;
             }
@@ -896,11 +953,16 @@ namespace DebugxLog.Console.Editor
             for (int i = 0; i < _rows.Count; i++)
             {
                 if (_rows[i].Entry == null || !LogCollapser.RowIdentity(_rows[i].Entry, mode).Equals(id)) continue;
-                _stickToBottom = false; // keep the selected row in view instead of tailing. 让选中行留在视野内，而不是尾随最新。
-                _listView.SetSelection(i);
-                _listView.ScrollToItem(i);
+                SelectRow(i);
                 return;
             }
+        }
+
+        private void SelectRow(int index)
+        {
+            _stickToBottom = false; // keep the selected row in view instead of tailing. 让选中行留在视野内，而不是尾随最新。
+            _listView.SetSelection(index);
+            _listView.ScrollToItem(index);
         }
 
         private static string FirstLine(string s)
@@ -926,6 +988,7 @@ namespace DebugxLog.Console.Editor
             for (int i = 0; i < src.Count; i++)
                 _rows.Add(src[i]);
 
+            _rowsProSkin = EditorGUIUtility.isProSkin;
             _listView.RefreshItems();
             HideListEmptyLabel();
             UpdateCounts();
@@ -938,6 +1001,7 @@ namespace DebugxLog.Console.Editor
             if (_stickToBottom && _rows.Count > 0)
                 _listView.ScrollToItem(_rows.Count - 1);
 
+            UpdateNewLogs();
             UpdateNoResultsLabel();
             UpdateEmptyState();
         }
@@ -962,7 +1026,7 @@ namespace DebugxLog.Console.Editor
 
             _selectedIndex = primaryIndex >= 0 ? primaryIndex : kept[0];
             _listView.SetSelectionWithoutNotify(kept);
-            TintRowIcons();
+            StyleRows();
             // Primary was evicted but other rows survive: show the new primary's detail so it stays coherent.
             // 主选中被淘汰但其它行幸存：改显示新的主选中详情，保持一致。
             if (primaryIndex < 0)
@@ -998,19 +1062,20 @@ namespace DebugxLog.Console.Editor
         // 不会再次触发本回调——无反馈环。
         private void OnListContentGeometryChanged(GeometryChangedEvent evt)
         {
-            // The row height changed while scrolled up: put the same row back at the top. 上翻时改了行高：把原来的首个可见行放回顶部。
-            if (_pendingTopRow >= 0f)
+            if (_pendingRow >= 0f)
             {
-                _listScroll.scrollOffset = new Vector2(_listScroll.scrollOffset.x, _pendingTopRow * _listView.fixedItemHeight);
-                _pendingTopRow = -1f;
-                _stickToBottom = false; // a shorter list may have clamped the old offset to its bottom. 列表变矮时旧偏移可能被钳到底部。
+                PlacePendingRow();
                 return;
             }
 
             // A list that fits is at its bottom: follow new rows again once it overflows, or a filter that left a few rows
             // after scrolling up would leave the list stuck at the top.
             // 放得下的列表就算在底部：之后行数超出一屏时要继续追新，否则上翻后过滤到只剩几行，列表会停在顶部。
-            if (!ListCanScroll()) _stickToBottom = true;
+            if (!ListCanScroll() && !_stickToBottom)
+            {
+                _stickToBottom = true;
+                UpdateNewLogs();
+            }
             if (!_stickToBottom || _rows.Count == 0) return;
             _listView.ScrollToItem(_rows.Count - 1);
         }
@@ -1020,6 +1085,7 @@ namespace DebugxLog.Console.Editor
             if (_listScroll == null) return;
             Scroller s = _listScroll.verticalScroller;
             _stickToBottom = value >= s.highValue - 1f; // at (or within 1px of) the bottom. 处于（或距）底部 1px 内。
+            if (_stickToBottom) UpdateNewLogs();
         }
 
         // Whether the rows overflow the view, i.e. there is a scroll position to lose. When they all fit, no scroll event
@@ -1131,6 +1197,7 @@ namespace DebugxLog.Console.Editor
             _selectedIndex = -1;
             _listView?.ClearSelection();
             if (_detailImgui != null) UpdateDetail(null);
+            _frameColumn = DebugxConsoleStyle.FrameWidth;
             _stickToBottom = true; // a just-cleared (empty) list should resume tail-following newest logs. 刚清空的（空）列表应恢复尾随最新日志。
             if (_listView != null) ForceRefresh();
         }
@@ -1138,7 +1205,7 @@ namespace DebugxLog.Console.Editor
         private void OnSelectionChanged(IEnumerable<object> _)
         {
             _selectedIndex = _listView.selectedIndex;
-            TintRowIcons();
+            StyleRows();
             if (_selectedIndex >= 0 && _selectedIndex < _rows.Count)
                 UpdateDetail(_rows[_selectedIndex].Entry);
             else
@@ -1155,7 +1222,15 @@ namespace DebugxLog.Console.Editor
             if (evt.button != 0 || evt.clickCount != 1 || evt.ctrlKey || evt.commandKey || evt.shiftKey) return;
             int index = row.userData is int i ? i : -1;
             if (index < 0 || index >= _rows.Count) return;
-            long id = FindContextId(_rows[index].Entry);
+            DebugxLogEntry e = _rows[index].Entry;
+            if (e.Category == LogEntryCategory.Compile)
+            {
+                // Its script or asset. Only highlighted: the Selection stays. 它的脚本或资源。只高亮，不改变 Selection。
+                if (TryGetSource(e, out StackFrameInfo source))
+                    EditorGUIUtility.PingObject(AssetDatabase.LoadMainAssetAtPath(source.FilePath.Replace('\\', '/')));
+                return;
+            }
+            long id = FindContextId(e);
             if (id == 0) return;
 
             // Look the object up first instead of passing the id on: PingObject(id) clears the search even when the object is
@@ -1173,12 +1248,12 @@ namespace DebugxLog.Console.Editor
 
         private void OnItemsChosen(IEnumerable<object> _)
         {
-            if (_selectedIndex < 0 || _selectedIndex >= _rows.Count) return;
-            DebugxLogEntry e = _rows[_selectedIndex].Entry;
-            List<StackFrameInfo> frames = StackTraceParser.Parse(e.StackTrace);
-            if (StackTraceParser.TryGetNavigationTarget(frames, out StackFrameInfo target))
+            if (_selectedIndex >= 0 && _selectedIndex < _rows.Count && TryGetSource(_rows[_selectedIndex].Entry, out StackFrameInfo target))
                 OpenSource(target.FilePath, target.Line);
         }
+
+        private static bool TryGetSource(DebugxLogEntry e, out StackFrameInfo target) =>
+            StackTraceParser.TryGetNavigationTarget(StackTraceParser.Parse(e.StackTrace), out target);
 
         private void OnPlayModeChanged(PlayModeStateChange state)
         {
@@ -1218,16 +1293,6 @@ namespace DebugxLog.Console.Editor
             }
         }
 
-        // A selected row's background is dark enough for the icon's own colour. 选中行的底色够深，图标用原色。
-        private void TintRowIcon(Image icon)
-        {
-            bool dim = _logIconTint != Color.white && icon.image == _iconLog // first: a large selection is slow to search. 先判断：选中很多行时查找慢。
-                && !(icon.parent.userData is int i && _listView.selectedIndices.Contains(i));
-            icon.tintColor = dim ? _logIconTint : Color.white;
-        }
-
-        private void TintRowIcons() => _listView.Query<Image>("icon").ForEach(TintRowIcon);
-
         // Load a severity icon from the plugin Resources, falling back to a built-in editor console icon when absent.
         // 从插件 Resources 加载严重级别图标，缺失时回退到内置编辑器控制台图标。
         private static Texture LoadSeverityIcon(string resourceName, string builtinName)
@@ -1266,17 +1331,7 @@ namespace DebugxLog.Console.Editor
 
         private void LoadPrefs()
         {
-            _criteria.ShowLog = EditorPrefs.GetBool(PrefPrefix + "ShowLog", true);
-            _criteria.ShowWarning = EditorPrefs.GetBool(PrefPrefix + "ShowWarning", true);
-            _criteria.ShowError = EditorPrefs.GetBool(PrefPrefix + "ShowError", true);
-            _criteria.OnlyDebugx = EditorPrefs.GetBool(PrefPrefix + "OnlyDebugx", false);
-            _criteria.NetTagMode = (NetTagFilterMode)EditorPrefs.GetInt(PrefPrefix + "NetTagMode", (int)NetTagFilterMode.All);
-            _criteria.Search.UseRegex = EditorPrefs.GetBool(PrefPrefix + "SearchRegex", false);
-            _criteria.Search.CaseSensitive = EditorPrefs.GetBool(PrefPrefix + "SearchMatchCase", false);
-            _criteria.Search.SearchStackTrace = EditorPrefs.GetBool(PrefPrefix + "SearchStack", false);
-            _clearOnPlay = EditorPrefs.GetBool(PrefPrefix + "ClearOnPlay", true);
-            _clearOnRecompile = EditorPrefs.GetBool(PrefPrefix + "ClearOnRecompile", true);
-            _clearOnBuild = EditorPrefs.GetBool(PrefPrefix + "ClearOnBuild", true);
+            SyncPrefs(save: false);
             // Older versions kept Error Pause as this window's own setting; carry an enabled one over to the native flag, once
             // per project: the old key is shared by every project on this machine, and one still on an older version keeps
             // writing it, so it is left alone and only a per-project marker says the move was done.
@@ -1288,42 +1343,70 @@ namespace DebugxLog.Console.Editor
                 if (EditorPrefs.GetBool(PrefPrefix + "ErrorPause", false)) NativeConsoleRedirect.ErrorPause = true;
                 DebugxStaticData.PrefsSetInt(errorPauseMoved, 1);
             }
-            // Default to the field initializers (set in the ViewOptions partial) so changing those changes first-run defaults.
-            // 默认取字段初始值（在 ViewOptions partial 里设定），改字段即改首次运行默认值。
-            _showTimestamp = EditorPrefs.GetBool(PrefPrefix + "ShowTimestamp", _showTimestamp);
-            _stackScriptOnly = EditorPrefs.GetBool(PrefPrefix + "StackScriptOnly", _stackScriptOnly);
-            _detailHeight = EditorPrefs.GetFloat(PrefPrefix + "DetailHeight", DebugxConsoleStyle.DetailPaneHeight);
             var hidden = new HashSet<int>();
             foreach (string key in EditorPrefs.GetString(HiddenMembersKey, string.Empty).Split(','))
                 if (int.TryParse(key, out int value)) hidden.Add(value);
             _criteria.HiddenMemberKeys = hidden.Count > 0 ? hidden : null;
-            _showFrame = EditorPrefs.GetBool(PrefPrefix + "ShowFrame", false);
-            _rowLines = Mathf.Clamp(EditorPrefs.GetInt(PrefPrefix + "RowLines", 1), 1, DebugxConsoleStyle.ListMaxLines);
+            _rowLines = Mathf.Clamp(_rowLines, 1, DebugxConsoleStyle.ListMaxLines);
             _store.CollapseMode = CollapseFromPrefs() ? LogCollapser.Mode.ByMemberAndMessage : LogCollapser.Mode.Off;
         }
 
         private void SavePrefs()
         {
-            EditorPrefs.SetBool(PrefPrefix + "ShowLog", _criteria.ShowLog);
-            EditorPrefs.SetBool(PrefPrefix + "ShowWarning", _criteria.ShowWarning);
-            EditorPrefs.SetBool(PrefPrefix + "ShowError", _criteria.ShowError);
-            EditorPrefs.SetBool(PrefPrefix + "OnlyDebugx", _criteria.OnlyDebugx);
-            EditorPrefs.SetInt(PrefPrefix + "NetTagMode", (int)_criteria.NetTagMode);
-            EditorPrefs.SetBool(PrefPrefix + "SearchRegex", _criteria.Search.UseRegex);
-            EditorPrefs.SetBool(PrefPrefix + "SearchMatchCase", _criteria.Search.CaseSensitive);
-            EditorPrefs.SetBool(PrefPrefix + "SearchStack", _criteria.Search.SearchStackTrace);
-            EditorPrefs.SetBool(PrefPrefix + "ClearOnPlay", _clearOnPlay);
-            EditorPrefs.SetBool(PrefPrefix + "ClearOnRecompile", _clearOnRecompile);
-            EditorPrefs.SetBool(PrefPrefix + "ClearOnBuild", _clearOnBuild);
-            EditorPrefs.SetBool(PrefPrefix + "ShowTimestamp", _showTimestamp);
-            EditorPrefs.SetBool(PrefPrefix + "StackScriptOnly", _stackScriptOnly);
-            EditorPrefs.SetBool(PrefPrefix + "ShowFrame", _showFrame);
-            EditorPrefs.SetInt(PrefPrefix + "RowLines", _rowLines);
-            EditorPrefs.SetFloat(PrefPrefix + "DetailHeight", _detailHeight);
-            if (_criteria.HiddenMemberKeys == null) EditorPrefs.DeleteKey(HiddenMembersKey);
-            else EditorPrefs.SetString(HiddenMembersKey, string.Join(",", _criteria.HiddenMemberKeys));
-            if (_store != null)
-                EditorPrefs.SetBool(PrefPrefix + "Collapse", _store.CollapseMode != LogCollapser.Mode.Off);
+            SyncPrefs(save: true);
+            string hidden = _criteria.HiddenMemberKeys == null ? string.Empty : string.Join(",", _criteria.HiddenMemberKeys);
+            if (hidden != EditorPrefs.GetString(HiddenMembersKey, string.Empty))
+            {
+                if (hidden.Length == 0) EditorPrefs.DeleteKey(HiddenMembersKey);
+                else EditorPrefs.SetString(HiddenMembersKey, hidden);
+            }
+            if (_store == null) return;
+            bool collapse = _store.CollapseMode != LogCollapser.Mode.Off;
+            if (collapse != CollapseFromPrefs()) EditorPrefs.SetBool(PrefPrefix + "Collapse", collapse);
+        }
+
+        // One list for loading and saving, so each default is written once. Saving skips what hasn't changed: typing in the search
+        // box saves at every key, and a preference nobody touched stays unset, so a later default still reaches it.
+        // 读写共用一张表，每个默认值只写一处。保存时跳过没变的：在搜索框里每打一个字都会保存；没人动过的偏好保持未设置，以后改默认值仍能生效。
+        private void SyncPrefs(bool save)
+        {
+            void Bool(string key, ref bool value, bool fallback)
+            {
+                bool stored = EditorPrefs.GetBool(PrefPrefix + key, fallback);
+                if (!save) value = stored;
+                else if (value != stored) EditorPrefs.SetBool(PrefPrefix + key, value);
+            }
+
+            void Int(string key, ref int value, int fallback)
+            {
+                int stored = EditorPrefs.GetInt(PrefPrefix + key, fallback);
+                if (!save) value = stored;
+                else if (value != stored) EditorPrefs.SetInt(PrefPrefix + key, value);
+            }
+
+            Bool("ShowLog", ref _criteria.ShowLog, true);
+            Bool("ShowWarning", ref _criteria.ShowWarning, true);
+            Bool("ShowError", ref _criteria.ShowError, true);
+            Bool("OnlyDebugx", ref _criteria.OnlyDebugx, false);
+            int netTagMode = (int)_criteria.NetTagMode;
+            Int("NetTagMode", ref netTagMode, (int)NetTagFilterMode.All);
+            _criteria.NetTagMode = (NetTagFilterMode)netTagMode;
+            Bool("SearchRegex", ref _criteria.Search.UseRegex, false);
+            Bool("SearchMatchCase", ref _criteria.Search.CaseSensitive, false);
+            Bool("SearchStack", ref _criteria.Search.SearchStackTrace, false);
+            Bool("ClearOnPlay", ref _clearOnPlay, true);
+            Bool("ClearOnRecompile", ref _clearOnRecompile, true);
+            Bool("ClearOnBuild", ref _clearOnBuild, true);
+            Bool("ShowTimestamp", ref _showTimestamp, true);
+            Bool("ShowFrame", ref _showFrame, false);
+            Int("RowLines", ref _rowLines, 1);
+            Bool("MemberTags", ref _memberTags, true);
+            // Not the older "StackScriptOnly", which was saved whether or not the user ever chose.
+            // 不用旧的 "StackScriptOnly"：它不管用户有没有选过都会保存。
+            Bool("InternalCalls", ref _showInternalCalls, false);
+            float height = EditorPrefs.GetFloat(PrefPrefix + "DetailHeight", DebugxConsoleStyle.DetailPaneHeight);
+            if (!save) _detailHeight = height;
+            else if (_detailHeight != height) EditorPrefs.SetFloat(PrefPrefix + "DetailHeight", _detailHeight);
         }
     }
 }

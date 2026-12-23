@@ -51,11 +51,16 @@ namespace DebugxLog.Console.Editor
                 SavePrefs();
                 _listView?.RefreshItems();
             });
-            // Whether the detail stack also shows the frames without source (engine / Debugx internals); stored the other way
-            // round, as "script only". 详情堆栈是否也显示无源码的帧（引擎/Debugx 内部）；存的是反过来的“仅脚本”。
-            Option("internal-calls", EditorText.InternalCalls, EditorText.InternalCallsTooltip, !_stackScriptOnly, on =>
+            Option("member-tags", EditorText.MemberTags, EditorText.MemberTagsTooltip, _memberTags, on =>
             {
-                _stackScriptOnly = !on;
+                _memberTags = on;
+                SavePrefs();
+                _listView?.RefreshItems();
+                RefreshSelectedDetail();
+            });
+            Option("internal-calls", EditorText.InternalCalls, EditorText.InternalCallsTooltip, _showInternalCalls, on =>
+            {
+                _showInternalCalls = on;
                 SavePrefs();
                 RefreshSelectedDetail();
             });

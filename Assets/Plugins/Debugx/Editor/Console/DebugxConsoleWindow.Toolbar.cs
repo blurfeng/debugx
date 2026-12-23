@@ -373,6 +373,11 @@ namespace DebugxLog.Console.Editor
             _shownDropped = -1; // re-localize. 重新本地化。
             UpdateDroppedLabel();
             UpdateNoResultsLabel();
+            UpdateDetailHeader();
+            _detailImgui.MarkDirtyRepaint();
+            _shownNewLogs = -1;
+            UpdateNewLogs();
+            _listView.RefreshItems(); // "In stack". “命中堆栈”。
             LocalizeFirstUse();
             UpdatePrintNotice();
             UpdateFilterNotice();

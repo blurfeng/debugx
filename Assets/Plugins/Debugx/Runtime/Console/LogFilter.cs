@@ -224,13 +224,21 @@ namespace DebugxLog.Console
             return e.SearchHit;
         }
 
-        private bool MatchesAnyText(DebugxLogEntry e)
+        /// <summary>
+        /// For an entry the search found: whether only its stack trace matches, so that the row has nothing to highlight.
+        /// 用于搜索命中的条目：是否只有堆栈命中，即行里没有可高亮的地方。
+        /// </summary>
+        public bool FoundOnlyInStack(DebugxLogEntry e) =>
+            _query.SearchStackTrace && !_query.IsEmpty && !MatchesShownText(e);
+
+        private bool MatchesAnyText(DebugxLogEntry e) =>
+            MatchesShownText(e) || _query.SearchStackTrace && MatchesText(e.StackTrace);
+
+        private bool MatchesShownText(DebugxLogEntry e)
         {
             if (MatchesText(e.PlainText)) return true;
             if (!string.IsNullOrEmpty(e.MemberSignature) && MatchesText(e.MemberSignature)) return true;
-            if (MatchesText(e.Header)) return true; // the row shows the member's header too. 行里也显示成员的 header。
-            if (_query.SearchStackTrace && MatchesText(e.StackTrace)) return true;
-            return false;
+            return MatchesText(e.Header); // the row shows the member's header too. 行里也显示成员的 header。
         }
 
         private bool MatchesText(string text)

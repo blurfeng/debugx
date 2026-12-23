@@ -22,7 +22,7 @@ namespace DebugxLog.Tests
         private static readonly string[] Prefs =
         {
             "ShowLog", "ShowWarning", "ShowError", "OnlyDebugx", "NetTagMode", "SearchRegex", "SearchMatchCase", "SearchStack",
-            "ClearOnPlay", "ClearOnRecompile", "ClearOnBuild", "ShowTimestamp", "StackScriptOnly", "Collapse",
+            "ClearOnPlay", "ClearOnRecompile", "ClearOnBuild", "ShowTimestamp", "MemberTags", "InternalCalls", "Collapse",
             "BufferCapacity", "ShowFrame", "RowLines", "DetailHeight",
             "Language", "Console.LangChinese", // DebugxEditorLanguage
         };
@@ -92,7 +92,8 @@ namespace DebugxLog.Tests
             PrefPrefix.SetValue(null, _userPrefix);
             LanguagePrefPrefix.SetValue(null, _userLanguagePrefix);
             Redirect.SetValue(null, _redirect);
-            foreach (string key in Prefs) EditorPrefs.DeleteKey(_prefix + key);
+            foreach (string key in Prefs)
+                if (EditorPrefs.HasKey(_prefix + key)) EditorPrefs.DeleteKey(_prefix + key); // deleting is slow. 删除很慢。
             EditorPrefs.DeleteKey(_prefix + "HiddenMembers[" + Application.dataPath + "]"); // kept per project. 按工程保存。
             DebugxStaticData.PlayerPrefsDeleteKey(_prefix + "ErrorPauseMoved"); // kept per project. 按工程保存。
             SessionState.EraseString(PersistKey);

@@ -116,6 +116,17 @@ namespace DebugxLog.Editor
         public static readonly UiText CopyMessageAndStack = new UiText("复制消息和堆栈", "Copy Message + Stack");
         public static readonly UiText CopyMessage = new UiText("复制消息", "Copy Message");
         public static readonly UiText CopyStack = new UiText("复制堆栈", "Copy Stack");
+        public static readonly UiText Copy = new UiText("复制", "Copy");
+        public static readonly UiText OpenSource = new UiText("打开源码", "Open Source");
+        public static readonly UiText OnlyShow = new UiText("只看 {0}", "Only show {0}");
+        public static readonly UiText Hide = new UiText("隐藏 {0}", "Hide {0}");
+        public static readonly UiText InStack = new UiText("命中堆栈", "In stack");
+        public static readonly UiText NewLogs = new UiText("↓ {0} 条新日志", "↓ {0} new");
+        public static readonly UiText FrameOf = new UiText("第 {0} 帧", "frame {0}");
+        public static readonly UiText MoreInternalCalls = new UiText("还有 {0} 行内部调用", "{0} more internal calls");
+        public static readonly UiText HideInternalCalls = new UiText("收起内部调用", "Hide internal calls");
+        public static readonly UiText DetailHint = new UiText(
+            "点一条日志看详情　双击打开源码", "Click a log for details, double-click to open its source");
         public static readonly UiText NoMatchingLogs = new UiText("没有符合条件的日志", "No matching logs");
         public static readonly UiText NoLogsYet = new UiText("还没有日志", "No logs yet");
         public static readonly UiText CopyExample = new UiText("复制这行", "Copy This Line");
@@ -153,14 +164,18 @@ namespace DebugxLog.Editor
         public static readonly UiText FrameNumberTooltip = new UiText(
             "在时间后面显示打出日志时的帧号（Time.frameCount）；取不到时显示“-”。",
             "Show the frame (Time.frameCount) the log was printed in, after the time; \"-\" when it isn't known.");
+        public static readonly UiText MemberTags = new UiText("成员标签（关掉显示原文）", "Member tags (off: original text)");
+        public static readonly UiText MemberTagsTooltip = new UiText(
+            "把日志开头的 [Debugx]、[Sig: 名称] 换成标签，单击标签只看这个成员。复制与搜索不受影响。",
+            "Shows a tag instead of the [Debugx] and [Sig: Name] a log starts with; click it to show only that member. Copy and search are not affected.");
         public static readonly UiText LinesPerRow = new UiText("每行显示几行", "Lines per row");
         public static readonly UiText LinesPerRowTooltip = new UiText(
             "列表每行显示消息的前几行（按消息里的换行，不自动折行）。",
             "How many lines of the message a list row shows (the message's own line breaks; no word wrap).");
         public static readonly UiText InternalCalls = new UiText("堆栈里的内部调用", "Internal calls in stack traces");
         public static readonly UiText InternalCallsTooltip = new UiText(
-            "详情堆栈里也显示没有源文件的帧（引擎与 Debugx 内部）。",
-            "Also show the frames without a source file (engine and Debugx internals) in the detail stack.");
+            "详情里一直显示没有源文件的帧（引擎与 Debugx 内部），不收起。",
+            "Always show the frames without a source file (engine and Debugx internals) in the detail pane.");
 
         // ---------- Console settings menu 齿轮下拉窗 ----------
         public static readonly UiText LogsToKeep = new UiText("最多保留（条）", "Logs to keep");

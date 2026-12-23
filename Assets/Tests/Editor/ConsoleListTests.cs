@@ -1,0 +1,393 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using DebugxLog.Console;
+using DebugxLog.Console.Editor;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEditor.UIElements;
+using UnityEngine;
+using UnityEngine.TestTools;
+using UnityEngine.UIElements;
+
+namespace DebugxLog.Tests
+{
+    // P4-5: tags, detail pane, shortcuts and scrolling of the Editor Console.
+    // P4-5：Editor Console 的标签、详情、快捷键与滚动。
+    public class ConsoleListTests : ConsoleWindowTestBase
+    {
+        private const BindingFlags Any =
+            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
+
+        private const string Own = "Game.Loader:Finish () (at Assets/Game/Loader.cs:42)", Engine = "UnityEngine.Debug:Log (object)",
+            Tail = "Game.Tool:Run ()", Forwarder = "DebugxLogger:LogBlur (object) (at Assets/DebugxSettings/DebugxLogger.cs:9)";
+
+        private DebugxConsoleWindow _window;
+
+        [TearDown]
+        public void TearDown() => Close(_window);
+
+        private void Open()
+        {
+            LogAssert.ignoreFailingMessages = true; // batch mode without a graphics device logs errors for shown windows. 没有图形设备的批处理模式下显示窗口会报错。
+            Close(_window);
+            _window = ScriptableObject.CreateInstance<DebugxConsoleWindow>();
+            _window.Show();
+            if (Field<ListView>("_listView") == null) _window.CreateGUI();
+            Store.Stop();
+            Store.Pump();
+            Store.Clear();
+            Root.style.width = 796; // whatever size the window opened at. 不管窗口打开时多大。
+            Root.style.height = 498;
+        }
+
+        private T Field<T>(string name)
+        {
+            FieldInfo f = typeof(DebugxConsoleWindow).GetField(name, Any);
+            Assert.IsNotNull(f, $"DebugxConsoleWindow.{name} not found; update this test after renaming it.");
+            return (T)f.GetValue(_window);
+        }
+
+        private object Call(string name, params object[] args)
+        {
+            MethodInfo m = typeof(DebugxConsoleWindow).GetMethod(name, Any);
+            Assert.IsNotNull(m, $"DebugxConsoleWindow.{name} not found; update this test after renaming it.");
+            return m.Invoke(_window, args);
+        }
+
+        private DebugxLogStore Store => Field<DebugxLogStore>("_store");
+        private ListView List => Field<ListView>("_listView");
+        private VisualElement Root => _window.rootVisualElement;
+        private string DetailText => Field<string>("_detailCombinedText");
+        private void Layout() => Root.panel.GetType().GetMethod("ValidateLayout", Any).Invoke(Root.panel, null);
+        private static bool Shown(VisualElement el) => el.style.display != DisplayStyle.None;
+
+        private void Refresh()
+        {
+            Call("ForceRefresh");
+            Layout();
+        }
+
+        private void Add(string rich, string message, LogType type = LogType.Log, int key = 1, string signature = "Blur",
+            LogEntryCategory category = LogEntryCategory.Member, bool isDebugx = true, string stack = "", NetTag tag = NetTag.None)
+        {
+            Store.Buffer.Add(new DebugxLogEntry(type, rich, message, stack, key, signature, null, null, tag, isDebugx, category,
+                DateTime.Now, Store.Buffer.Version + 1, 0, 7));
+        }
+
+        private void AddBlur(string message, LogType type = LogType.Log, string stack = "") =>
+            Add("[Debugx][Sig: Blur] " + message, message, type, stack: stack);
+
+        private static void Send(VisualElement target, EventBase evt)
+        {
+            evt.target = target;
+            target.SendEvent(evt);
+        }
+
+        private void ClickTag(int row, int button = 0, int clickCount = 1)
+        {
+            VisualElement tag = Row(row).Q("member-tag");
+            using (PointerDownEvent evt = PointerDownEvent.GetPooled(new Event
+                       { type = EventType.MouseDown, button = button, clickCount = clickCount, mousePosition = tag.worldBound.center }))
+                Send(tag, evt);
+        }
+
+        private VisualElement Row(int index) =>
+            List.Query("tags").ToList().Select(t => t.parent).Single(r => Shown(r) && r.userData is int i && i == index);
+
+        private string RowRich(int index)
+        {
+            object text = Row(index)[1].userData;
+            return (string)text.GetType().GetField("Rich").GetValue(text);
+        }
+
+        // ---------- Rows 列表行 ----------
+
+        [Test]
+        public void Tags_ReplaceThePrefix_AndAClickShowsOnlyThatMember()
+        {
+            Open();
+            AddBlur("one", stack: Own);
+            Add("[Debugx]Server: [Sig: Net] two", "two", key: 2, signature: "Net", tag: NetTag.Server);
+            Add("[Debugx] UnregisteredMember : three", "three", key: DebugxRawLog.UnregisteredKey, signature: null,
+                category: LogEntryCategory.Unregistered);
+            Add("four", "four", key: DebugxLogEntry.UncategorizedKey, signature: null, category: LogEntryCategory.Uncategorized, isDebugx: false);
+            Add("by rule", "by rule", key: 2, signature: "Net", isDebugx: false);
+            Refresh();
+
+            string Tag(int row, string name)
+            {
+                VisualElement tags = Row(row).Q("tags");
+                return Shown(tags) && Shown(tags.Q(name)) ? tags.Q<Label>(name).text : null;
+            }
+            CollectionAssert.AreEqual(new[] { "Blur", "Net", null, null, "Net" }, Enumerable.Range(0, 5).Select(i => Tag(i, "member-tag")));
+            CollectionAssert.AreEqual(new[] { null, "Server", null, null, null }, Enumerable.Range(0, 5).Select(i => Tag(i, "net-tag")));
+            CollectionAssert.AreEqual(new[] { "one", "two", "UnregisteredMember : three", "four", "by rule" },
+                Enumerable.Range(0, 5).Select(RowRich));
+
+            // Copy gives what it always gave. Not read from the clipboard, which test runs in parallel share.
+            // 复制的内容与以前一样。不从剪贴板读：并行的测试共用同一个剪贴板。
+            Assert.AreEqual("one\n" + Own + "\n\ntwo", ConsoleTextUtil.FormatEntriesForCopy(new[] { Store.Buffer[0], Store.Buffer[1] }, true));
+
+            var menu = new DropdownMenu();
+            using (ContextualMenuPopulateEvent evt = ContextualMenuPopulateEvent.GetPooled(null, menu, Row(0), null))
+                Call("BuildRowContextMenu", evt, Row(0));
+            CollectionAssert.AreEqual(new[] { "Open Source", "Only show Blur", "Hide Blur", null, "Copy Message + Stack", "Copy Message", "Copy Stack" },
+                menu.MenuItems().Select(i => (i as DropdownMenuAction)?.name.Replace('\u00A0', ' ')));
+            Assert.AreEqual("Hide∕a\u00A0#1", typeof(DebugxConsoleWindow).GetMethod("MenuText", Any).Invoke(null, new object[] { "Hide/a #1" }),
+                "neither a submenu nor a shortcut");
+
+            ClickTag(0, button: 1); // on Unity 6 this selects the row, as anywhere on it. Unity 6 上会选中该行，与点行的其他地方一样。
+            List.SetSelection(1);
+            ClickTag(0, clickCount: 2);
+            Assert.IsNull(Store.Filter.Criteria.HiddenMemberKeys, "only a single left click filters");
+            Assert.AreEqual(1, List.selectedIndex);
+            ClickTag(4);
+            CollectionAssert.AreEqual(new[] { "two", "by rule" }, Store.Rows.Select(r => r.Entry.PlainText));
+            Assert.AreEqual("two", Field<DebugxLogEntry>("_detailEntry").PlainText, "the selection stays");
+            CollectionAssert.AreEqual(new[] { 0 }, List.selectedIndices);
+            Call("ClearFilters");
+
+            var view = (VisualElement)Call("BuildViewContent");
+            var option = view.Q<Toggle>("member-tags");
+            Assert.IsTrue(option.value, "on by default");
+            typeof(DebugxConsoleWindow).GetField("_memberTags", Any).SetValue(_window, false);
+            Refresh();
+            Assert.AreEqual("[Debugx]Server: [Sig: Net] two", RowRich(1));
+            Assert.IsNull(Tag(1, "member-tag"));
+            Assert.IsNull(Tag(1, "net-tag"));
+
+            Call("SavePrefs");
+            Open();
+            Assert.IsFalse(Field<bool>("_memberTags"), "kept");
+        }
+
+        [Test]
+        public void SearchHits_OutsideTheRowsText_AreMarked()
+        {
+            Open();
+            AddBlur("one", stack: Own);
+            AddBlur("Blur in the text");
+            Refresh();
+            var criteria = Field<LogFilterCriteria>("_criteria");
+            criteria.Search.SearchStackTrace = true;
+            void Search(string text)
+            {
+                criteria.Search.Text = text;
+                Call("OnCriteriaChanged");
+                Layout();
+            }
+            bool TagLit(int row)
+            {
+                VisualElement tag = Row(row).Q("member-tag");
+                return tag.style.borderTopColor.value != tag.style.backgroundColor.value;
+            }
+            bool InStack(int row) => Shown(Row(row).Q("in-stack"));
+
+            Search("blur");
+            Assert.IsTrue(TagLit(0));
+            Assert.IsFalse(TagLit(1), "the hit in the text is highlighted there");
+            Assert.IsFalse(InStack(0));
+            Search("Loader");
+            Assert.AreEqual(1, Store.Rows.Count);
+            Assert.IsTrue(InStack(0));
+            Assert.IsFalse(TagLit(0));
+            Search("");
+            Assert.IsFalse(InStack(0));
+        }
+
+        // Measuring a hit keeps the tags that change the width. 量命中的宽度时保留会改变宽度的标签。
+        [TestCase("<color=#FFF>ab</color>", 0, 14, "ab")]
+        [TestCase("a<b>bc</b>d", 0, 5, "a<b>b</b>")]
+        [TestCase("a<b>bc</b>d", 0, 11, "a<b>bc</b>d")]
+        [TestCase("<b>x\nyz</b>", 5, 6, "<b>y</b>")]
+        [TestCase("<size=20><i>x</i></size> y", 0, 13, "<size=20><i>x</i></size>")]
+        [TestCase("hp < 0", 0, 6, "hp < 0")]
+        public void RichPart(string rich, int from, int to, string expected) =>
+            Assert.AreEqual(expected, typeof(DebugxConsoleWindow).GetMethod("RichPart", Any).Invoke(null, new object[] { rich, from, to }));
+
+        // ---------- Detail 详情 ----------
+
+        private static (string[] Frames, int Folded) Frames(bool internalCalls, params string[] stack)
+        {
+            object[] args = { string.Join("\n", stack), internalCalls, 0 };
+            var frames = (List<StackFrameInfo>)typeof(DebugxConsoleWindow).GetMethod("DetailFrames", Any).Invoke(null, args);
+            return (frames.Select(f => f.RawLine).ToArray(), (int)args[2]);
+        }
+
+        [Test]
+        public void InternalCalls_AreFolded_UnlessNothingElseIsThere()
+        {
+            (string[] frames, int folded) = Frames(false, Engine, Forwarder, Own, Tail);
+            CollectionAssert.AreEqual(new[] { Own }, frames);
+            Assert.AreEqual(2, folded);
+            (frames, folded) = Frames(true, Engine, Forwarder, Own, Tail);
+            CollectionAssert.AreEqual(new[] { Engine, Own, Tail }, frames, "in their own order");
+            Assert.AreEqual(2, folded);
+            // The forwarder never shows, so its source file doesn't count. 转发帧从不显示，它的源文件不算。
+            (frames, folded) = Frames(false, Engine, Forwarder, Tail);
+            CollectionAssert.AreEqual(new[] { Engine, Tail }, frames);
+            Assert.AreEqual(0, folded);
+            const string rethrown = "Rethrow as TypeInitializationException: outer";
+            (frames, folded) = Frames(false, Own, rethrown, Tail);
+            CollectionAssert.AreEqual(new[] { Own, rethrown }, frames, "not a call");
+            Assert.AreEqual(1, folded);
+            (frames, folded) = Frames(false, "");
+            Assert.IsEmpty(frames);
+            Assert.AreEqual(0, folded);
+        }
+
+        [Test]
+        public void Detail_HeaderAndInternalCalls()
+        {
+            Open();
+            AddBlur("one", LogType.Error, Engine + "\n" + Own);
+            AddBlur("two", LogType.Log, Engine + "\n" + Own);
+            AddBlur("three", LogType.Log, Engine);
+            Refresh();
+            Assert.IsFalse(Shown(Root.Q("detail-header")));
+            Assert.IsTrue(Shown(Root.Q("detail-hint")));
+
+            List.SetSelection(0);
+            Layout();
+            Assert.IsTrue(Shown(Root.Q("detail-header")));
+            Assert.IsFalse(Shown(Root.Q("detail-hint")));
+            Assert.AreEqual("Assets/Game/Loader.cs:42", Root.Q<Label>("detail-source").text);
+            Assert.AreEqual("frame 7", Root.Q<Label>("detail-frame").text);
+            Assert.IsTrue(Shown(Root.Q("detail-frame")));
+            Assert.AreEqual("Blur", Root.Q("detail-header").Q<Label>("member-tag").text);
+            StringAssert.StartsWith("one\nGame.Loader:Finish", DetailText);
+            StringAssert.DoesNotContain(Engine, DetailText);
+
+            Call("ToggleInternalCalls");
+            StringAssert.StartsWith("one\n" + Engine + "\nGame.Loader:Finish", DetailText);
+            Refresh();
+            StringAssert.Contains(Engine, DetailText, "a refresh leaves it open");
+            List.SetSelection(1);
+            StringAssert.DoesNotContain(Engine, DetailText, "only for the log it was opened for");
+            List.SetSelection(2);
+            Assert.AreEqual("three\n" + Engine, DetailText);
+            Assert.IsFalse(Shown(Root.Q("detail-source")));
+
+            Root.style.width = 400;
+            Layout();
+            Assert.IsFalse(Shown(Root.Q("detail-frame")), "left out when narrow");
+
+            // The older preference is not read: it was saved without anyone choosing it. 旧偏好不读：没人选过它也会被保存。
+            string prefix = (string)typeof(DebugxConsoleWindow).GetField("PrefPrefix", Any).GetValue(null);
+            EditorPrefs.SetBool(prefix + "StackScriptOnly", false);
+            Open();
+            EditorPrefs.DeleteKey(prefix + "StackScriptOnly");
+            Assert.IsFalse(Field<bool>("_showInternalCalls"));
+        }
+
+        // ---------- Keys 快捷键 ----------
+
+        private void Key(VisualElement target, KeyCode key, EventModifiers modifiers = EventModifiers.None)
+        {
+            using (KeyDownEvent evt = KeyDownEvent.GetPooled('\0', key, modifiers)) Send(target, evt);
+        }
+
+        [Test]
+        public void Keys_FindErrors_Search_AndLeaveTextFieldsAlone()
+        {
+            Open();
+            foreach ((string text, LogType type) in new[] { ("a", LogType.Log), ("b", LogType.Error), ("c", LogType.Log), ("d", LogType.Exception) })
+                AddBlur(text, type);
+            Refresh();
+            VisualElement field = Root.Q<ToolbarSearchField>().Q<TextField>();
+
+            var visited = new List<int>();
+            foreach (EventModifiers m in new[] { EventModifiers.None, EventModifiers.None, EventModifiers.None, EventModifiers.Shift, EventModifiers.Shift })
+            {
+                Key(visited.Count == 0 ? field : List, KeyCode.F8, m);
+                visited.Add(List.selectedIndex);
+            }
+            CollectionAssert.AreEqual(new[] { 1, 3, 1, 3, 1 }, visited, "from the search box too, and around the ends");
+
+            EventModifiers action = Application.platform == RuntimePlatform.OSXEditor ? EventModifiers.Command : EventModifiers.Control;
+            Key(List, KeyCode.F, action);
+            Assert.AreEqual(Field<ToolbarSearchField>("_searchField"), Root.panel.focusController.focusedElement, "Ctrl+F");
+
+            Field<ToolbarSearchField>("_searchField").value = "d";
+            Refresh();
+            Assert.AreEqual(1, Store.Rows.Count);
+            foreach (KeyCode key in new[] { KeyCode.C, KeyCode.Return })
+                using (KeyDownEvent evt = KeyDownEvent.GetPooled('\0', key, key == KeyCode.C ? action : EventModifiers.None))
+                {
+                    evt.target = field;
+                    Call("OnWindowKeyDown", evt);
+                    Assert.IsFalse(evt.isPropagationStopped, key + " belongs to the text field");
+                }
+
+            Key(field, KeyCode.Escape);
+            Assert.AreEqual("", Field<ToolbarSearchField>("_searchField").value);
+            Assert.AreEqual(4, Store.Rows.Count);
+        }
+
+        // ---------- Scrolling 滚动 ----------
+
+        [Test]
+        public void RowLines_KeepTheSelectedRowInView_AndNewLogsAreCounted()
+        {
+            Open();
+            for (int i = 0; i < 10; i++) AddBlur("log " + i);
+            Refresh();
+            var scroll = Field<ScrollView>("_listScroll");
+            void ScrollTo(float y)
+            {
+                scroll.scrollOffset = new Vector2(0f, y);
+                Layout();
+            }
+            float View() => scroll.contentViewport.layout.height;
+            void SetLines(int lines)
+            {
+                Call("SetRowLines", lines);
+                Layout();
+            }
+            void AssertInView(int row)
+            {
+                float top = row * List.fixedItemHeight - scroll.scrollOffset.y;
+                Assert.GreaterOrEqual(top, -1f);
+                Assert.LessOrEqual(top, View() - List.fixedItemHeight + 1f);
+            }
+
+            List.SetSelection(1);
+            SetLines(5);
+            Assert.Greater(scroll.verticalScroller.highValue, 0f, "they no longer fit");
+            AssertInView(1);
+            SetLines(1);
+            for (int i = 10; i < 200; i++) AddBlur("log " + i);
+            Refresh();
+
+            ScrollTo(100 * 20);
+            List.SetSelection(110);
+            foreach (int lines in new[] { 3, 5, 1, 2, 1 })
+            {
+                SetLines(lines);
+                AssertInView(110);
+            }
+            List.ClearSelection();
+            ScrollTo(100 * 20);
+            SetLines(3);
+            Assert.AreEqual(100f, scroll.scrollOffset.y / List.fixedItemHeight, 0.1f, "without a selection the top row stays");
+            SetLines(1);
+
+            Button button = Root.Q<Button>("new-logs");
+            Assert.IsFalse(Shown(button));
+            AddBlur("new");
+            AddBlur("new error", LogType.Error);
+            AddBlur("new too");
+            Field<LogFilterCriteria>("_criteria").ShowError = false;
+            Call("OnCriteriaChanged");
+            Layout();
+            Assert.IsTrue(Shown(button));
+            Assert.AreEqual("↓ 2 new", button.text, "only what the filters show");
+            using (NavigationSubmitEvent press = NavigationSubmitEvent.GetPooled()) Send(button, press);
+            Layout();
+            Assert.IsFalse(Shown(button));
+            Assert.AreEqual(scroll.verticalScroller.highValue, scroll.scrollOffset.y, 1f, "at the newest");
+        }
+    }
+}
