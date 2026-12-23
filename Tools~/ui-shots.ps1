@@ -21,8 +21,8 @@
 # Files are named <version>-<view>-<skin>-<language>-<width>x<height>.png. Screens scaled above 100% are not supported:
 # the editor's scale is a preference every Unity on the machine shares.
 # 文件名是 版本-画面-皮肤-语言-宽x高.png。不支持缩放大于 100%：编辑器的缩放是本机所有 Unity 共用的偏好。
-# shortcut: no lock on the work dir, so never run two copies against the same -WorkDir.
-# shortcut: 工作目录没有加锁，同一个 -WorkDir 不能同时跑两份。
+# Only one run at a time, compile-and-test.ps1 included: a second one waits for the first.
+# 和 compile-and-test.ps1 合起来，同一时间只跑一份：后开的等前一个跑完。
 param(
     [string[]]$Version = @('2022.3.62f3', '6000.3.28f1'),
     # Default: <WorkDir>\shots. 默认 <WorkDir>\shots。
@@ -80,6 +80,15 @@ function Initialize-Project($proj, $ver) {
     [IO.File]::WriteAllText("$proj\Packages\manifest.json", "{`n  `"dependencies`": {`n$($modules -join ",`n")`n  }`n}`n")
 }
 
+# The same lock as in compile-and-test.ps1, which says why. 与 compile-and-test.ps1 同一把锁，原因写在那里。
+$lock = New-Object Threading.Mutex $false, 'DebugxUnityScripts'
+try {
+    if (-not $lock.WaitOne(0)) {
+        Write-Host '另一个脚本正在用 Unity，等它跑完…'
+        while (-not $lock.WaitOne(1000)) { } # Short waits keep Ctrl+C working. 每次只等一秒，Ctrl+C 才停得下来。
+    }
+} catch [Threading.AbandonedMutexException] { } # The other run was killed; the lock is ours. 前一个被强行结束，锁已经归我们。
+
 $runs = @(foreach ($ver in $Version) {
     $exe = $roots | ForEach-Object { "$_\$ver\Editor\Unity.exe" } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
     if (-not $exe) { throw "找不到 Unity $ver 的编辑器，查过：$($roots -join '；')。用 -EditorRoot 指定。" }
@@ -112,23 +121,25 @@ $skinBefore = $prefsKey.GetValue($skinName)
 $started = Get-Date
 $failed = 0
 try {
+    # One after another, never together, see $lock. 一个接一个，不能一起开，原因见 $lock。
     foreach ($run in $runs) {
+        $begun = Get-Date
         $run.Proc = Start-Process -FilePath $run.Exe -ArgumentList $run.Args -PassThru
         $null = $run.Proc.Handle # Without this PowerShell 5.1 loses ExitCode. 否则 5.1 拿不到 ExitCode。
         Write-Host "[$($run.Version)] 开始"
-    }
-    while (@($runs | Where-Object { -not $_.Proc.HasExited }).Count -and ((Get-Date) - $started).TotalMinutes -lt $TimeoutMinutes) {
-        Start-Sleep -Seconds 2
-        # With compile errors the method never runs and the editor just stays open. 有编译错误时方法不会执行，编辑器会一直开着。
-        foreach ($run in $runs) {
-            if (-not $run.Proc.HasExited -and (Test-Path -LiteralPath $run.Log) -and
-                (Select-String -LiteralPath $run.Log -Pattern '\berror CS\d+' -Quiet)) { Stop-Run $run }
+        while (-not $run.Proc.HasExited -and ((Get-Date) - $begun).TotalMinutes -lt $TimeoutMinutes) {
+            Start-Sleep -Seconds 2
+            # With compile errors the method never runs and the editor just stays open. 有编译错误时方法不会执行，编辑器会一直开着。
+            if ((Test-Path -LiteralPath $run.Log) -and
+                (Select-String -LiteralPath $run.Log -Pattern '\berror CS\d+' -Quiet)) { break }
         }
+        if (-not $run.Proc.HasExited) { Stop-Run $run }
     }
 } finally {
     foreach ($run in $runs) { if ($run.Proc -and -not $run.Proc.HasExited) { Stop-Run $run } }
     if ($null -eq $skinBefore) { $prefsKey.DeleteValue($skinName, $false) }
     else { $prefsKey.SetValue($skinName, $skinBefore, [Microsoft.Win32.RegistryValueKind]::DWord) }
+    $lock.ReleaseMutex()
 }
 
 foreach ($run in $runs) {

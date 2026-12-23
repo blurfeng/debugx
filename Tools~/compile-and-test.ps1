@@ -15,10 +15,10 @@
 # Exit code 0 = every step passed; 1 = anything else. 退出码 0 = 每一步都通过；其余情况都是 1。
 # It uses the committed DebugxLog.dll: after changing DebugxDll~/, rebuild and copy the DLL first.
 # 用的是 Runtime 目录里现有的 DebugxLog.dll：改了 DebugxDll~/ 要先重建并拷回。
-# shortcut: no lock on the work dir, so never run two copies against the same -WorkDir.
-# shortcut: 工作目录没有加锁，同一个 -WorkDir 不能同时跑两份。
+# Only one run at a time, ui-shots.ps1 included: a second one waits for the first.
+# 和 ui-shots.ps1 合起来，同一时间只跑一份：后开的等前一个跑完。
 param(
-    # Editor versions to run, in parallel. 要跑的编辑器版本，并行执行。
+    # Editor versions to run. 要跑的编辑器版本。
     [string[]]$Version = @('2022.3.62f3', '6000.3.28f1'),
     # Keep it short: Unity's Library paths are deep. Default: <repo drive>\dbxv. 要短，Library 路径很深。
     [string]$WorkDir,
@@ -58,9 +58,9 @@ $marker = '.debugx-verify'
 $alwaysAssemblies = 'Debugx', 'Debugx.Editor', 'DebugxLog.Console', 'Debugx.Tests.Editor'
 $debugxAssemblies = 'DebugxLog.Console.Runtime.UI', 'Debugx.Tests.PlayMode'
 
-# Three projects per version (key = folder suffix), so EditMode, the slowest step, and the two compiles (each followed by
-# its build) don't wait for each other. PlayMode goes before the build, which adds the smoke scripts to its project.
-# 每个版本三个工程（键是目录后缀）：最慢的 EditMode 与两种编译（各自接着打包）互相不用等。PlayMode 排在打包之前：打包会往那个工程里加冒烟脚本。
+# Three projects per version (key = folder suffix), so switching DEBUG_X or adding the smoke scripts doesn't recompile what
+# the other steps use. PlayMode goes before the build, which adds the smoke scripts to its project.
+# 每个版本三个工程（键是目录后缀）：切换 DEBUG_X、加冒烟脚本时，不用重编译别的步骤要用的东西。PlayMode 排在打包之前：打包会往那个工程里加冒烟脚本。
 $groups = [ordered]@{
     '-nodefine' = @(
         @{ Id = 'compile-nodefine'; Name = '编译（无 DEBUG_X）'; Define = $false }
@@ -309,6 +309,18 @@ function Complete-Step($run, $timedOut) {
     }
 }
 
+# One Unity at a time, across both scripts. Unitys that start together rewrite the machine's license file together; when
+# that breaks a read, every open editor, the user's own included, is told its license is gone and stops on a prompt.
+# 两个脚本合起来，同时只开一个 Unity。几个一起启动会同时改写本机的许可证文件，只要有一次没读到，所有开着的编辑器（包括用户
+# 自己的）都会收到“许可证没了”，停在提示窗上。
+$lock = New-Object Threading.Mutex $false, 'DebugxUnityScripts'
+try {
+    if (-not $lock.WaitOne(0)) {
+        Write-Host '另一个脚本正在用 Unity，等它跑完…'
+        while (-not $lock.WaitOne(1000)) { } # Short waits keep Ctrl+C working. 每次只等一秒，Ctrl+C 才停得下来。
+    }
+} catch [Threading.AbandonedMutexException] { } # The other run was killed; the lock is ours. 前一个被强行结束，锁已经归我们。
+
 $total = Get-Date
 $runs = @(foreach ($ver in $Version) {
     $exe = $roots | ForEach-Object { "$_\$ver\Editor\Unity.exe" } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
@@ -327,7 +339,8 @@ try {
     while (@($runs | Where-Object { $_.Proc -or $_.Queue.Count }).Count) {
         foreach ($run in $runs) {
             if (-not $run.Proc) {
-                if ($run.Queue.Count) { Start-Step $run }
+                # Not before our last Unity has ended, see $lock. 上一个 Unity 结束了才开下一个，原因见 $lock。
+                if ($run.Queue.Count -and -not ($runs | Where-Object { $_.Proc })) { Start-Step $run }
                 continue
             }
             $timedOut = -not $run.Proc.HasExited -and ((Get-Date) - $run.Started).TotalMinutes -gt (Get-StepMinutes $run.Step)
@@ -345,6 +358,7 @@ try {
             if ((Test-Path -LiteralPath $path) -and -not (Get-ChildItem -LiteralPath $path -Force)) { Remove-Item -LiteralPath $path -Force }
         }
     }
+    $lock.ReleaseMutex()
 }
 
 $failed = 0
