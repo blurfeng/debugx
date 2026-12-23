@@ -1,6 +1,9 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
+using DebugxLog.Console.Editor;
 using UnityEditor;
 using UnityEngine;
+using Object = UnityEngine.Object;
 using SettingsProvider = UnityEditor.SettingsProvider;
 
 namespace DebugxLog.Editor
@@ -15,9 +18,29 @@ namespace DebugxLog.Editor
         /// </summary>
         public static void DebugxDefineMissingWarning()
         {
-#if !DEBUG_X
-            EditorGUILayout.HelpBox(EditorText.DefineMissing, MessageType.Warning);
-#endif
+            DefineState state = DebugxDefine.State;
+            string notice = DebugxDefine.Notice(state), button = DebugxDefine.NoticeButton(state);
+            if (notice == null) return;
+
+            // Overflow: 2022.3 cuts the bottom of the last line off, "_" included. Overflow：否则 2022.3 会裁掉末行的底部，连“_”都看不见。
+            var text = new GUIStyle(EditorStyles.wordWrappedLabel)
+                { alignment = TextAnchor.MiddleLeft, clipping = TextClipping.Overflow };
+            text.normal.textColor = text.hover.textColor = DebugxConsoleStyle.WarningNoticeText;
+            Rect area = EditorGUILayout.BeginHorizontal(new GUIStyle { padding = new RectOffset(6, 6, 4, 4) });
+            EditorGUI.DrawRect(area, DebugxConsoleStyle.WarningNotice);
+            GUILayout.Label(notice, text);
+            bool add = button != null && GUILayout.Button(button, GUILayout.ExpandWidth(false));
+            EditorGUILayout.EndHorizontal();
+            if (add) DebugxDefine.AskToAdd();
+        }
+
+        /// <summary>The buttons of a settings page that open the other page and the Console. 设置页上打开另一个设置页与 Console 的按钮。</summary>
+        internal static void OpenButtons(string otherPage, Action openOtherPage)
+        {
+            EditorGUILayout.BeginHorizontal();
+            if (GUILayout.Button(otherPage, GUILayout.ExpandWidth(false))) openOtherPage();
+            if (GUILayout.Button(EditorText.OpenConsole, GUILayout.ExpandWidth(false))) DebugxConsoleWindow.Open();
+            EditorGUILayout.EndHorizontal();
         }
 
         #region Button

@@ -125,6 +125,8 @@ namespace DebugxLog.Console.Editor
         internal static Color Separator => Skin(0x232323, 0x999999);
         internal static Color FilteringText => Skin(0x7BAFFF, 0x0F5AA8); // a button whose filter hides logs. 过滤正在生效的按钮。
         internal static Color LogIconTint => Skin(0xFFFFFF, 0x666666);
+        internal static Color WarningNotice => Skin(0x4A4022, 0xECD98F);
+        internal static Color WarningNoticeText => Skin(0xFFDF85, 0x3B2C00);
 
         private static Color Skin(int dark, int light)
         {

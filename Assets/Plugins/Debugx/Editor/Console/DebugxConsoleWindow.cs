@@ -183,6 +183,7 @@ namespace DebugxLog.Console.Editor
 
             VisualElement root = rootVisualElement;
             root.Add(BuildToolbar());
+            root.Add(BuildDefineNotice());
 
             _editorPanel = BuildEditorPanel();
             root.Add(_editorPanel);
@@ -446,6 +447,8 @@ namespace DebugxLog.Console.Editor
             _noResultsLabel.style.fontSize = ConsoleListUtil.NoResultsFontSize;
             _noResultsLabel.style.display = DisplayStyle.None;
             wrapper.Add(_noResultsLabel);
+            wrapper.Add(BuildEmptyState());
+            LocalizeFirstUse();
 
             return wrapper;
         }
@@ -1070,6 +1073,7 @@ namespace DebugxLog.Console.Editor
                 _listView.ScrollToItem(_rows.Count - 1);
 
             UpdateNoResultsLabel();
+            UpdateEmptyState();
         }
 
         // Put the selection captured by RefreshView back on the same entries, so the highlight, the detail pane and Copy keep
@@ -1222,6 +1226,7 @@ namespace DebugxLog.Console.Editor
             _shownDropped = -1; // re-localize. 重新本地化。
             UpdateDroppedLabel();
             UpdateNoResultsLabel();
+            LocalizeFirstUse();
 
             ApplyToolbarLayout();
 

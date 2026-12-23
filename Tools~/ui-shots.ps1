@@ -5,7 +5,10 @@
 # 由 Tools~\ui-shots\UiShots.cs 把各个画面按两种皮肤、两种语言存下来后退出。不碰已经开着的编辑器。不随包发布。
 #
 #   powershell -ExecutionPolicy Bypass -File Tools~\ui-shots.ps1 [-Version 6000.3.28f1] [-Out <dir>]
-#       [-Only console,preferences]
+#       [-Only console,preferences] [-NoDefine]
+#
+# -NoDefine uses projects of their own without DEBUG_X; those files are named <language>-nodefine.
+# -NoDefine 另用一组不定义 DEBUG_X 的工程，文件名在语言后面加 -nodefine。
 #
 # Files are named <version>-<view>-<skin>-<language>-<width>x<height>.png. Screens scaled above 100% are not supported:
 # the editor's scale is a preference every Unity on the machine shares.
@@ -18,6 +21,8 @@ param(
     [string]$Out,
     # Views to take; all by default (see Views in UiShots.cs). 要截哪几个画面，默认全部（见 UiShots.cs 的 Views）。
     [string[]]$Only,
+    # Without DEBUG_X. 不定义 DEBUG_X。
+    [switch]$NoDefine,
     # As in compile-and-test.ps1. 同 compile-and-test.ps1。
     [string]$WorkDir,
     [string]$EditorRoot,
@@ -61,7 +66,7 @@ function Initialize-Project($proj, $ver) {
         Copy-Item -LiteralPath "$repo\Assets\$meta" -Destination "$proj\Assets\$meta" -Force
     }
     Copy-Item -LiteralPath "$PSScriptRoot\ui-shots\UiShots.cs" -Destination "$proj\Assets\UiShots\Editor"
-    Set-Content -LiteralPath "$proj\Assets\csc.rsp" -Value '-define:DEBUG_X' -Encoding ASCII
+    if (-not $NoDefine) { Set-Content -LiteralPath "$proj\Assets\csc.rsp" -Value '-define:DEBUG_X' -Encoding ASCII }
     Set-Content -LiteralPath "$proj\ProjectSettings\ProjectVersion.txt" -Value "m_EditorVersion: $ver" -Encoding ASCII
     $modules = 'imageconversion', 'imgui', 'jsonserialize', 'ui', 'uielements' | ForEach-Object { "    `"com.unity.modules.$_`": `"1.0.0`"" }
     [IO.File]::WriteAllText("$proj\Packages\manifest.json", "{`n  `"dependencies`": {`n$($modules -join ",`n")`n  }`n}`n")
@@ -70,7 +75,7 @@ function Initialize-Project($proj, $ver) {
 $runs = @(foreach ($ver in $Version) {
     $exe = $roots | ForEach-Object { "$_\$ver\Editor\Unity.exe" } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
     if (-not $exe) { throw "找不到 Unity $ver 的编辑器，查过：$($roots -join '；')。用 -EditorRoot 指定。" }
-    $proj = "$WorkDir\$ver-shots"
+    $proj = "$WorkDir\$ver-shots$(if ($NoDefine) { '-nodefine' })"
     Initialize-Project $proj $ver
     $log = "$proj\logs\shots.log"
     if (Test-Path -LiteralPath $log) { Remove-Item -LiteralPath $log -Force }

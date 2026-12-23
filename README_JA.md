@@ -96,18 +96,25 @@ https://github.com/BlurFeng/Debugx.git?path=Assets/Plugins/Debugx
 [Releases](https://github.com/blurfeng/debugx/releases) ページから最新の `.unitypackage` をダウンロードし、プロジェクトにインポートします。
 
 ### 2.DEBUG_X マクロの追加
-ログ出力機能を有効にするには、プロジェクトにマクロ `DEBUG_X` を追加する必要があります。`Project Settings -> Player -> Other Settings -> Scripting Define Symbols` に `DEBUG_X` を追加してください。  
+マクロ `DEBUG_X` が定義されていないと Debugx は何も出力しないため、最初に追加します：
+1. `Window -> Debugx -> DebugxConsole` を開きます。
+2. 上部の黄色い帯にある `Add for Windows…`（ボタンには現在のプラットフォーム名が入ります）をクリックし、確認します。2 つの設定ページの上部にも同じ帯があります。
+3. スクリプトのコンパイルが終わると帯が消えます。
+
+追加されるのは現在のプラットフォームだけで、既存のシンボルは変わりません。未定義のプラットフォームに切り替えると、帯が再び表示されます。変更はプロジェクトの保存時に `ProjectSettings/ProjectSettings.asset` へ書き込まれるので、コミットしてください。`Project Settings -> Player -> Other Settings -> Scripting Define Symbols` に自分で追加することもできます。  
 リリース時にマクロ `DEBUG_X` を外すと、Debugx の全機能を素早く無効化できます（関連する呼び出しはコンパイル時に取り除かれます）。  
 ![](Documents/qs_macro_1.png)
 
 ### 3.デバッグメンバーの設定
-`Editor -> Project Settings -> Debugx` を開き、**デバッグメンバー**でメンバーを設定します。  
+Debugx Console の `Configure Members…`（ログがまだないときはリストの中央、`Editor` パネルの下部にもあります）をクリックするか、`Editor -> Project Settings -> Debugx` を開き、**Members** でメンバーを設定します。まず試すだけなら、この手順は省略できます。プリセットメンバー `Normal` はいつでも使えます。  
 各メンバーは一意の `Key`、`Signature`（署名 / 名前）、色、スイッチなどの属性を持ちます。**最も重要なのはメンバーの `Key`** で、ログ出力時に使用します。各メンバーは自分の `Key` だけ覚えておけば十分です。  
 保存すると、Debugx は各メンバーの専用出力メソッドを**自動生成**します（[4.コードでログを出力](#4コードでログを出力) を参照）。  
 ![](Documents/qs_member_1.png)
 
 ### 4.コードでログを出力
-これでコードからログを出力できます。**メンバー専用メソッド**（Key 不要）でも、**汎用メソッド**（Key を渡す）でも使えます：
+これでコードからログを出力できます。手早く試すには、Debugx Console のリスト中央にある `Copy This Line` をクリックし、`DebugxLogger.LogNormal("Hello");` をスクリプトに貼り付けて Play を開始します。ログが Debugx Console に表示されます。
+
+**メンバー専用メソッド**（Key 不要）でも、**汎用メソッド**（Key を渡す）でも使えます：
 
 ```csharp
 using DebugxLog;
@@ -132,7 +139,7 @@ Debugx.LogError(1, "Error from key 1.");
 ## ⚙️ 設定ガイド
 Debugx の設定は 2 か所に分かれています：`ProjectSettings`（プロジェクト全体に影響）と `Preferences`（自分のローカル環境のみに影響）。以下では主要なオプションを説明します。各フィールドにマウスを重ねると Tooltip で詳細を確認できます（1 行目はコード上のフィールド名です）。
 
-2 つの設定ページとエディターの Debugx Console は表示言語を共有します。既定ではシステムに従い（中国語以外は英語）、`Preferences -> Debugx` の **Interface** で 中文 または English に変更できます（このマシンのすべてのプロジェクト共通）。以下では英語の表示名を使い、括弧内はコード上の名前です。
+2 つの設定ページとエディターの Debugx Console は表示言語を共有します。既定ではシステムに従い（中国語以外は英語）、`Preferences -> Debugx` の **Interface** で 中文 または English に変更できます（このマシンのすべてのプロジェクト共通）。3 つの画面は互いに開けます：各設定ページの上部にもう一方のページと Console を開くボタンがあり、Console の [Editor パネル](#editor-パネル)の下部に `Configure Members…`（Project Settings）と `My Settings…`（Preferences）があります。以下では英語の表示名を使い、括弧内はコード上の名前です。
 
 ### 設定 UI と Tooltip
 フィールドにマウスを重ねると Tooltip が表示され、Debugx に慣れる助けになります。Tooltip で詳細を確認できるため、ここでは一つ一つ繰り返し説明しません。  
@@ -303,7 +310,7 @@ Debugx にはいくつかの固定プリセットメンバーが組み込まれ�
 - **Enable in-game Console in Play**：次回 Play 開始時に [ゲーム内実行時オーバーレイ](#ゲーム内実行時オーバーレイ) を自動生成するか（既定でオフ、**エディター Play モードのみ**に影響。実機ではコードで有効化が必要、当該セクション参照）。
 - **While playing (changes what is printed)**（Play モードのみ利用可）：`Print logs`、`Print member logs`、`Print only (Key, 0 = off)`。これらは `Debugx` の実行時状態をリアルタイムに書き換えます。（各メンバーの個別スイッチと最低レベルは `Preferences -> Debugx` またはゲームコードで設定してください。）`Logs to keep` と `Replace the native Console` もここにあります。
 - **Test logs**：`Awake test log` / `Start test log` / `Update test log`。Debugx が正常に動作しているか素早く確認するため。
-- **Open Log Folder**：ログファイルのあるフォルダー（プロジェクトルートの `Logs`）を開きます。
+- **Open Log Folder**：ログファイルのあるフォルダー（プロジェクトルートの `Logs`）を開きます。隣の `Configure Members…` と `My Settings…` は 2 つの設定ページを開きます。
 - **Language**：Follow system / 中文 / English。設定ページと共通です。
 
 ![](Documents/console_editor_2.png)
@@ -384,7 +391,7 @@ public class BlockInputWhileConsoleOpen : MonoBehaviour
 
 ## ⚠️ 注意事項
 > [!TIP]
-> 1. Debugx 機能を有効にするには、プロジェクトにマクロ `DEBUG_X` を追加する必要があります。
+> 1. Debugx 機能を有効にするには、プロジェクトにマクロ `DEBUG_X` を追加する必要があります（[DEBUG_X マクロの追加](#2debug_x-マクロの追加) を参照）。
 > 2. プラグイン更新後に `DebugxLogger` クラスが生成されない場合は、メニュー `Tools -> Debugx -> Regenerate DebugxLogger Class` で強制的に再生成してください。
 > 3. `2.3.0` より前のバージョンは、フォルダー構成と UPM リンクの変更により通常の更新ができません。旧バージョンを削除してから再インストールしてください。
 > 4. プロジェクトで `Debug.unityLogger.logHandler` を差し替え、ログ文字列の前後に時刻やフレーム番号などのプレフィックス・サフィックスを付けても問題ありません。Debugx Console は引き続き Debugx ログをメンバーごとに識別します。ただし、ログを別スレッドに渡してから出力する `logHandler` はサポートしていません。そのように出力された Debugx ログは Uncategorized（未分類）に入ることがあります。

@@ -380,10 +380,14 @@ namespace DebugxLog.Console.Editor
 
             var openLogs = new Button(OpenLogFolder) { name = "open-log-folder", text = EditorText.OpenLogFolder };
             openLogs.tooltip = DebugxManager.EditorLogDirectory;
-            openLogs.style.alignSelf = Align.FlexStart;
-            openLogs.style.marginTop = 8;
-            openLogs.style.marginLeft = 3;
-            _editorPanel.Add(openLogs);
+            var opens = new VisualElement();
+            opens.style.flexDirection = FlexDirection.Row;
+            opens.style.flexWrap = Wrap.Wrap;
+            opens.style.marginTop = 8;
+            opens.Add(openLogs);
+            opens.Add(new Button(DebugxProjectSettingsProvider.Open) { name = "configure-members", text = EditorText.ConfigureMembers });
+            opens.Add(new Button(DebugxPreferencesProvider.Open) { name = "my-settings", text = EditorText.MySettings });
+            _editorPanel.Add(opens);
 
             // --- UI language, shared with the settings pages. 界面语言，与两个设置页共用。 ---
             var language = new DropdownField(EditorText.Language, new List<string>

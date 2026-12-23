@@ -30,6 +30,36 @@ namespace DebugxLog.Editor
         public static readonly UiText Ok = new UiText("确定", "OK");
         public static readonly UiText Cancel = new UiText("取消", "Cancel");
         public static readonly UiText Yes = new UiText("是", "Yes");
+        public static readonly UiText Add = new UiText("添加", "Add");
+        public static readonly UiText Copied = new UiText("已复制", "Copied");
+
+        // ---------- DEBUG_X missing, and opening one page from another 缺 DEBUG_X，以及互相打开 ----------
+        public static readonly UiText DefineMissing = new UiText(
+            "当前平台（{0}）没有定义 DEBUG_X，Debugx 什么都不会打印。",
+            "DEBUG_X is not defined for this platform ({0}), so Debugx prints nothing.");
+        public static readonly UiText DefinePending = new UiText(
+            "已添加 DEBUG_X，等编译完成后生效。有编译错误时，要先修好。",
+            "DEBUG_X has been added and takes effect once the scripts compile. Fix any compile errors first.");
+        public static readonly UiText AddDefine = new UiText("为 {0} 添加…", "Add for {0}…");
+        public static readonly UiText AddDefineTitle = new UiText("添加 DEBUG_X？", "Add DEBUG_X?");
+        public static readonly UiText AddDefineConfirm = new UiText(
+            "会在 {0} 的 Scripting Define Symbols 末尾加上 DEBUG_X，然后重新编译脚本。原有的宏不变。\n\n改的文件是 {1}，保存项目（File > Save Project）后写入，要随项目提交。",
+            "Appends DEBUG_X to the Scripting Define Symbols of {0}, then recompiles the scripts. Existing symbols stay.\n\nThis changes {1}, which is written when the project is saved (File > Save Project); commit it.");
+        public static readonly UiText AddDefineStandalone = new UiText(
+            "Windows、macOS、Linux 共用这一份。", "Windows, macOS and Linux share this list.");
+        public static readonly UiText AddDefineProfileSymbols = new UiText(
+            "当前启用的 Build Profile“{0}”有自己的宏。DEBUG_X 只加到各配置共用的 Player 设置，不改这个配置。",
+            "The active Build Profile \"{0}\" has symbols of its own. DEBUG_X is only added to the Player settings the profiles share; the profile is not changed.");
+        public static readonly UiText AddDefineProfileSettings = new UiText(
+            "当前启用的 Build Profile“{0}”有自己的一份 Player 设置，所以只加到这个配置里，其他配置不受影响。",
+            "The active Build Profile \"{0}\" has Player settings of its own, so DEBUG_X is only added to that profile; the others are not affected.");
+        public static readonly UiText AddDefineFailed = new UiText(
+            "没能加上 DEBUG_X。请在 Project Settings > Player > Scripting Define Symbols 里手动添加。",
+            "DEBUG_X could not be added. Add it by hand under Project Settings > Player > Scripting Define Symbols.");
+        public static readonly UiText ConfigureMembers = new UiText("配置成员…", "Configure Members…");
+        public static readonly UiText MySettings = new UiText("我的设置…", "My Settings…");
+        public static readonly UiText OpenProjectSettings = new UiText("项目设置…", "Project Settings…");
+        public static readonly UiText OpenConsole = new UiText("打开 Console", "Open Console");
 
         public static readonly UiText Language = new UiText("界面语言", "Language");
         public static readonly UiText LanguageSystem = new UiText("跟随系统", "Follow system");
@@ -76,6 +106,8 @@ namespace DebugxLog.Editor
         public static readonly UiText CopyMessage = new UiText("复制消息", "Copy Message");
         public static readonly UiText CopyStack = new UiText("复制堆栈", "Copy Stack");
         public static readonly UiText NoMatchingLogs = new UiText("没有符合条件的日志", "No matching logs");
+        public static readonly UiText NoLogsYet = new UiText("还没有日志", "No logs yet");
+        public static readonly UiText CopyExample = new UiText("复制这行", "Copy This Line");
         public static readonly UiText DroppedOldest = new UiText(
             "已丢弃 {0} 条最旧的日志（最多保留 {1} 条）", "Dropped the oldest {0} logs (keeps {1})");
         public static readonly UiText Dropped = new UiText("已丢弃 {0} 条日志", "Dropped {0} logs");
@@ -128,9 +160,6 @@ namespace DebugxLog.Editor
         public static readonly UiText OpenLogFolder = new UiText("打开日志文件夹", "Open Log Folder");
 
         // ---------- Settings pages 设置页 ----------
-        public static readonly UiText DefineMissing = new UiText(
-            "当前平台未定义宏 \"DEBUG_X\"，Debugx 不会工作。请在 Project Settings > Player > Scripting Define Symbols 中为当前平台添加。",
-            "The macro \"DEBUG_X\" is not defined for the current platform, so Debugx will not function. Add it under Project Settings > Player > Scripting Define Symbols for the current platform.");
         public static readonly UiText ProjectSettingsNote = new UiText(
             "此处为项目设置，随项目提交、所有人共享：成员配置对所有人生效。\n下方的日志开关与日志文件选项是打包版本使用的值；在编辑器中，每个人以自己的 Preferences/Debugx 用户设置为准。",
             "Project settings are committed with the project and shared by everyone: the member configuration applies to all.\nThe log switches and log file options below are the values builds use; in the editor, each person's own Preferences/Debugx user settings take effect.");

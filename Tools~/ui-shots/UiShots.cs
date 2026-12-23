@@ -24,8 +24,9 @@ public static class UiShots
     // 名字（-Only 按它筛选）与它在当前皮肤、语言下截的图。
     private static readonly (string Name, Func<IEnumerable> Take)[] Views =
     {
-        ("console", () => Console(panel: false)),
-        ("console-panel", () => Console(panel: true)),
+        ("console", () => Console("console")),
+        ("console-panel", () => Console("console-panel", panel: true)),
+        ("console-empty", () => Console("console-empty", logs: false)),
         ("projectsettings", () => Settings(() => SettingsService.OpenProjectSettings("Project/Debugx"), "projectsettings",
             "DebugxProjectSettingsProvider")),
         ("preferences", () => Settings(() => SettingsService.OpenUserPreferences("Preferences/Debugx"), "preferences",
@@ -102,6 +103,9 @@ public static class UiShots
         {
             SetLanguage(language == "zh");
             _tag = $"{version}-{{0}}-{skin}-{language}";
+#if !DEBUG_X
+            _tag += "-nodefine";
+#endif
             foreach (var view in Views)
                 if (only == "" || only.Split(',').Contains(view.Name))
                     yield return view.Take();
@@ -123,7 +127,7 @@ public static class UiShots
 
     // ---------- Views 画面 ----------
 
-    private static IEnumerable Console(bool panel)
+    private static IEnumerable Console(string name, bool panel = false, bool logs = true)
     {
         var window = ScriptableObject.CreateInstance<DebugxConsoleWindow>();
         window.titleContent = new GUIContent("Debugx Console");
@@ -139,14 +143,14 @@ public static class UiShots
         store.Stop();
         store.Pump();
         store.Clear();
-        FillLogs(store);
+        if (logs) FillLogs(store);
         Call(window, "ForceRefresh");
         if (panel) Get<UnityEditor.UIElements.ToolbarToggle>(window, "_editorPanelToggle").value = true;
         yield return 0.5;
-        Get<ListView>(window, "_listView").SetSelection(3);
+        if (logs) Get<ListView>(window, "_listView").SetSelection(3);
         yield return 0.5;
 
-        Save(window, panel ? "console-panel" : "console");
+        Save(window, name);
         window.Close();
         yield return 0.2;
     }

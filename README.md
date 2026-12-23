@@ -96,18 +96,25 @@ https://github.com/BlurFeng/Debugx.git?path=Assets/Plugins/Debugx
 在 [Releases](https://github.com/blurfeng/debugx/releases) 页面下载最新的 `.unitypackage` 安装包，然后将其导入到你的项目中。  
 
 ### 2.添加 DEBUG_X 宏
-必须在项目中添加宏 `DEBUG_X` 才能启用日志打印功能。在 `Project Settings -> Player -> Other Settings -> Scripting Define Symbols` 中添加 `DEBUG_X`。  
+没有定义宏 `DEBUG_X` 时，Debugx 什么都不会打印，要先加上：
+1. 打开 `Window -> Debugx -> DebugxConsole`。
+2. 点顶部黄色提示条上的 `为 Windows 添加…`（按钮上写的是当前平台），再确认。两个设置页顶部也有同样的提示条。
+3. 等脚本编译完成，提示条消失。
+
+只会加到当前平台，原有的宏不变；换到没有这个宏的平台时，提示条会再出现。改动在保存项目后写入 `ProjectSettings/ProjectSettings.asset`，要随项目提交。也可以自己在 `Project Settings -> Player -> Other Settings -> Scripting Define Symbols` 中添加。  
 在项目发布时，移除宏 `DEBUG_X` 即可快速禁用 Debugx 的全部功能（相关调用会在编译期被剔除）。  
 ![](Documents/qs_macro_1.png)
 
 ### 3.配置调试成员
-通过 `Editor -> Project Settings -> Debugx` 打开项目设置界面，在**调试成员**中配置成员。  
+点 Debugx Console 里的 `配置成员…`（还没有日志时在列表中间，`编辑器` 面板底部也有），或打开 `Editor -> Project Settings -> Debugx`，在**成员**中配置成员。想先试一下的话可以跳过这一步，预设成员 `Normal` 随时可用。  
 每个成员拥有唯一的 `Key`、`Signature`（签名 / 名称）、颜色、开关等属性。**最重要的是成员的 `Key`**，它会在日志打印时用到，每个成员只需记住自己的 `Key` 即可。  
 保存配置后，Debugx 会**自动生成**每个成员的专属打印方法（详见 [4.在代码中打印日志](#4在代码中打印日志)）。  
 ![](Documents/qs_member_1.png)
 
 ### 4.在代码中打印日志
-现在你可以在代码中打印日志了。既可以使用**成员专属方法**（无需记忆 Key），也可以使用**通用方法**（需要传入 Key）：
+现在你可以在代码中打印日志了。最快的试法：点 Debugx Console 列表中间的 `复制这行`，把 `DebugxLogger.LogNormal("Hello");` 贴进一个脚本，进入 Play，日志就会出现在 Debugx Console 里。
+
+既可以使用**成员专属方法**（无需记忆 Key），也可以使用**通用方法**（需要传入 Key）：
 
 ```csharp
 using DebugxLog;
@@ -132,7 +139,7 @@ Debugx.LogError(1, "Error from key 1.");
 ## ⚙️ 配置指南
 Debugx 的配置分为两处：`ProjectSettings`（影响整个项目）和 `Preferences`（仅影响你的本地环境）。以下主要讲解重要选项，更详细的说明可将鼠标悬停在各字段上查看 Tooltip（第一行是代码里的字段名）。
 
-两个设置页与编辑器里的 Debugx Console 共用一个界面语言：默认跟随系统，可以在 `Preferences -> Debugx` 的**界面**里改为中文或 English，本机所有工程共用。下文用中文界面的名称，括号里是代码里的名字。
+两个设置页与编辑器里的 Debugx Console 共用一个界面语言：默认跟随系统，可以在 `Preferences -> Debugx` 的**界面**里改为中文或 English，本机所有工程共用。三处界面能互相打开：两个设置页顶部有对方和 Console 的按钮，Console 的 [Editor 面板](#editor-面板)底部有 `配置成员…`（项目设置）与 `我的设置…`（Preferences）。下文用中文界面的名称，括号里是代码里的名字。
 
 ### 配置界面与 Tooltip
 将鼠标悬停在字段上时会显示 Tooltip，这能更好地帮助你熟悉 Debugx。由于可以通过 Tooltip 查看详细说明，这里不再逐项赘述。  
@@ -303,7 +310,7 @@ Debugx 内置了几个固定的预设成员，它们的 Key 已保留，请勿�
 - **Play 时启用游戏内 Console**：是否在下次进入 Play 时自建[游戏内运行时叠层](#游戏内运行时叠层)（默认关闭，仅影响**编辑器 Play 模式**；真机需在代码中启用，详见该节）。
 - **运行中的开关（真正不打印）**（仅 Play 模式可用）：`打印日志`、`打印成员日志`、`只打印（Key，0 为不限）`。这些会实时改写 `Debugx` 的运行时状态。（逐成员开关与最低级别请在 `Preferences -> Debugx` 或游戏代码中设置。）另外还有 `最多保留（条）` 与 `代替 Unity 自带的 Console`。
 - **测试打印**：`Awake 测试打印` / `Start 测试打印` / `Update 测试打印`，用于快速确认 Debugx 是否正常工作。
-- **打开日志文件夹**：打开日志文件所在的目录（工程根目录下的 `Logs`）。
+- **打开日志文件夹**：打开日志文件所在的目录（工程根目录下的 `Logs`）。旁边的 `配置成员…` 与 `我的设置…` 打开两个设置页。
 - **界面语言**：跟随系统 / 中文 / English，与两个设置页共用。
 
 ![](Documents/console_editor_2.png)
@@ -384,7 +391,7 @@ public class BlockInputWhileConsoleOpen : MonoBehaviour
 
 ## ⚠️ 注意事项
 > [!TIP]
-> 1. 必须为项目添加宏 `DEBUG_X` 来启用 Debugx 功能。
+> 1. 必须为项目添加宏 `DEBUG_X` 来启用 Debugx 功能，见[添加 DEBUG_X 宏](#2添加-debug_x-宏)。
 > 2. 在更新插件后如果 `DebugxLogger` 类没有生成，使用菜单 `Tools -> Debugx -> Regenerate DebugxLogger Class` 强制重新生成。
 > 3. 插件在 `2.3.0` 之前的版本因为文件夹结构和 UPM 链接改变，无法正常更新，需要移除旧版本后重新安装。
 > 4. 项目可以替换 `Debug.unityLogger.logHandler`，在日志文本前后加时间、帧号等前缀或后缀，Debugx Console 仍能按成员认出 Debugx 日志。但不支持把日志转到别的线程再输出的 `logHandler`：这样输出的 Debugx 日志可能归到 Uncategorized（未分类）。

@@ -96,18 +96,25 @@ https://github.com/BlurFeng/Debugx.git?path=Assets/Plugins/Debugx
 Download the latest `.unitypackage` from the [Releases](https://github.com/blurfeng/debugx/releases) page, then import it into your project.
 
 ### 2.Add the DEBUG_X Macro
-You must add the `DEBUG_X` macro to your project to enable log printing. Add `DEBUG_X` under `Project Settings -> Player -> Other Settings -> Scripting Define Symbols`.  
+Debugx prints nothing until the `DEBUG_X` macro is defined, so add it first:
+1. Open `Window -> Debugx -> DebugxConsole`.
+2. Click `Add for Windows…` in the yellow line at the top (the button names your current platform) and confirm. Both settings pages have the same line at the top.
+3. Wait for the scripts to compile; the line disappears.
+
+It is only added for the current platform, and existing symbols stay; the line comes back when you switch to a platform without it. The change is written to `ProjectSettings/ProjectSettings.asset` when the project is saved; commit that file. You can also add `DEBUG_X` yourself under `Project Settings -> Player -> Other Settings -> Scripting Define Symbols`.  
 When shipping, remove the `DEBUG_X` macro to quickly disable all Debugx features (the related calls are stripped at compile time).  
 ![](Documents/qs_macro_1.png)
 
 ### 3.Configure Debug Members
-Open `Editor -> Project Settings -> Debugx` and configure members under **Debug Members**.  
+Click `Configure Members…` in the Debugx Console (in the middle of the list while there are no logs, and at the bottom of the `Editor` panel), or open `Editor -> Project Settings -> Debugx`, and configure members under **Members**. To just try it out, skip this step: the preset member `Normal` is always there.  
 Each member has a unique `Key`, `Signature` (name), color, switch and other properties. **The most important one is the member's `Key`**, which is used when printing logs — each member only needs to remember their own `Key`.  
 After saving, Debugx **auto-generates** a dedicated print method for each member (see [4.Print Logs in Code](#4print-logs-in-code)).  
 ![](Documents/qs_member_1.png)
 
 ### 4.Print Logs in Code
-Now you can print logs in code. You can use **member-specific methods** (no need to memorize Keys) or the **generic methods** (which take a Key):
+Now you can print logs in code. The quickest try: click `Copy This Line` in the middle of the Debugx Console's list, paste `DebugxLogger.LogNormal("Hello");` into a script and enter Play; the log shows up in the Debugx Console.
+
+You can use **member-specific methods** (no need to memorize Keys) or the **generic methods** (which take a Key):
 
 ```csharp
 using DebugxLog;
@@ -132,7 +139,7 @@ Debugx.LogError(1, "Error from key 1.");
 ## ⚙️ Configuration Guide
 Debugx configuration lives in two places: `ProjectSettings` (affects the entire project) and `Preferences` (affects only your local environment). The key options are covered below; hover over any field to see its Tooltip for more details (its first line is the name in code).
 
-Both settings pages and the editor's Debugx Console share one interface language: it follows the system by default and can be set to 中文 or English under **Interface** in `Preferences -> Debugx`, for every project on the machine. Names below are the English ones, with the name in code in brackets.
+Both settings pages and the editor's Debugx Console share one interface language: it follows the system by default and can be set to 中文 or English under **Interface** in `Preferences -> Debugx`, for every project on the machine. The three open each other: each settings page has buttons for the other page and the Console at the top, and the Console's [Editor Panel](#editor-panel) has `Configure Members…` (Project Settings) and `My Settings…` (Preferences) at the bottom. Names below are the English ones, with the name in code in brackets.
 
 ### Configuration UI & Tooltips
 Hovering over a field shows a Tooltip, which helps you get familiar with Debugx. Since detailed descriptions are available via Tooltips, they aren't repeated one by one here.  
@@ -303,7 +310,7 @@ Click **Editor** in the toolbar to expand it. This panel gathers the view option
 - **Enable in-game Console in Play**: whether to auto-create the [In-Game Runtime Overlay](#in-game-runtime-overlay) on the next entry into Play (off by default; affects **editor Play mode only** — on device you must enable it in code, see that section).
 - **While playing (changes what is printed)** (Play mode only): `Print logs`, `Print member logs`, `Print only (Key, 0 = off)`. These rewrite `Debugx`'s runtime state live. (Set per-member switches and minimum levels in `Preferences -> Debugx` or in game code.) `Logs to keep` and `Replace the native Console` are here too.
 - **Test logs**: `Awake test log` / `Start test log` / `Update test log`, to quickly confirm Debugx is working.
-- **Open Log Folder**: opens the folder of the log files (`Logs` under the project root).
+- **Open Log Folder**: opens the folder of the log files (`Logs` under the project root). `Configure Members…` and `My Settings…` next to it open the two settings pages.
 - **Language**: Follow system / 中文 / English, shared with the settings pages.
 
 ![](Documents/console_editor_2.png)
@@ -384,7 +391,7 @@ If your code is in an asmdef of its own, reference `DebugxLog.Console.Runtime.UI
 
 ## ⚠️ Notes
 > [!TIP]
-> 1. You must add the `DEBUG_X` macro to your project to enable Debugx.
+> 1. You must add the `DEBUG_X` macro to your project to enable Debugx, see [Add the DEBUG_X Macro](#2add-the-debug_x-macro).
 > 2. If the `DebugxLogger` class isn't generated after updating the plugin, use the menu `Tools -> Debugx -> Regenerate DebugxLogger Class` to force regeneration.
 > 3. Versions before `2.3.0` cannot be updated normally due to changes in folder structure and UPM links — remove the old version and reinstall.
 > 4. A project may replace `Debug.unityLogger.logHandler` and add a prefix or suffix (a time, a frame number) to the log text; the Debugx Console still recognizes Debugx logs by member. A `logHandler` that hands logs to another thread before printing them is not supported: Debugx logs printed that way may be grouped under Uncategorized.

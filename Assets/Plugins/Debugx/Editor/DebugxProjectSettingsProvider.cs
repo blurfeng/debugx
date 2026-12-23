@@ -9,6 +9,8 @@ namespace DebugxLog.Editor
 {
     static class DebugxProjectSettingsProvider
     {
+        private const string PagePath = "Project/Debugx";
+
         private static SettingsProvider _settingsProvider;
         private static DebugxProjectSettingsAsset SettingsAsset => DebugxProjectSettingsAsset.Instance;
         private static readonly List<FadeArea> _memberInfosFadeAreaPool = new();
@@ -24,6 +26,8 @@ namespace DebugxLog.Editor
         private const float ButtonWidth2 = 150f;
         private const float ButtonWidth3 = 200f;
 
+        internal static void Open() => SettingsService.OpenProjectSettings(PagePath);
+
         [SettingsProvider]
         public static SettingsProvider DebugxProjectSettingsProviderCreate()
         {
@@ -31,7 +35,7 @@ namespace DebugxLog.Editor
             {
                 _isInitGUI = false;
 
-                _settingsProvider = new SettingsProvider("Project/Debugx", SettingsScope.Project)
+                _settingsProvider = new SettingsProvider(PagePath, SettingsScope.Project)
                 {
                     label = "Debugx",
                     activateHandler = Enable,
@@ -85,6 +89,7 @@ namespace DebugxLog.Editor
             GUILayoutEx.DebugxDefineMissingWarning();
 
             EditorGUILayout.HelpBox(EditorText.ProjectSettingsNote, MessageType.Info);
+            GUILayoutEx.OpenButtons(EditorText.MySettings, DebugxPreferencesProvider.Open);
 
             EditorGUILayout.BeginHorizontal();
 

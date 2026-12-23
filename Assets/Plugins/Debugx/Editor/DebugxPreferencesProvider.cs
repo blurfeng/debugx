@@ -8,6 +8,8 @@ namespace DebugxLog.Editor
 {
     static class DebugxPreferencesProvider
     {
+        private const string PagePath = "Preferences/Debugx";
+
         private static SettingsProvider _settingsProvider;
         private static DebugxProjectSettings Settings => DebugxProjectSettings.Instance;
         private static DebugxProjectSettingsAsset SettingsAsset => DebugxProjectSettingsAsset.Instance;
@@ -17,6 +19,8 @@ namespace DebugxLog.Editor
         private static bool _isInitGUI;
         private static ReorderableList _membersList;
 
+        internal static void Open() => SettingsService.OpenUserPreferences(PagePath);
+
         [SettingsProvider]
         public static SettingsProvider DebugxPreferencesProviderCreate()
         {
@@ -24,7 +28,7 @@ namespace DebugxLog.Editor
             {
                 _isInitGUI = false;
 
-                _settingsProvider = new SettingsProvider("Preferences/Debugx", SettingsScope.User)
+                _settingsProvider = new SettingsProvider(PagePath, SettingsScope.User)
                 {
                     label = "Debugx",
                     activateHandler = Enable,
@@ -71,6 +75,7 @@ namespace DebugxLog.Editor
             GUILayoutEx.DebugxDefineMissingWarning();
 
             EditorGUILayout.HelpBox(EditorText.PreferencesNote, MessageType.Info);
+            GUILayoutEx.OpenButtons(EditorText.OpenProjectSettings, DebugxProjectSettingsProvider.Open);
 
             float labelWidth = EditorGUIUtility.labelWidth;
             EditorGUIUtility.labelWidth = DebugxStaticDataEditor.LabelWidth;
