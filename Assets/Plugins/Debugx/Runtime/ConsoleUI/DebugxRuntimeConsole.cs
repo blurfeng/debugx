@@ -193,6 +193,7 @@ namespace DebugxLog.Console.Runtime
         // 每次重建都要遍历整个缓冲，故新日志触发的刷新最短间隔为此值（秒，不受 timeScale 影响）。
         private const float RebuildInterval = 0.1f;
         private float _lastRebuildTime;
+        private int _countedVersion; // of the buffer, when the counts were last updated. 上次更新计数时缓冲的版本。
 
 #if (ENABLE_INPUT_SYSTEM && DEBUGX_INPUT_SYSTEM) || ENABLE_LEGACY_INPUT_MANAGER
         // Multi-finger tap debounce: fires once when the finger count first reaches the threshold, re-armed only after
@@ -248,7 +249,6 @@ namespace DebugxLog.Console.Runtime
             _store?.Stop();
             _store.Collector.EntryProduced -= CountNewEntry;
             DebugxProjectSettingsAsset.OnApplyTo -= ApplyMemberRules;
-            _moreOpen = false;
             _lastScrollValue = 0f;
 
             // UIDocument drops its root when disabled and creates a fresh, empty one when enabled again, so the panel must
@@ -256,11 +256,11 @@ namespace DebugxLog.Console.Runtime
             // UIDocument 停用时丢弃根元素，再次启用时新建一个空的根元素，因此必须在新根上重建面板（并重新挂接滚动视图）——否则叠层一直不可见。
             // When only this component is disabled the root stays, so the panel is taken off it here.
             // 只停用本组件时根元素还在，所以在这里把面板从上面摘掉。
-            _safeRoot?.RemoveFromHierarchy();
+            _uiRoot?.RemoveFromHierarchy();
             _uiBuilt = false;
             _listScroll = null;
-            _memberPopupOpen = false;
-            _sourcePopupOpen = false;
+            _panelWidth = _panelHeight = 0f;
+            _selectedRows.Clear();
             _selectedIndex = -1; // the rebuilt list starts with nothing selected. 重建的列表起始无选中。
             _stickToBottom = true; // and at the bottom, following new logs. 并且在底部、追随新日志。
 
@@ -309,12 +309,19 @@ namespace DebugxLog.Console.Runtime
             // 列表往上翻时不刷新：缓冲满后每条新日志都会挤掉最旧的一条、让所有行前移，正在看的历史会一直滑走。回到底部后补刷；
             // 用户操作仍立即刷新（ForceRefresh）。
             // Except when highlighting gave the search regex up: the rows still follow it. 高亮时放弃了搜索正则则除外：列表还是按正则过滤的。
-            if (_uiBuilt && _visible
-                && (_stickToBottom || !ListCanScroll() || _store.Filter.SearchError != _shownSearchError)
-                && Time.unscaledTime - _lastRebuildTime >= RebuildInterval && _store.TryRebuildView())
+            if (!_uiBuilt || !_visible || Time.unscaledTime - _lastRebuildTime < RebuildInterval) return;
+            if (_stickToBottom || !ListCanScroll() || _store.Filter.SearchError != _shownSearchError)
             {
+                if (!_store.TryRebuildView()) return;
                 _lastRebuildTime = Time.unscaledTime;
                 RefreshView();
+            }
+            else if (_store.Buffer.Version != _countedVersion)
+            {
+                _lastRebuildTime = Time.unscaledTime;
+                _countedVersion = _store.Buffer.Version;
+                _store.Recount(); // the counts go on. 计数照常更新。
+                UpdateCounts();
             }
         }
 
@@ -324,7 +331,6 @@ namespace DebugxLog.Console.Runtime
             if (root == null) return;
 
             BuildUI(root);
-            UpdateCountButtonStates();
             ApplyCriteria();
             UpdateSearchState();
             ApplyVisible();
@@ -516,6 +522,7 @@ namespace DebugxLog.Console.Runtime
 
         private void ApplyVisible()
         {
+            if (!_visible) ClosePopup();
             if (_panelRoot != null) _panelRoot.style.display = _visible ? DisplayStyle.Flex : DisplayStyle.None;
             if (_openButton != null) _openButton.style.display = _visible ? DisplayStyle.None : DisplayStyle.Flex;
         }

@@ -1,12 +1,104 @@
 @import url("unity-theme://default");
 
+/* Everything below is for Debugx's own panel only, so a game that uses this theme for its UI keeps the default look there.
+   A theme set on the Panel Settings by the project replaces this file. Colors: Documents/Debugx界面设计书.md, 3.2.
+   以下只作用于 Debugx 自己的面板，游戏拿这份主题做自己的界面时，那里仍是默认的样子。
+   工程自己在 Panel Settings 上换了主题时，用的就不是这个文件。颜色见设计书 3.2。 */
+
 /* The default theme marks rows in light gray, which hides the Console's light text. 默认主题用浅灰标出行，会盖掉 Console 的浅色文字。 */
-.unity-collection-view__item:hover:enabled {
+.debugx-console .unity-collection-view__item:hover:enabled {
     background-color: rgb(50, 50, 55);
 }
 
-.unity-collection-view__item--selected,
-.unity-collection-view__item--selected:hover:enabled,
-.unity-collection-view:focus:enabled .unity-collection-view__item--selected {
+.debugx-console .unity-collection-view__item--selected,
+.debugx-console .unity-collection-view__item--selected:hover:enabled,
+.debugx-console .unity-collection-view:focus:enabled .unity-collection-view__item--selected {
     background-color: rgb(44, 93, 135);
+}
+
+/* ---------- Text fields 输入框 ---------- */
+
+.debugx-console .unity-base-text-field__input,
+.debugx-console .unity-base-text-field__input:hover:enabled,
+.debugx-console .unity-base-text-field:focus .unity-base-text-field__input,
+.debugx-console .unity-base-text-field__input:focus {
+    background-color: rgb(21, 21, 23);
+    border-color: rgb(85, 85, 92);
+    border-width: 1px;
+    border-radius: 3px;
+    color: rgb(228, 228, 228);
+    padding: 0 6px;
+    margin: 0;
+    --unity-cursor-color: rgb(228, 228, 228);
+    --unity-selection-color: rgb(44, 92, 135);
+}
+
+.debugx-console .unity-base-text-field:focus .unity-base-text-field__input,
+.debugx-console .unity-base-text-field__input:focus {
+    border-color: rgb(123, 175, 255);
+}
+
+/* ---------- Check boxes 勾选框 ---------- */
+
+.debugx-console .unity-toggle__checkmark,
+.debugx-console .unity-toggle:hover:enabled .unity-toggle__checkmark {
+    width: 16px;
+    height: 16px;
+    min-width: 16px;
+    min-height: 16px;
+    margin: 0;
+    padding: 0;
+    background-color: rgb(21, 21, 23);
+    border-color: rgb(102, 102, 110);
+    border-width: 1px;
+    border-radius: 3px;
+    -unity-background-image-tint-color: rgba(0, 0, 0, 0);
+}
+
+.debugx-console .unity-toggle:checked .unity-toggle__checkmark,
+.debugx-console .unity-toggle:checked:hover:enabled .unity-toggle__checkmark {
+    background-color: rgb(44, 92, 135);
+    border-color: rgb(79, 134, 184);
+    -unity-background-image-tint-color: rgb(255, 255, 255);
+}
+
+/* ---------- Scroll bars 滚动条 ---------- */
+
+.debugx-console .unity-scroller--vertical {
+    width: 10px;
+    min-width: 10px;
+    overflow: hidden;
+    border-width: 0;
+    background-color: rgb(35, 35, 38);
+}
+
+.debugx-console .unity-scroller__low-button,
+.debugx-console .unity-scroller__high-button {
+    display: none;
+}
+
+.debugx-console .unity-scroller--vertical > .unity-scroller__slider {
+    margin: 0;
+    width: 10px;
+    min-width: 10px;
+}
+
+.debugx-console .unity-scroller .unity-base-slider__tracker {
+    width: 10px;
+    min-width: 10px;
+    background-color: rgb(35, 35, 38);
+    border-width: 0;
+}
+
+.debugx-console .unity-scroller .unity-base-slider__dragger,
+.debugx-console .unity-scroller .unity-base-slider__dragger:hover:enabled {
+    background-color: rgb(95, 95, 102);
+    border-width: 0;
+    border-radius: 3px;
+    left: 2px;
+    width: 6px;
+}
+
+.debugx-console .unity-scroller .unity-base-slider__dragger-border {
+    border-width: 0;
 }

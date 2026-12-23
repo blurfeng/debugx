@@ -11,6 +11,9 @@ using System.Reflection;
 using DebugxLog;
 using DebugxLog.Console;
 using DebugxLog.Console.Editor;
+#if DEBUG_X
+using DebugxLog.Console.Runtime;
+#endif
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -20,8 +23,8 @@ public static class UiShots
     private const BindingFlags Any =
         BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
 
-    // Name (matched by -Only) and the pictures it takes, in the current skin and language.
-    // 名字（-Only 按它筛选）与它在当前皮肤、语言下截的图。
+    // Name (matched by -Only) and the pictures it takes, in the current skin and language. "game" is taken apart from these: see Game.
+    // 名字（-Only 按它筛选）与它在当前皮肤、语言下截的图。“game” 不在这里面，见 Game。
     private static readonly (string Name, Func<IEnumerable> Take)[] Views =
     {
         ("console", () => Console("console")),
@@ -98,11 +101,15 @@ public static class UiShots
     private static IEnumerable TakeViews()
     {
         Isolate();
-        PrepareMembers();
-        yield return 1;
         string version = Application.unityVersion.Substring(0, Application.unityVersion.LastIndexOf('.'));
         string skin = EditorGUIUtility.isProSkin ? "dark" : "light";
         string only = SessionState.GetString(OnlyKey, "");
+#if DEBUG_X
+        _tag = version + "-{0}";
+        if (SessionState.GetInt(Pass, 0) == 0 && (only == "" || only.Split(',').Contains("game"))) yield return Game();
+#endif
+        PrepareMembers();
+        yield return 1;
         foreach (string language in new[] { "zh", "en" })
         {
             SetLanguage(language == "zh");
@@ -334,6 +341,96 @@ public static class UiShots
         }
     }
 
+#if DEBUG_X
+    // Counted in the game's frames: behind other windows the editor may hardly run any in a given time.
+    // 按游戏的帧数等：编辑器在后台时，一段时间里可能几乎不走帧。
+    private static IEnumerable PlayFrames()
+    {
+        yield return 0.2; // what the Console schedules by time. Console 按时间排的事。
+        for (int end = Time.frameCount + 10; Time.frameCount < end;)
+        {
+            EditorApplication.QueuePlayerLoopUpdate();
+            yield return 0.02;
+        }
+    }
+
+    // The in-game Console at a desktop's and a phone's logical sizes. It has one look, so it is taken once, and first: with the
+    // made-up members the plugin has a new DebugxLogger waiting to compile, and entering Play would reload the scripts for it.
+    // 游戏内 Console，按桌面与手机的逻辑尺寸。它只有一种外观，所以只截一次；而且最先截：放进假成员后，插件会有一份新的 DebugxLogger
+    // 等着编译，进入 Play 时就会重载脚本。
+    private static IEnumerable Game()
+    {
+        EditorSettings.enterPlayModeOptionsEnabled = true;
+        EditorSettings.enterPlayModeOptions = EnterPlayModeOptions.DisableDomainReload | EnterPlayModeOptions.DisableSceneReload;
+        EditorApplication.UnlockReloadAssemblies(); // 2022.3 doesn't enter Play while they are locked. 锁着时 2022.3 不进 Play。
+        EditorApplication.EnterPlaymode();
+        while (!Application.isPlaying) yield return 0.1;
+        EditorApplication.LockReloadAssemblies();
+        Application.runInBackground = true;
+        PrepareMembers();
+        yield return 1; // entering Play still unloads unused objects. 进入 Play 时还会卸载没用到的对象。
+
+        foreach ((int width, int height, bool full) in new[] { (1280, 720, false), (900, 600, true), (247, 549, true), (549, 247, true) })
+        {
+            DebugxRuntimeConsole.SetVisible(true);
+            var console = (DebugxRuntimeConsole)Static(typeof(DebugxRuntimeConsole), "_instance");
+            PanelSettings settings = Get<UIDocument>(console, "_document").panelSettings;
+            settings.scaleMode = PanelScaleMode.ConstantPixelSize; // logical pixels. 逻辑像素。
+            settings.scale = 1f;
+            settings.clearColor = true;
+            settings.colorClearValue = new Color(0.36f, 0.47f, 0.66f);
+            var screen = settings.targetTexture = new RenderTexture(width, height, 24) { hideFlags = HideFlags.HideAndDontSave };
+            void Do(string method, params object[] args) => typeof(DebugxRuntimeConsole).GetMethod(method, Any).Invoke(console, args);
+            void Popup(string kind) => Do("OpenPopup", Enum.Parse(typeof(DebugxRuntimeConsole).GetNestedType("PopupKind", Any), kind));
+
+            var store = Get<DebugxLogStore>(console, "_store");
+            store.Stop();
+            store.Pump();
+            store.Buffer.Clear();
+            FillLogs(store);
+            FillRowKinds(store);
+            FillLogs(store, 100);
+            yield return PlayFrames();
+            if (Get<bool>(console, "_maximized") != full) Do("ToggleMaximized");
+            Do("ForceRefresh");
+            var list = Get<ListView>(console, "_listView");
+            var criteria = Get<LogFilterCriteria>(console, "_criteria");
+            foreach ((string state, Action set) in new (string, Action)[]
+                     {
+                         ("list", () => { }),
+                         ("selected", () => list.SetSelection(list.itemsSource.Count - 3)),
+                         ("members", () => { Do("ClearListSelection"); Popup("Members"); }),
+                         ("more", () => { Do("ClosePopup"); Popup("More"); }),
+                         ("settings", () => { Do("ClosePopup"); Popup("Settings"); }),
+                         ("filtered", () => { Do("ClosePopup"); Do("ShowOnlyMember", 1); }),
+                         ("regex", () =>
+                         {
+                             Do("ShowAllMembers");
+                             criteria.Search.UseRegex = true;
+                             Get<TextField>(console, "_searchField").value = "boss(";
+                         }),
+                         ("closed", () => { Do("SetPanelVisible", false); typeof(DebugxRuntimeConsole).GetField("_newErrors", Any).SetValue(console, 3); }),
+                     })
+            {
+                set();
+                yield return PlayFrames();
+                Type runtime = typeof(UIDocument).Assembly.GetType("UnityEngine.UIElements.UIElementsRuntimeUtility", true);
+                (runtime.GetMethod("RenderOffscreenPanels", Any) ?? runtime.GetMethod("RepaintOffscreenPanels", Any)).Invoke(null, null);
+                Write(screen, $"game-{width}x{height}-{state}", false);
+            }
+            criteria.Search = default; // the options are saved. 搜索选项会保存下来。
+            settings.targetTexture = null;
+            UnityEngine.Object.Destroy(screen);
+            UnityEngine.Object.Destroy(console.gameObject);
+            yield return 0.2;
+        }
+
+        EditorApplication.ExitPlaymode();
+        while (Application.isPlaying) yield return 0.1;
+        yield return 0.5;
+    }
+#endif
+
     private static IEnumerable Settings(Func<EditorWindow> open, string name, string provider)
     {
         // The pages keep the fold area's background of the skin they were first drawn in. 设置页保留首次绘制时皮肤的折叠框底色。
@@ -441,24 +538,32 @@ public static class UiShots
         var target = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32);
         MethodInfo grab = host.GetType().GetMethod("GrabPixels", Any, null, new[] { typeof(RenderTexture), typeof(Rect) }, null);
         grab.Invoke(host, new object[] { target, new Rect(0, 0, width, height) });
+        Write(target, view, true);
+        UnityEngine.Object.DestroyImmediate(target);
+    }
+
+    private static void Write(RenderTexture target, string view, bool upsideDown)
+    {
+        int width = target.width, height = target.height;
         RenderTexture previous = RenderTexture.active;
         RenderTexture.active = target;
         var texture = new Texture2D(width, height, TextureFormat.RGB24, false);
         texture.ReadPixels(new Rect(0, 0, width, height), 0, 0);
         RenderTexture.active = previous;
 
-        // Read back upside down. 读回来是上下颠倒的。
-        Color32[] pixels = texture.GetPixels32();
-        var flipped = new Color32[pixels.Length];
-        for (int row = 0; row < height; row++)
-            Array.Copy(pixels, row * width, flipped, (height - 1 - row) * width, width);
-        texture.SetPixels32(flipped);
+        if (upsideDown) // a window's view is read back that way. 窗口的视图读回来是上下颠倒的。
+        {
+            Color32[] pixels = texture.GetPixels32();
+            var flipped = new Color32[pixels.Length];
+            for (int row = 0; row < height; row++)
+                Array.Copy(pixels, row * width, flipped, (height - 1 - row) * width, width);
+            texture.SetPixels32(flipped);
+        }
 
         string file = Path.Combine(SessionState.GetString(OutKey, ""), $"{string.Format(_tag, view)}-{width}x{height}.png");
         File.WriteAllBytes(file, texture.EncodeToPNG());
         Debug.Log("UISHOTS " + file);
         UnityEngine.Object.DestroyImmediate(texture);
-        UnityEngine.Object.DestroyImmediate(target);
     }
 
     // ---------- Preferences 偏好 ----------
@@ -492,6 +597,7 @@ public static class UiShots
         {
             foreach (string key in ((IDictionary)Static(typeof(DebugxStaticData), "_editorIntCache")).Keys.Cast<string>().ToList())
                 DebugxStaticData.PlayerPrefsDeleteKey(key);
+            DebugxStaticData.PlayerPrefsDeleteKey("Debugx.RuntimeConsole.HiddenMembers"); // text, so not among those. 是文本，不在上面那些里。
             foreach (string key in new[]
                      {
                          "Language", "Console.LangChinese", "Console.ShowLog", "Console.ShowWarning", "Console.ShowError",

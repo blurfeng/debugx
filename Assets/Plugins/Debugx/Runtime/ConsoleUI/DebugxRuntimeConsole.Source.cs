@@ -1,3 +1,5 @@
+using System;
+using System.Linq;
 using DebugxLog.Tools;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -20,264 +22,162 @@ namespace DebugxLog.Console.Runtime
     /// </summary>
     public partial class DebugxRuntimeConsole
     {
-        private Button _sourceButton;
-        private VisualElement _sourcePopup;
-        private VisualElement _sourceListContainer;
-        private bool _sourcePopupOpen;
-
-        private const float SourcePopupWidth = 260f;
-
-        private Button BuildSourceButton()
+        // Rebuilt from live Debugx state each time the popup opens, so it reflects current values. Reads/writes DLL runtime fields.
+        // 每次打开弹层都从 Debugx 实时状态重建，反映当前值。读写 DLL 运行时字段。
+        private void FillSettings(VisualElement list)
         {
-            _sourceButton = new Button(ToggleSourcePopup) { text = "Settings" };
-            StyleToolbarButton(_sourceButton);
-            return _sourceButton;
-        }
+            // Make the semantic distinction explicit: the switches below change real printing, not the view filter ("Logs to keep"
+            // and "Log files" at the bottom are the exception).
+            // 明示语义区分：下面的开关改的是真实打印，不是视图过滤（底部的 “Logs to keep” 与 “Log files” 例外）。
+            list.Add(MakeNote("Switches and levels below change real printing, not the view: what they drop isn't in the log file either."));
+            list.Add(MakeCheck("Print logs", Debugx.enableLog, on => Debugx.enableLog = on));
+            list.Add(MakeCheck("Print member logs", Debugx.enableLogMember, on => Debugx.enableLogMember = on));
 
-        private VisualElement BuildSourcePopup()
-        {
-            var popup = new VisualElement();
-            popup.style.position = Position.Absolute;
-            popup.style.left = 8; // fallback; repositioned under the Source button on open. 兜底值；打开时定位到 Source 按钮下方。
-            popup.style.top = 48;
-            popup.style.width = SourcePopupWidth;
-            popup.style.maxHeight = Length.Percent(75);
-            popup.style.backgroundColor = DebugxRuntimeConsoleStyle.ToolbarBg;
-            popup.style.flexDirection = FlexDirection.Column;
-            popup.style.display = DisplayStyle.None;
-            SetBorder(popup, DebugxRuntimeConsoleStyle.BorderColor, 1);
-
-            var header = new VisualElement();
-            header.style.flexDirection = FlexDirection.Row;
-            header.style.alignItems = Align.Center;
-            header.style.paddingLeft = 4;
-            header.style.paddingRight = 4;
-            header.style.paddingTop = 2;
-            header.style.paddingBottom = 2;
-            header.style.flexShrink = 0; // the list gives way in a short popup. 弹层矮时由列表让出高度。
-
-            var titleLabel = new Label("Printing & settings");
-            titleLabel.style.color = DebugxRuntimeConsoleStyle.TextColor;
-            titleLabel.style.unityFontStyleAndWeight = FontStyle.Bold;
-            titleLabel.style.flexGrow = 1;
-            Button close = BuildCloseButton(() => SetSourcePopup(false));
-            header.Add(titleLabel);
-            header.Add(close);
-            popup.Add(header);
-
-            // Make the semantic distinction explicit (§6-B8): the switches below change real printing, not the view filter
-            // (the sections at the bottom are the exception: Buffer is a view/storage setting, Log Files only shows a path).
-            // 明示语义区分（§6-B8）：下面的开关改的是真实打印，不是视图过滤（底部两项例外：Buffer 是视图/存储设置，Log Files 只显示路径）。
-            var note = new Label("Switches and levels below change real printing, not the view: what they drop isn't in the log file either.");
-            note.style.color = DebugxRuntimeConsoleStyle.TimestampColor;
-            note.style.fontSize = DebugxRuntimeConsoleStyle.FontSizeSmall;
-            note.style.whiteSpace = WhiteSpace.Normal;
-            note.style.paddingLeft = 4;
-            note.style.paddingBottom = 2;
-            popup.Add(note);
-
-            var scroll = new ScrollView(ScrollViewMode.Vertical);
-            scroll.style.flexGrow = 1;
-            _sourceListContainer = new VisualElement();
-            scroll.Add(_sourceListContainer);
-            popup.Add(scroll);
-
-            _sourcePopup = popup;
-            return popup;
-        }
-
-        private void ToggleSourcePopup() => SetSourcePopup(!_sourcePopupOpen);
-
-        private void SetSourcePopup(bool open)
-        {
-            _sourcePopupOpen = open;
-            if (open)
+            // The full configured member set, so members that have not logged yet can be switched too.
+            // 配置成员全集，尚未打印过的成员也能开关。
+            DebugxMemberInfo[] members = (DebugxProjectSettings.Instance.members ?? Array.Empty<DebugxMemberInfo>()).Where(m => m != null).ToArray();
+            AddPrintOnly(list, members);
+            if (members.Length > 0) list.Add(MakePopupTitle("Print from"));
+            foreach (DebugxMemberInfo m in members)
             {
-                SetMemberPopup(false); // only one popup at a time. 同时只开一个弹层。
-                RebuildSourceList();
-                PositionPopupUnderButton(_sourcePopup, _sourceButton, SourcePopupWidth);
-            }
-            if (_sourcePopup != null)
-                _sourcePopup.style.display = open ? DisplayStyle.Flex : DisplayStyle.None;
-        }
-
-        // Rebuild from live Debugx state each open so it reflects current values. Reads/writes DLL runtime fields.
-        // 每次打开都从 Debugx 实时状态重建，反映当前值。读写 DLL 运行时字段。
-        private void RebuildSourceList()
-        {
-            _sourceListContainer.Clear();
-
-            _sourceListContainer.Add(BuildSourceToggle("Print logs", Debugx.enableLog, v => Debugx.enableLog = v));
-            _sourceListContainer.Add(BuildSourceToggle("Print member logs", Debugx.enableLogMember, v => Debugx.enableLogMember = v));
-
-            // logThisKeyMemberOnly: 0 = off; otherwise only that member key prints. 0=关闭；否则仅打印该 key 成员。
-            var onlyRow = new VisualElement();
-            onlyRow.style.flexDirection = FlexDirection.Row;
-            onlyRow.style.alignItems = Align.Center;
-            onlyRow.style.marginLeft = 4;
-            onlyRow.style.marginTop = 2;
-            onlyRow.style.marginBottom = 2;
-
-            var onlyLabel = new Label("Print only (0=off)");
-            onlyLabel.style.color = DebugxRuntimeConsoleStyle.TextColor;
-            onlyLabel.style.fontSize = DebugxRuntimeConsoleStyle.FontSizeSmall;
-            onlyLabel.style.marginRight = 6;
-
-            // Compact fixed width instead of flexGrow: the field only holds a small member key, so a narrow box fits the
-            // 260px popup and no longer stretches across the whole row.
-            // 用紧凑定宽替代 flexGrow：这里只填一个不大的成员 key，窄框即可贴合 260px 弹层，不再撑满整行。
-            // isDelayed: applied on Enter / focus loss, so typing "12" doesn't pass through key 1 and mute everyone else.
-            // isDelayed：按回车/失焦才生效，避免输入 "12" 时途经 key 1 而让其他成员的日志被屏蔽。
-            var onlyField = new IntegerField { value = Debugx.logThisKeyMemberOnly, isDelayed = true };
-            onlyField.style.width = 64;
-            onlyField.RegisterValueChangedCallback(evt => Debugx.logThisKeyMemberOnly = evt.newValue);
-
-            onlyRow.Add(onlyLabel);
-            onlyRow.Add(onlyField);
-            _sourceListContainer.Add(onlyRow);
-
-            // Per-member switches — the full configured member set (so members that have not logged yet can be toggled).
-            // 逐成员开关——配置成员全集（故尚未打印过的成员也能开关）。
-            DebugxProjectSettings settings = DebugxProjectSettings.Instance;
-            if (settings != null && settings.members != null && settings.members.Length > 0)
-            {
-                var membersTitle = new Label("Print from");
-                membersTitle.style.color = DebugxRuntimeConsoleStyle.TextColor;
-                membersTitle.style.unityFontStyleAndWeight = FontStyle.Bold;
-                membersTitle.style.marginTop = 4;
-                membersTitle.style.marginLeft = 4;
-                _sourceListContainer.Add(membersTitle);
-
-                foreach (DebugxMemberInfo m in settings.members)
-                {
-                    if (m == null) continue;
-                    int key = m.key;
-                    string sig = string.IsNullOrEmpty(m.signature) ? "Member" : m.signature;
-                    VisualElement row = BuildSourceToggle($"[{key}] {sig}", Debugx.MemberIsEnable(key),
-                        v => Debugx.SetMemberEnable(key, v));
-                    AddMinLevelButton(row, key);
-                    _sourceListContainer.Add(row);
-                }
+                int key = m.key;
+                VisualElement row = MakePopupRow();
+                row.style.paddingLeft = 0;
+                row.Add(MakeCheck(MemberName(m), Debugx.MemberIsEnable(key), on => Debugx.SetMemberEnable(key, on), MemberColor(m.color)));
+                row.Add(BuildMinLevelButton(key));
+                list.Add(row);
             }
 
-            // Buffer capacity — a VIEW/storage setting (unlike the switches above, this does not change real printing):
-            // the runtime Console's ring-buffer size. Editing it live-resizes the active buffer immediately (shrinking
-            // drops the oldest overflow) AND persists the size via DebugxStaticData so it is reused on the next Play.
-            // 环形缓冲容量——一个视图/存储设置（区别于上面的开关，它不改变真实打印）：运行时 Console 的环形缓冲大小。编辑时
-            // 即时改变当前缓冲大小（缩小则丢弃最旧的溢出条目），并通过 DebugxStaticData 持久化，使其在下次 Play 沿用。
-            var bufferTitle = new Label("Buffer");
-            bufferTitle.style.color = DebugxRuntimeConsoleStyle.TextColor;
-            bufferTitle.style.unityFontStyleAndWeight = FontStyle.Bold;
-            bufferTitle.style.marginTop = 4;
-            bufferTitle.style.marginLeft = 4;
-            _sourceListContainer.Add(bufferTitle);
-
-            var capRow = new VisualElement();
-            capRow.style.flexDirection = FlexDirection.Row;
-            capRow.style.alignItems = Align.Center;
-            capRow.style.marginLeft = 4;
-            capRow.style.marginTop = 2;
-            capRow.style.marginBottom = 2;
-
-            var capLabel = new Label("Logs to keep");
-            capLabel.style.color = DebugxRuntimeConsoleStyle.TextColor;
-            capLabel.style.fontSize = DebugxRuntimeConsoleStyle.FontSizeSmall;
-            capLabel.style.marginRight = 6;
-
-            int currentCap = _store != null ? _store.Capacity : DebugxStaticData.RuntimeConsoleBufferCapacity;
+            // Buffer capacity — a storage setting: editing it live-resizes the active buffer (shrinking drops the oldest overflow)
+            // and persists the size via DebugxStaticData so it is reused on the next Play.
+            // 缓冲容量——存储设置：编辑时即时改变当前缓冲大小（缩小则丢弃最旧的溢出条目），并通过 DebugxStaticData 持久化，下次 Play 沿用。
+            list.Add(MakePopupTitle("Logs to keep"));
+            VisualElement capacity = MakePopupRow();
             // isDelayed: applied on Enter / focus loss — otherwise typing "8000" over "4000" first sets the capacity to 8
             // and permanently drops all but 8 entries. isDelayed：按回车/失焦才生效——否则把 "4000" 改成 "8000" 时，
             // 第一个键就把容量设为 8，永久丢掉除 8 条以外的全部日志。
-            var capField = new IntegerField { value = currentCap, isDelayed = true };
-            capField.style.width = 64;
-            capField.RegisterValueChangedCallback(evt =>
+            var field = new IntegerField { name = "debugx-capacity", value = _store != null ? _store.Capacity : DebugxStaticData.RuntimeConsoleBufferCapacity, isDelayed = true };
+            SetMargin(field, 0);
+            field.style.width = 76;
+            field.style.height = _buttonHeight;
+            field.RegisterValueChangedCallback(evt =>
             {
                 int c = Mathf.Max(1, evt.newValue);
                 if (_store != null) _store.Capacity = c; // live-resize the active buffer. 即时改变当前缓冲大小。
                 DebugxStaticData.RuntimeConsoleBufferCapacity = c; // persist for next Play. 持久化，供下次 Play 使用。
             });
+            capacity.Add(field);
+            Label hint = MakeNote("Press Enter to apply");
+            hint.style.paddingBottom = 0;
+            hint.style.flexShrink = 1;
+            capacity.Add(hint);
+            list.Add(capacity);
 
-            capRow.Add(capLabel);
-            capRow.Add(capField);
-            _sourceListContainer.Add(capRow);
-
-            AddLogFilesSection();
+            AddLogFilesSection(list);
         }
 
-        // The member's minimum level at the right end of its row; a press goes to the next one. A long name is cut off rather
-        // than pushing the button out of a narrow popup.
-        // 成员行右端的最低级别，点一下换到下一级。名字太长时截断名字，不把按钮挤出窄弹层。
-        private static void AddMinLevelButton(VisualElement row, int key)
+        // Print only one member: a button with the current choice that opens the list of choices under it.
+        // 只打印一个成员：按钮上写着当前的选择，点开后在下面列出各个选项。
+        private void AddPrintOnly(VisualElement list, DebugxMemberInfo[] members)
         {
-            row[0].style.flexShrink = 0; // the checkbox. 勾选框。
-            VisualElement label = row[1];
-            label.style.flexGrow = 1;
-            label.style.flexShrink = 1;
-            label.style.overflow = Overflow.Hidden;
-            label.style.textOverflow = TextOverflow.Ellipsis;
-            label.style.whiteSpace = WhiteSpace.NoWrap;
+            string NameOf(int key)
+            {
+                if (key == 0) return "All members";
+                DebugxMemberInfo member = Array.Find(members, m => m.key == key);
+                return member != null ? MemberName(member) : "Key " + key;
+            }
 
-            var button = new Button { name = "min-level-" + key, text = MinLevelText(Debugx.MemberMinLevel(key)) };
+            VisualElement row = MakePopupRow();
+            Label label = MakeText("Print only");
+            label.style.flexGrow = 1;
+            row.Add(label);
+
+            var choices = new VisualElement { name = "print-only-list" };
+            choices.style.paddingLeft = 16;
+            Show(choices, false);
+            Button current = MakeButton(NameOf(Debugx.logThisKeyMemberOnly), () => Show(choices, choices.resolvedStyle.display == DisplayStyle.None), "print-only");
+            current.enableRichText = false;
+            current.style.flexShrink = 1;
+            current.style.overflow = Overflow.Hidden;
+            current.style.textOverflow = TextOverflow.Ellipsis;
+            row.Add(current);
+            list.Add(row);
+
+            foreach (int key in members.Select(m => m.key).Prepend(0))
+            {
+                Button choice = MakeButton(NameOf(key), () =>
+                {
+                    Debugx.logThisKeyMemberOnly = key;
+                    current.text = NameOf(key);
+                    Show(choices, false);
+                }, "print-only-" + key);
+                choice.enableRichText = false;
+                choice.style.unityTextAlign = TextAnchor.MiddleLeft;
+                choices.Add(choice);
+            }
+            list.Add(choices);
+        }
+
+        // The member's lowest level as the three severity icons: the bright ones print. A press goes to the next level.
+        // 成员的最低级别，用三个级别图标表示：亮着的才打印。点一下换到下一级。
+        private Button BuildMinLevelButton(int key)
+        {
+            Button button = MakeButton(null, null, "min-level-" + key);
+            button.style.flexDirection = FlexDirection.Row;
+            button.style.alignItems = Align.Center;
+            button.style.justifyContent = Justify.Center;
+            button.style.width = 3 * 18 + 10;
+            for (int i = 0; i < 3; i++)
+            {
+                VisualElement icon = _useIconRows
+                    ? (VisualElement)MakeIcon(i == 0 ? _iconLog : i == 1 ? _iconWarn : _iconError, 14, 0)
+                    : MakeText("LWE".Substring(i, 1));
+                icon.pickingMode = PickingMode.Ignore;
+                icon.style.marginLeft = icon.style.marginRight = 2;
+                button.Add(icon);
+            }
+
+            void ShowLevel()
+            {
+                for (int i = 0; i < 3; i++) button[i].style.opacity = i >= (int)Debugx.MemberMinLevel(key) ? 1f : 0.2f;
+            }
             button.clicked += () =>
             {
                 Debugx.SetMemberMinLevel(key, (DebugxLogLevel)(((int)Debugx.MemberMinLevel(key) + 1) % 3));
-                button.text = MinLevelText(Debugx.MemberMinLevel(key));
+                ShowLevel();
             };
-            StyleToolbarButton(button);
-            button.style.width = 54;
-            button.style.flexShrink = 0;
-            row.Add(button);
+            ShowLevel();
+            return button;
         }
-
-        // "+" = and above. "+" 表示及以上。
-        private static string MinLevelText(DebugxLogLevel level) =>
-            level == DebugxLogLevel.Log ? "Log+" : level == DebugxLogLevel.Warning ? "Warn+" : "Error";
 
         // Where the log files are, with a button that copies the path. The path is shown only while a file is being written:
         // LogOutput.DirectoryPath has a value even when file output is off.
         // 日志文件所在目录，带复制路径的按钮。只在正在写文件时显示路径：没有开启文件输出时 LogOutput.DirectoryPath 也有值。
-        private void AddLogFilesSection()
+        private void AddLogFilesSection(VisualElement list)
         {
             bool recording = LogOutput.IsRecording;
             string directory = LogOutput.DirectoryPath;
 
-            var titleRow = new VisualElement();
-            titleRow.style.flexDirection = FlexDirection.Row;
-            titleRow.style.alignItems = Align.Center;
-            titleRow.style.marginTop = 4;
-            titleRow.style.marginLeft = 4;
-
-            var title = new Label("Log files");
-            title.style.color = DebugxRuntimeConsoleStyle.TextColor;
+            VisualElement titleRow = MakePopupRow();
+            Label title = MakeText("Log files");
             title.style.unityFontStyleAndWeight = FontStyle.Bold;
             title.style.flexGrow = 1;
             titleRow.Add(title);
-
             if (recording)
             {
-                var copy = new Button(() => GUIUtility.systemCopyBuffer = directory) { name = "log-files-copy", text = "Copy path" };
-                StyleToolbarButton(copy);
+                Button copy = null;
+                copy = MakeButton("Copy path", () =>
+                {
+                    GUIUtility.systemCopyBuffer = directory;
+                    Flash(copy, "Copied");
+                }, "log-files-copy");
                 titleRow.Add(copy);
             }
-            _sourceListContainer.Add(titleRow);
+            list.Add(titleRow);
 
-            var path = new Label(recording ? directory : "Not writing a log file.")
-                { name = "log-files-path", enableRichText = false, parseEscapeSequences = false };
-            path.style.color = DebugxRuntimeConsoleStyle.TimestampColor;
-            path.style.fontSize = DebugxRuntimeConsoleStyle.FontSizeSmall;
-            path.style.whiteSpace = WhiteSpace.Normal;
-            path.style.marginLeft = 4;
-            path.style.marginBottom = 2;
-            _sourceListContainer.Add(path);
-        }
-
-        // A tight [checkbox][label] row reflecting + writing a bool (reuses the toolbar's BuildCheckToggle layout).
-        // 一个紧贴的 [勾选框][文字] 行，反映并写入一个 bool（复用工具栏 BuildCheckToggle 布局）。
-        private VisualElement BuildSourceToggle(string text, bool value, System.Action<bool> onChange)
-        {
-            VisualElement group = BuildCheckToggle(text, out Toggle toggle, evt => onChange(evt.newValue));
-            toggle.SetValueWithoutNotify(value);
-            return group;
+            Label path = MakeNote(recording ? directory : "Not writing a log file.");
+            path.name = "log-files-path";
+            list.Add(path);
         }
     }
 }

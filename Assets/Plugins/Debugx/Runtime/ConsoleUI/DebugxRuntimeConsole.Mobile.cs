@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.UIElements;
 // The Device classes, so the Editor's Device Simulator can stand in for a phone. 用 Device 下的类，编辑器的 Device Simulator 才能模拟手机。
@@ -7,9 +9,9 @@ using Screen = UnityEngine.Device.Screen;
 namespace DebugxLog.Console.Runtime
 {
     /// <summary>
-    /// Runtime Console — what makes it usable on small screens: the safe area, maximize / restore, the narrow toolbar and the
-    /// short detail pane, the error count on the floating button and the "+N" button for logs that arrived below.
-    /// 运行时 Console —— 小屏上可用所需的部分：安全区、最大化 ／ 还原、窄屏工具栏与矮面板的详情、悬浮按钮上的错误数，
+    /// Runtime Console — how the panel fits its screen: the safe area, maximize / restore, moving and resizing it on a desktop,
+    /// the toolbar's rows, the error count on the floating button and the "+N" button for logs that arrived below.
+    /// 运行时 Console —— 面板怎么适应屏幕：安全区、最大化 ／ 还原、桌面上的移动与缩放、工具栏怎么分行、悬浮按钮上的错误数，
     /// 以及下方新日志的 “+N” 按钮。
     /// </summary>
     public partial class DebugxRuntimeConsole
@@ -19,14 +21,13 @@ namespace DebugxLog.Console.Runtime
         private Vector2 _screenSize;
 
         private bool _maximized;
-        private VisualElement _maximizeIconBack, _maximizeIconFront;
+        private VisualElement _maximizeIconBack, _maximizeIconFront, _resizeCorner;
+        // Where the user put the panel, as shares of the safe area; width 0 until they move or resize it.
+        // 用户把面板放在哪，按占安全区的比例；移动或缩放之前宽度为 0。
+        private Rect _placed;
 
-        private float _panelWidth, _cornerWidth;
-        private bool _narrow, _short, _compact, _moreOpen, _hasDetail;
-        private VisualElement _toolbarTitle, _countGroup, _detailPane, _detailDivider, _detailClose;
-        private Button _moreButton;
-        // What "More" holds on a narrow panel. 窄面板上收进 “More” 的控件。
-        private readonly List<VisualElement> _extras = new List<VisualElement>();
+        private float _panelWidth, _panelHeight;
+        private bool _wide;
 
         private Label _openErrorLabel;
         private int _newErrors, _shownErrors; // errors since the panel was last open. 面板关着期间的错误数。
@@ -66,15 +67,14 @@ namespace DebugxLog.Console.Runtime
 
         // ---------- Maximize 最大化 ----------
 
+        private static bool OnPhone => UnityEngine.Device.Application.isMobilePlatform;
+
         private Button BuildMaximizeButton()
         {
-            var button = new Button(ToggleMaximized) { name = "debugx-maximize" };
-            StyleToolbarButton(button);
-            button.style.paddingLeft = 0;
-            button.style.paddingRight = 0;
+            Button button = MakeButton(null, ToggleMaximized, "debugx-maximize");
+            button.style.paddingLeft = button.style.paddingRight = 0;
             button.style.alignItems = Align.Center;
             button.style.justifyContent = Justify.Center;
-            MakeSquare(button);
 
             // Drawn with borders: the runtime default font may have no window glyphs.
             // 用边框画出来：运行时默认字体不一定有窗口符号。
@@ -111,14 +111,11 @@ namespace DebugxLog.Console.Runtime
             ApplyMaximized();
         }
 
-        // Maximized fills the safe area; restored is two thirds of it. 最大化占满安全区；还原占其 66%。
         private void ApplyMaximized()
         {
-            float margin = _maximized ? 0f : 8f;
-            _panelRoot.style.left = margin;
-            _panelRoot.style.top = margin;
-            _panelRoot.style.width = Length.Percent(_maximized ? 100f : 66f);
-            _panelRoot.style.height = Length.Percent(_maximized ? 100f : 66f);
+            ApplyPlacement();
+            Show(_handle, !_maximized && !OnPhone);
+            Show(_resizeCorner, !_maximized && !OnPhone);
 
             // One window: maximize. Two overlapping ones: restore. 一个方框是“最大化”，两个叠着的是“还原”。
             float size = _maximized ? 8f : 11f;
@@ -129,77 +126,243 @@ namespace DebugxLog.Console.Runtime
             Show(_maximizeIconBack, _maximized);
         }
 
-        // ---------- Narrow and short panels 窄面板与矮面板 ----------
+        // ---------- Moving and resizing 移动与缩放 ----------
+
+        // Maximized fills the safe area. Restored is two thirds of it, or what the user made it: at least MinPanelWidth x
+        // MinPanelHeight as far as it fits, and always inside, so the handle stays in reach after the resolution changed.
+        // 最大化占满安全区。还原占其 66%，或用户调成的大小：放得下时不小于 MinPanelWidth × MinPanelHeight，而且始终在安全区里，
+        // 分辨率变了之后把手仍够得着。
+        private Rect PanelRect()
+        {
+            float w = _safeRoot.layout.width, h = _safeRoot.layout.height;
+            if (_maximized) return new Rect(0, 0, w, h);
+            Rect share = _placed.width > 0f ? _placed : new Rect(8f / w, 8f / h, 0.66f, 0.66f);
+            float width = Mathf.Min(w, Mathf.Max(DebugxRuntimeConsoleStyle.MinPanelWidth, share.width * w));
+            float height = Mathf.Min(h, Mathf.Max(DebugxRuntimeConsoleStyle.MinPanelHeight, share.height * h));
+            return new Rect(Mathf.Clamp(share.x * w, 0f, w - width), Mathf.Clamp(share.y * h, 0f, h - height), width, height);
+        }
+
+        private void ApplyPlacement()
+        {
+            if (_panelRoot == null || !(_safeRoot.layout.width > 0f && _safeRoot.layout.height > 0f)) return; // comes back with the first layout. 首次布局后会再来。
+            Rect rect = PanelRect();
+            _panelRoot.style.left = rect.x;
+            _panelRoot.style.top = rect.y;
+            _panelRoot.style.width = rect.width;
+            _panelRoot.style.height = rect.height;
+        }
+
+        private void PlacePanel(float x, float y, float width, float height)
+        {
+            float w = _safeRoot.layout.width, h = _safeRoot.layout.height;
+            _placed = new Rect(x / w, y / h, Mathf.Max(1f, width) / w, height / h); // a width of 0 or less means "not placed". 宽度不大于 0 表示“没有摆放过”。
+            Rect rect = PanelRect(); // kept inside, and what is saved is where it is. 收回安全区内，保存的就是实际的位置。
+            _placed = new Rect(rect.x / w, rect.y / h, rect.width / w, rect.height / h);
+            ApplyPlacement();
+        }
+
+        private VisualElement BuildMoveHandle()
+        {
+            _handle = new VisualElement { name = "debugx-handle" };
+            _handle.style.flexDirection = FlexDirection.Row;
+            _handle.style.alignItems = Align.Center;
+            _handle.style.alignSelf = Align.Stretch;
+            _handle.style.flexShrink = 0;
+            _handle.style.paddingLeft = _handle.style.paddingRight = 6;
+
+            var grip = new VisualElement { pickingMode = PickingMode.Ignore };
+            grip.style.width = 9;
+            grip.style.height = 8;
+            grip.style.justifyContent = Justify.SpaceBetween;
+            for (int i = 0; i < 3; i++)
+                grip.Add(new VisualElement { pickingMode = PickingMode.Ignore, style = { height = 1, backgroundColor = DebugxRuntimeConsoleStyle.HintColor } });
+            _handle.Add(grip);
+
+            Label text = MakeText("Debugx");
+            text.pickingMode = PickingMode.Ignore;
+            text.style.color = DebugxRuntimeConsoleStyle.HintColor;
+            text.style.marginLeft = 5;
+            _handle.Add(_handleText = text);
+
+            Rect from = default;
+            _handle.AddManipulator(new Dragger(() => from = PanelRect(),
+                delta => PlacePanel(from.x + delta.x, from.y + delta.y, from.width, from.height), SaveViewPrefs));
+            return _handle;
+        }
+
+        private VisualElement BuildResizeCorner()
+        {
+            _resizeCorner = new VisualElement { name = "debugx-resize" };
+            _resizeCorner.style.position = Position.Absolute;
+            _resizeCorner.style.right = _resizeCorner.style.bottom = 0;
+            _resizeCorner.style.width = _resizeCorner.style.height = 16;
+            var mark = new VisualElement { pickingMode = PickingMode.Ignore };
+            mark.style.position = Position.Absolute;
+            mark.style.right = mark.style.bottom = 3;
+            mark.style.width = mark.style.height = 8;
+            mark.style.borderRightWidth = mark.style.borderBottomWidth = 2;
+            mark.style.borderRightColor = mark.style.borderBottomColor = DebugxRuntimeConsoleStyle.HintColor;
+            _resizeCorner.Add(mark);
+
+            Rect from = default;
+            _resizeCorner.AddManipulator(new Dragger(() => from = PanelRect(), delta => PlacePanel(from.x, from.y,
+                Mathf.Min(from.width + delta.x, _safeRoot.layout.width - from.x),
+                Mathf.Min(from.height + delta.y, _safeRoot.layout.height - from.y)), SaveViewPrefs));
+            return _resizeCorner;
+        }
+
+        // Follows a pointer from press to release. The pointer is captured, so leaving the element or the panel doesn't end it.
+        // 从按下到松开一直跟着指针。指针被捕获，移出元素或面板也不会中断。
+        private sealed class Dragger : PointerManipulator
+        {
+            private readonly Action _start, _end;
+            private readonly Action<Vector2> _move; // the distance from where it was pressed. 离按下处的距离。
+            private int _pointer = -1;
+            private Vector2 _from;
+
+            public Dragger(Action start, Action<Vector2> move, Action end)
+            {
+                _start = start;
+                _move = move;
+                _end = end;
+            }
+
+            protected override void RegisterCallbacksOnTarget()
+            {
+                target.RegisterCallback<PointerDownEvent>(OnDown);
+                target.RegisterCallback<PointerMoveEvent>(OnMove);
+                target.RegisterCallback<PointerUpEvent>(OnUp);
+                target.RegisterCallback<PointerCaptureOutEvent>(OnCaptureOut);
+            }
+
+            protected override void UnregisterCallbacksFromTarget()
+            {
+                target.UnregisterCallback<PointerDownEvent>(OnDown);
+                target.UnregisterCallback<PointerMoveEvent>(OnMove);
+                target.UnregisterCallback<PointerUpEvent>(OnUp);
+                target.UnregisterCallback<PointerCaptureOutEvent>(OnCaptureOut);
+            }
+
+            private void OnDown(PointerDownEvent evt)
+            {
+                if (!evt.isPrimary || evt.button > 0) return;
+                End(); // the release of the last one was never heard of. 上一次的松开没有收到。
+                _pointer = evt.pointerId;
+                _from = evt.position;
+                _start();
+                target.CapturePointer(_pointer);
+                evt.StopPropagation();
+            }
+
+            private void OnMove(PointerMoveEvent evt)
+            {
+                if (evt.pointerId == _pointer) _move((Vector2)evt.position - _from);
+            }
+
+            private void OnUp(PointerUpEvent evt)
+            {
+                if (evt.pointerId != _pointer) return;
+                target.ReleasePointer(_pointer);
+                End();
+            }
+
+            private void OnCaptureOut(PointerCaptureOutEvent evt)
+            {
+                if (evt.pointerId == _pointer) End();
+            }
+
+            private void End()
+            {
+                if (_pointer < 0) return;
+                _pointer = -1;
+                _end();
+            }
+        }
+
+        // ---------- Layout 布局 ----------
 
         private void OnPanelGeometryChanged(GeometryChangedEvent evt)
         {
             Rect rect = evt.newRect;
             if (!(rect.width > 0f && rect.height > 0f)) return; // hidden. 隐藏中。
+            if (rect.width == _panelWidth && rect.height == _panelHeight) return; // only moved. 只是移动了。
 
             // A popup placed for the old size may now be outside the panel. 按旧尺寸摆放的弹层可能已在面板外。
-            SetMemberPopup(false);
-            SetSourcePopup(false);
+            ClosePopup();
 
+            bool time = TimeColumn;
             _panelWidth = rect.width;
-            _narrow = rect.width < DebugxRuntimeConsoleStyle.NarrowPanelWidth;
-            _short = rect.height < DebugxRuntimeConsoleStyle.ShortPanelHeight;
-            _compact = _narrow || _short;
+            _panelHeight = rect.height;
+            _wide = rect.width >= DebugxRuntimeConsoleStyle.WidePanelWidth;
+            _buttonHeight = OnPhone || !_wide ? DebugxRuntimeConsoleStyle.TouchButtonHeight : DebugxRuntimeConsoleStyle.ButtonHeight;
+            foreach (VisualElement button in _panelRoot.Query(className: ButtonClass).ToList()) button.style.height = _buttonHeight;
+            _searchField.style.height = _maximizeButton.style.width = _closeButton.style.width = _buttonHeight;
+
             ApplyToolbarLayout();
-            ApplyDetailVisibility();
+            UpdateButtonStates();
+            UpdateDetailHeader();
+            ApplyDetailLayout();
+            if (time == TimeColumn) return;
+            _rowLook++;
+            _listView.RefreshItems();
         }
 
-        private void ToggleMore()
-        {
-            _moreOpen = !_moreOpen;
-            SetMemberPopup(false); // their buttons may be going away. 它们的按钮可能要收起了。
-            SetSourcePopup(false);
-            ApplyToolbarLayout();
-        }
-
+        // One row, or two when it is narrow; the search box gives way first, then gets a row of its own. Depends on the
+        // controls' own widths only, never on where they are, so it settles.
+        // 一行，窄的时候两行；先由搜索框让出宽度，再让它单独占一行。只看各控件自己的宽度，不看它们现在在哪，所以不会来回变。
         private void ApplyToolbarLayout()
         {
-            Show(_toolbarTitle, !_narrow);
-            Show(_moreButton, _narrow);
-            foreach (VisualElement element in _extras) Show(element, !_narrow || _moreOpen);
+            if (!(_panelWidth > 0f) || _clearButton.text != ClearText) return; // "Hold to clear" is wider, for a moment. “Hold to clear” 只是暂时变宽。
+            Show(_handleText, _wide);
+            Show(_collapseButton, _wide);
+            Show(_regexButton, _wide);
+            Show(_caseButton, _wide);
+            Show(_stackButton, _wide);
 
-            // Maximize and Close (×) overlay the top-right corner; keep the toolbar out from under them.
-            // 最大化与关闭（×）盖在右上角，工具栏不能钻到它们下面。
-            float reserve = _cornerWidth + 4f;
-            VisualElement bar = _countGroup.parent;
-            bar.style.paddingRight = reserve;
+            VisualElement clear = _clearButton.parent;
+            var search = new VisualElement[] { _searchField, _regexButton, _caseButton, _stackButton };
+            var rest = new[] { _handle, clear, _collapseButton, _memberButton, _countGroup, _moreButton, _maximizeButton, _closeButton };
+            float available = _panelWidth - 4f; // borders and padding. 边框与内边距。
+            bool narrow = _panelWidth < DebugxRuntimeConsoleStyle.TwoRowsWidth;
+            bool twoRows = narrow || WidthOf(rest) > available;
+            _moreButton.text = narrow ? "\u2022\u2022\u2022" : "More"; // •••. Not by twoRows, which its width decides. 不能看 twoRows，它的宽度会影响 twoRows。
 
-            // Too narrow for the counts to share the first row (portrait phones): they take a row of their own, which may
-            // run under the corner buttons' column. 窄到计数和常用按钮排不下一行（手机竖屏）时，计数单独一行，该行不必给右上角让位。
-            bool ownRow = _narrow && _panelWidth < DebugxRuntimeConsoleStyle.CountsOwnRowWidth;
-            _countGroup.style.width = ownRow ? _panelWidth - 10f : StyleKeyword.Auto; // a set width, so it can wrap inside. 定宽，组内才能换行。
-            _countGroup.style.marginRight = ownRow ? 4f - reserve : 0f;
-            // Only then: a wrapping group on a shared row can break apart while there is still room.
-            // 只在这时换行：与别的控件同行时，可换行的组在还有空间时也可能被拆开。
-            _countGroup.style.flexWrap = ownRow ? Wrap.Wrap : Wrap.NoWrap;
+            float beside = WidthOf(search.Skip(1)) + WidthOf(twoRows ? new[] { clear, _memberButton, _moreButton } : rest);
+            bool searchRow = available - beside - 4f < DebugxRuntimeConsoleStyle.SearchMinWidth;
+            Show(_toolbarBreak, twoRows);
+            Show(_searchBreak, searchRow);
+            Show(_spacer, twoRows || searchRow);
 
-            // Narrow: the counts and "More" come before what it reveals. Wide: the counts are last.
-            // 窄：计数与 “More” 在展开内容之前。宽：计数在最后。
-            if (!_narrow) _countGroup.BringToFront();
-            else if (ownRow) _countGroup.PlaceInFront(_moreButton);
-            else _countGroup.PlaceBehind(_moreButton);
+            var order = new List<VisualElement>();
+            if (twoRows) order.AddRange(new[] { _handle, _countGroup, _spacer, _maximizeButton, _closeButton, _toolbarBreak, clear, _collapseButton });
+            else order.AddRange(new[] { _handle, clear, _collapseButton });
+            if (!searchRow) order.AddRange(search);
+            order.AddRange(twoRows ? new VisualElement[] { _memberButton, _moreButton }
+                : new[] { _memberButton, _countGroup, _moreButton, _spacer, _maximizeButton, _closeButton, _toolbarBreak });
+            order.Add(_searchBreak);
+            if (searchRow) order.AddRange(search);
+            Arrange(order);
         }
 
-        // On a small (short or narrow) panel the empty detail pane gives its height to the list, and a close button brings
-        // that back: a full list has no empty area to tap.
-        // 小面板（矮或窄）上没有选中时详情的高度让给列表；关闭按钮用来收回详情——列表满时没有空白处可点。
-        private void ApplyDetailVisibility()
+        // Moves the others around the search box, never the box itself: that would take its focus and close the soft keyboard.
+        // 挪动别的控件，不动搜索框自己：动它会丢掉焦点、收起软键盘。
+        private void Arrange(List<VisualElement> order)
         {
-            if (_detailPane == null) return;
-            bool show = !_compact || _hasDetail;
-            _detailPane.style.height = Length.Percent(_short
-                ? DebugxRuntimeConsoleStyle.ShortDetailPaneHeightPercent
-                : DebugxRuntimeConsoleStyle.DetailPaneHeightPercent);
-            Show(_detailPane, show);
-            Show(_detailDivider, show);
-            Show(_detailClose, _compact && _hasDetail);
-            _detailMessage.style.paddingRight = _compact ? 46 : 6; // keep the text out from under the close button. 文字避开关闭按钮。
-            _detailMessage.style.paddingTop = _short ? 2 : 6; // every line counts when short. 矮面板上行行要紧。
-            _stackContainer.style.paddingTop = _short ? 2 : 6;
+            for (int i = 0; i < order.Count; i++)
+            {
+                if (order[i] == _searchField)
+                    while (_toolbar[i] != _searchField) _toolbar[i].BringToFront();
+                else if (_toolbar[i] != order[i]) _toolbar.Insert(i, order[i]);
+            }
+        }
+
+        private static float WidthOf(IEnumerable<VisualElement> elements)
+        {
+            float width = 0f;
+            foreach (VisualElement e in elements)
+                if (e.style.display != DisplayStyle.None && e.layout.width > 0f)
+                    width += e.layout.width + e.resolvedStyle.marginLeft + e.resolvedStyle.marginRight;
+            return width;
         }
 
         // ---------- Error count and "+N" 错误数与 “+N” ----------
@@ -235,9 +398,10 @@ namespace DebugxLog.Console.Runtime
                 _stickToBottom = true;
                 ForceRefresh();
             }) { name = "debugx-new-below" };
-            StyleToolbarButton(_newBelowButton);
+            StyleButton(_newBelowButton);
             _newBelowButton.style.paddingLeft = 14;
             _newBelowButton.style.paddingRight = 14;
+            _newBelowButton.style.backgroundColor = DebugxRuntimeConsoleStyle.ActiveButtonBg;
             SetBorder(_newBelowButton, DebugxRuntimeConsoleStyle.TextColor, 1);
             Show(_newBelowButton, false);
             _shownNewBelow = 0;

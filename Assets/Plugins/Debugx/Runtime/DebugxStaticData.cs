@@ -1,8 +1,12 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Text;
 using UnityEngine;
+
+// The runtime Console keeps its settings in the same store (PrefsGetString). 游戏内 Console 的设置存在同一处（PrefsGetString）。
+[assembly: InternalsVisibleTo("DebugxLog.Console.Runtime.UI")]
 
 namespace DebugxLog
 {
@@ -102,7 +106,7 @@ namespace DebugxLog
 #endif
         }
 
-        private static string PrefsGetString(string key)
+        internal static string PrefsGetString(string key)
         {
 #if UNITY_EDITOR
             string editorKey = EditorKey(key);
@@ -116,7 +120,7 @@ namespace DebugxLog
 #endif
         }
 
-        private static void PrefsSetString(string key, string value)
+        internal static void PrefsSetString(string key, string value)
         {
 #if UNITY_EDITOR
             UnityEditor.EditorPrefs.SetString(EditorKey(key), value);

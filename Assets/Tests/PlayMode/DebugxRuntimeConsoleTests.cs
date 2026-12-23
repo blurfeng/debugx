@@ -116,8 +116,8 @@ namespace DebugxLog.Tests
         public void SettingsPopup_ShowsTheLogFolder_OnlyWhileRecording()
         {
             Assume.That(!LogOutput.IsRecording, "file output is switched on in this machine's EditorPrefs, so a recording is running");
-            MethodInfo rebuild = typeof(DebugxRuntimeConsole).GetMethod("RebuildSourceList", InstanceFlags);
-            Assert.IsNotNull(rebuild, "DebugxRuntimeConsole.RebuildSourceList not found; update this test after renaming it.");
+            MethodInfo rebuild = typeof(DebugxRuntimeConsole).GetMethod("FillSettings", InstanceFlags);
+            Assert.IsNotNull(rebuild, "DebugxRuntimeConsole.FillSettings not found; update this test after renaming it.");
 
             DebugxProjectSettings settings = DebugxProjectSettings.Instance;
             bool logOutput = settings.logOutput;
@@ -129,16 +129,16 @@ namespace DebugxLog.Tests
             {
                 var console = go.AddComponent<DebugxRuntimeConsole>();
                 var list = new VisualElement();
-                Field("_sourceListContainer", InstanceFlags).SetValue(console, list);
                 LogOutput.DirectoryPath = directory;
 
-                rebuild.Invoke(console, null);
+                rebuild.Invoke(console, new object[] { list });
                 StringAssert.DoesNotContain(Path.GetFileName(directory), list.Q<Label>("log-files-path").text);
                 Assert.IsNull(list.Q<Button>("log-files-copy"));
 
                 settings.logOutput = true;
                 LogOutput.RecordStart();
-                rebuild.Invoke(console, null);
+                list.Clear();
+                rebuild.Invoke(console, new object[] { list });
                 Assert.AreEqual(directory, list.Q<Label>("log-files-path").text);
                 Assert.IsFalse(list.Q<Label>("log-files-path").parseEscapeSequences);
                 Assert.IsNotNull(list.Q<Button>("log-files-copy"));
@@ -210,7 +210,7 @@ namespace DebugxLog.Tests
 
                 var store = new DebugxLogStore(16);
                 Field("_store", InstanceFlags).SetValue(console, store);
-                Call("BuildSearchRow");
+                Call("BuildSearchField");
                 var hint = (Label)Call("BuildSearchHint");
                 void Search(string text)
                 {

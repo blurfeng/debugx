@@ -10,6 +10,9 @@
 # -NoDefine uses projects of their own without DEBUG_X; those files are named <language>-nodefine.
 # -NoDefine 另用一组不定义 DEBUG_X 的工程，文件名在语言后面加 -nodefine。
 #
+# "game" is the in-game Console, taken while playing in the throwaway project; it has one look, so its files are named
+# <version>-game-<screen>-<state>.
+# “game” 是游戏内 Console，在临时工程里进 Play 截；它只有一种外观，文件名是 版本-game-屏幕-状态。
 # Files are named <version>-<view>-<skin>-<language>-<width>x<height>.png. Screens scaled above 100% are not supported:
 # the editor's scale is a preference every Unity on the machine shares.
 # 文件名是 版本-画面-皮肤-语言-宽x高.png。不支持缩放大于 100%：编辑器的缩放是本机所有 Unity 共用的偏好。

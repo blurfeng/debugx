@@ -349,22 +349,36 @@ Once the conditions are met, the overlay auto-creates after the first scene load
 > [!NOTE]
 > The backquote key and three-finger gesture work with both the legacy **Input Manager** and the new **Input System**. If your project only enables the new Input System, the scene needs an `EventSystem` (with an Input System UI Input Module); otherwise the overlay's buttons don't receive clicks.
 
-The overlay's features are largely the same as the editor version (adapted for touch): `Clear`, `Copy`, `Collapse`, `Debugx only`, `Members` member filtering, `Time` timestamps, `Net` network tag (cycles All / Server / Client), `Log / Warning / Error` type filtering with counts, and search (matches highlighted; `.*`, `Aa` and `Stack` next to the search box switch regex, match case and searching stack traces). On desktop, `Ctrl+Click` toggles a row, `Shift+Click` selects a range, `Ctrl/Cmd+C` copies the selection with stack traces (add `Shift` for messages only), and clicking an empty area clears the selection; on touch, a tap selects a single row. With nothing selected, `Copy` copies the newest 200 rows; when there are more, the button briefly shows how many it copied. `Clear` has to be held for one second (guards against accidental clears). In addition, the **Settings** popup provides runtime switches (`Print logs` / `Print member logs` / `Print only`, per-member switches under `Print from` and, to the right of each member, its minimum level `Log+` / `Warn+` / `Error`, directly rewriting real print behavior) and the buffer capacity (`Logs to keep`). Selecting a log shows its message and stack text below (source navigation is not supported at runtime).  
+The overlay works and looks much like the editor version:
+
+- **Toolbar**: `Clear`, `Collapse`, search, `Members`, an icon and a count for each of the three levels (click one to hide or show that level) and `More`. `.*`, `Aa` and `Stack` next to the search box switch regex, match case and searching stack traces. The counts follow the filters and the search. `Clear` has to be **held for one second** (guards against accidental clears); on a quick tap the button says `Hold to clear`.
+- **List**: each row shows its member as a colored tag (instead of `[Debugx][Sig: Name]`) and the network tag as `S` / `C`; what doesn't fit ends in `…`. A mouse click on the member tag shows only that member. A row whose stack trace alone matches the search ends with `In stack`.
+- The **Members** popup picks whose logs are **shown**: check boxes, `All`, `None`, `Only` (just this one) and `Debugx only` (hides plain logs that aren't under a member). Which members are hidden is saved.
+- The **More** popup has `Show time` (the time column), `Network` (All / Server / Client), `Copy latest 200` (copies the newest 200 rows) and `Settings…`.
+- While a filter hides logs, a line under the toolbar says how many; click a chip such as `Only Blur ×` in it to drop that filter. The button that holds the filter turns blue too.
+- The switches in the **Settings** popup **directly rewrite real print behavior**: `Print logs`, `Print member logs`, `Print only` (a single member), per-member switches under `Print from` and, to the right of each member, its lowest level (three icons; the bright ones print, a press goes to the next level). Below them are the buffer capacity, `Logs to keep`, and the folder of the `Log files`.
+- **Detail**: appears once a log is selected, with its time, tags, message and stack trace. `Copy` copies the selected logs, `Hide` closes it, and dragging its header changes its height (saved). Internal calls without a source file are folded into `N more internal calls`, which opens them; stack traces in builds usually have no source files at all, and are then shown whole. Source navigation is not supported at runtime.
+- On desktop, `Ctrl+Click` toggles a row, `Shift+Click` selects a range, `Ctrl/Cmd+C` copies the selection with stack traces (add `Shift` for messages only), and clicking an empty area clears the selection; on touch, a tap selects a single row.
+- A popup closes with `Done` or a press anywhere outside it. That press reaches neither the logs nor the game.
+
+
 ![](Documents/console_ingame_1.png)
 
-**Phones and small screens**
+**Size and position**
 
-- Left of the close button in the top right is **maximize / restore**. Maximized fills the safe area, restored takes 66% of it. Phones start maximized and desktops don't; your choice is saved.
+
+- On desktop, drag the `Debugx` handle in the top left to move the panel and its bottom right corner to resize it (320 × 220 at least). Position and size are saved, and the panel stays on the screen when the resolution changes.
+- Left of the close button in the top right is **maximize / restore**. Maximized fills the safe area; restored takes 66% of it unless you resized it, and no less than 320 × 220 (all of it if that doesn't fit). Phones start maximized and desktops don't; your choice is saved.
 - The floating button and the panel stay inside the **safe area** (clear of notches and rounded corners) and adjust after a rotation or resolution change.
-- On a narrow panel (less than 640 logical units wide, such as a phone) the toolbar keeps only `Clear`, `Copy`, the three counts and `More`; `More` shows the rest, including the search row's `.*`, `Aa` and `Stack`. It is blue while one of its filters (`Debugx only`, `Members`, `Net`) hides logs.
-- On a narrow or short panel (a phone, portrait or landscape) the detail pane shows only while a log is selected; the `X` in its top right closes it.
+- On a narrow panel (less than 640 logical units wide, such as a phone) `Collapse` and the three search options are in `More`, which is blue while a search option or the network filter is on. Below 420 the toolbar takes two rows and `More` reads `•••`; below 400 the rows leave out the time, which the detail has.
+- On a short panel (less than 320 high, such as a phone in landscape) the detail is to the right of the list and takes no height from it.
 - While the panel is closed, the floating button shows how many errors (Error / Exception / Assert, startup ones included) have arrived and turns red; opening the panel resets it.
 - When the list is scrolled up, `+N` at its bottom counts the logs that arrived since it left the bottom and pass the current filter; tap it to go back to the bottom.
 
 <!-- Screenshot placeholder: the in-game runtime overlay on device / in Play mode (toolbar + log list + detail) -->
 
 > [!TIP]
-> The runtime overlay's ring buffer defaults to 4000 entries; change it under **Settings** > `Logs to keep` (applies on Enter).
+> The runtime overlay's ring buffer defaults to 4000 entries; change it under **More > Settings…** > `Logs to keep` (applies on Enter).
 
 #### Opening Mid-Run and Blocking Game Input
 When there is no overlay yet, `DebugxRuntimeConsole.SetVisible(true)` creates it and then shows it, without a restart and whatever `RuntimeConsoleEnabled` says (the setting isn't changed; it only decides whether the overlay is created at startup). **Logs from before it was created were not captured and are not in the overlay**; to see the logs of the startup, have it created at startup with `RuntimeConsoleEnabled`.

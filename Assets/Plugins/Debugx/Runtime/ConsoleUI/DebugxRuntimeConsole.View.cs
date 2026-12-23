@@ -1,19 +1,22 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using System.Text.RegularExpressions;
 using UnityEngine;
 using UnityEngine.UIElements;
 
 namespace DebugxLog.Console.Runtime
 {
     /// <summary>
-    /// Runtime Console — the UIToolkit view. Builds the panel (toolbar + search + list/detail split) with plain runtime
+    /// Runtime Console — the UIToolkit view. Builds the panel (toolbar, notices, list and detail) with plain runtime
     /// controls only (the Editor's Toolbar* controls live in UnityEditor.UIElements and are unavailable here), binds the
     /// shared <see cref="DebugxLogStore"/> rows, and refreshes on demand. Kept in a partial file so the MonoBehaviour
-    /// lifecycle half stays focused.
-    /// 运行时 Console —— UIToolkit 视图。仅用纯运行时控件构建面板（工具栏 + 搜索 + 列表/详情双栏）——Editor 的 Toolbar*
+    /// lifecycle half stays focused. Colors and sizes that a project's own theme must not lose are set here; what only a
+    /// style sheet can reach (text fields, check boxes, scroll bars) is in DebugxRuntimeTheme.tss.
+    /// 运行时 Console —— UIToolkit 视图。仅用纯运行时控件构建面板（工具栏、提示条、列表与详情）——Editor 的 Toolbar*
     /// 控件位于 UnityEditor.UIElements，此处不可用；绑定共享 <see cref="DebugxLogStore"/> 的行并按需刷新。拆到 partial
-    /// 文件让 MonoBehaviour 生命周期那半保持聚焦。
+    /// 文件让 MonoBehaviour 生命周期那半保持聚焦。工程换了自己的主题也不能丢的颜色与尺寸写在代码里；只有样式表够得着的
+    /// （输入框、勾选框、滚动条）写在 DebugxRuntimeTheme.tss 里。
     /// </summary>
     public partial class DebugxRuntimeConsole
     {
@@ -22,22 +25,31 @@ namespace DebugxLog.Console.Runtime
         // 向上回溯来区分行点击与空白区点击（见 OnListPointerDown）。
         private const string RowName = "debugx-row";
 
+        // On everything the Console draws, so the bundled theme can leave the game's own UI alone.
+        // Console 画的东西都在它之下，随包的主题据此不影响游戏自己的界面。
+        private const string UssClass = "debugx-console";
+        private const string ButtonClass = "debugx-button";
+
+        private VisualElement _uiRoot; // holds everything below. 下面这些的容器。
         private VisualElement _openButton;
         private VisualElement _panelRoot;
+        private VisualElement _toolbar, _handle, _handleText, _collapseButton, _spacer, _toolbarBreak, _searchBreak, _countGroup;
+        private Button _memberButton, _moreButton, _maximizeButton, _closeButton;
+        private Button _regexButton, _caseButton, _stackButton;
         private ListView _listView;
-        private Label _detailMessage;
-        private VisualElement _stackContainer;
         private TextField _searchField;
-        private Label _searchHint; // why the search regex is not in use, under the search row. 搜索正则为何没有生效，显示在搜索行下方。
+        private Label _searchPlaceholder;
+        private Label _searchHint; // why the search regex is not in use, under the toolbar. 搜索正则为何没有生效，显示在工具栏下方。
         private SearchError _shownSearchError; // the filter's state the hint was last updated for. 提示上次更新时过滤器的状态。
-        private Button _copyButton; // shows how many rows a capped Copy-all took (see CopySelected). 显示有上限的“复制全部”复制了多少行（见 CopySelected）。
+        private VisualElement _filterNotice;
+        private Label _hiddenLabel;
+        private Button _membersChip, _debugxChip, _netChip; // one per filter; a click drops that filter. 每种过滤一个，点了去掉它。
         // Centered "No results for …" overlay shown over the list when an active search matches nothing.
         // 搜索有内容但无匹配时，覆盖在列表上居中显示的 “No results for …” 提示。
         private Label _noResultsLabel;
 
         private VisualElement _logButton, _warnButton, _errorButton;
         private Label _logCount, _warnCount, _errorCount;
-        private Button _netButton;
 
         // Severity icon set + branding icon, loaded once from Resources. Null when a file is missing → graceful fallback
         // to color-bar rows / colored count text. 严重级别图标集 + 品牌图标，从 Resources 加载一次。文件缺失时为 null →
@@ -49,17 +61,20 @@ namespace DebugxLog.Console.Runtime
         private ScrollView _listScroll;
         private bool _stickToBottom = true; // auto-scroll to newest only while the list is at the bottom. 仅当列表贴底时自动滚到最新。
         private float _lastScrollValue;
-        private bool _showTimestamp = true;  // optional timestamp column (default ON), toggled by the "Time" toolbar toggle. 可选时间戳列（默认开启），由 “Time” 工具栏开关切换。
+        private bool _showTimestamp = true;  // optional timestamp column (default ON), switched in "More". 可选时间戳列（默认开启），在 “More” 里开关。
         private int _selectedIndex = -1;
 
         // Hold-to-clear state: a quick tap on Clear does nothing (guards against accidental clears); holding for
         // HoldToClearMs fills _clearFill 0→100% across the button, then clears. The repeating tick is paused on release.
         // 长按清空状态：轻点 Clear 无效（防误触）；按住 HoldToClearMs 会让 _clearFill 在按钮上 0→100% 填充后清空。松手即暂停重复计时。
+        // A quick tap leaves the hint on the button for a moment, or nobody could read it. 轻点后提示在按钮上多留一会儿，否则来不及看。
         private const long HoldToClearMs = 1000;
+        private const string ClearText = "Clear", HoldText = "Hold to clear";
         private Button _clearButton;
         private VisualElement _clearFill;
         private IVisualElementScheduledItem _clearHoldTick;
         private long _clearHoldStartMs = -1;
+        private IVisualElementScheduledItem _clearHintReset;
 
         // ---------- Build ----------
 
@@ -72,11 +87,17 @@ namespace DebugxLog.Console.Runtime
             // 让点击穿透（空的）根节点到游戏；仅交互子元素捕获输入，故 Console 隐藏时游戏仍接收触摸/点击。父级 Ignore 不影响子元素可拾取。
             root.pickingMode = PickingMode.Ignore;
 
-            _extras.Clear();
+            _uiRoot = new VisualElement { pickingMode = PickingMode.Ignore };
+            _uiRoot.AddToClassList(UssClass);
+            Stretch(_uiRoot);
+            _uiRoot.style.fontSize = DebugxRuntimeConsoleStyle.FontSizeSmall;
+            root.Add(_uiRoot);
+
             _safeRoot = new VisualElement { pickingMode = PickingMode.Ignore };
             _safeRoot.style.position = Position.Absolute;
+            _safeRoot.RegisterCallback<GeometryChangedEvent>(_ => ApplyPlacement());
             _screenSize = default; // apply the safe area to this new element. 让安全区作用到这个新元素上。
-            root.Add(_safeRoot);
+            _uiRoot.Add(_safeRoot);
             UpdateSafeArea();
 
             _openButton = BuildOpenButton();
@@ -84,6 +105,8 @@ namespace DebugxLog.Console.Runtime
 
             _panelRoot = BuildPanel();
             _safeRoot.Add(_panelRoot);
+
+            BuildPopup(_uiRoot);
         }
 
         private VisualElement BuildOpenButton()
@@ -131,79 +154,32 @@ namespace DebugxLog.Console.Runtime
 
         private VisualElement BuildPanel()
         {
-            var panel = new VisualElement();
-            panel.style.position = Position.Absolute; // placed and sized by ApplyMaximized. 位置与大小由 ApplyMaximized 设置。
-            // No fixed minimum width: at phone DPIs the screen can be under 320 logical px wide (the toolbar folds instead).
-            // 不设固定最小宽度：在手机 DPI 下屏幕逻辑宽度可能不足 320（工具栏会收起一部分）。
+            var panel = _panelRoot = new VisualElement();
+            panel.style.position = Position.Absolute; // placed and sized by ApplyPlacement. 位置与大小由 ApplyPlacement 设置。
             panel.style.backgroundColor = DebugxRuntimeConsoleStyle.PanelBg;
             panel.style.flexDirection = FlexDirection.Column;
             panel.style.overflow = Overflow.Hidden; // clip any stray child overflow so nothing spills past the panel/window. 裁剪子元素溢出，杜绝越出面板/窗口。
             SetBorder(panel, DebugxRuntimeConsoleStyle.BorderColor, 1);
 
             panel.Add(BuildToolbar());
-            panel.Add(BuildSearchRow());
+            panel.Add(BuildFilterNotice());
             panel.Add(BuildSearchHint());
 
-            // Manual vertical layout instead of TwoPaneSplitView: the split view's drag handle uses a resize cursor,
-            // which at runtime spams "Runtime cursors other than the default cursor need to be defined using a texture".
-            // List fills the remaining space; the detail/stack pane is a fixed-height bottom strip.
-            // 用手写竖向布局代替 TwoPaneSplitView：分栏的拖拽手柄用 resize 光标，运行时会刷屏 “Runtime cursors ... 需要用贴图定义”。
-            // 列表填充剩余空间；详情/堆栈为固定高度的底栏。
-            VisualElement listPane = BuildListPane();
-            listPane.style.flexGrow = 1;
-
-            var divider = new VisualElement();
-            divider.style.height = 1;
-            divider.style.flexShrink = 0;
-            divider.style.backgroundColor = DebugxRuntimeConsoleStyle.BorderColor;
-
-            VisualElement detailPane = BuildDetailPane();
-            var detailArea = new VisualElement { name = "debugx-detail" };
-            detailArea.style.flexGrow = 0;
-            detailArea.style.flexShrink = 0;
-            detailArea.style.height = Length.Percent(DebugxRuntimeConsoleStyle.DetailPaneHeightPercent);
-            detailArea.Add(detailPane);
-
-            Button closeDetail = BuildCloseButton(ClearListSelection);
-            closeDetail.style.position = Position.Absolute;
-            closeDetail.style.top = 2;
-            closeDetail.style.right = 24; // left of the scrollbar. 在滚动条左侧。
-            detailArea.Add(closeDetail);
-
-            _detailPane = detailArea;
-            _detailDivider = divider;
-            _detailClose = closeDetail;
+            // Manual layout instead of TwoPaneSplitView: the split view's drag handle uses a resize cursor, which at runtime
+            // spams "Runtime cursors other than the default cursor need to be defined using a texture".
+            // 用手写布局代替 TwoPaneSplitView：分栏的拖拽手柄用 resize 光标，运行时会刷屏 “Runtime cursors ... 需要用贴图定义”。
+            _body = new VisualElement();
+            _body.style.flexGrow = 1;
+            _body.style.flexBasis = 0;
+            _body.style.minHeight = 0;
+            _body.Add(BuildListPane());
+            _body.Add(BuildDetailArea());
+            _body.RegisterCallback<GeometryChangedEvent>(_ => ApplyDetailLayout());
             _hasDetail = false;
+            panel.Add(_body);
 
-            panel.Add(listPane);
-            panel.Add(divider);
-            panel.Add(detailArea);
+            panel.Add(BuildResizeCorner());
 
-            // Maximize and close (×) pinned to the panel's top-right corner, above everything but the popups.
-            // 最大化与关闭（×）钉在面板右上角，置于除弹层外的所有内容之上。
-            var corner = new VisualElement();
-            corner.style.position = Position.Absolute;
-            corner.style.top = 2;
-            corner.style.right = 2;
-            corner.style.flexDirection = FlexDirection.Row;
-            corner.Add(BuildMaximizeButton());
-            corner.Add(BuildCloseButton(() => SetPanelVisible(false)));
-            panel.Add(corner);
-            // Their size follows the theme, so the toolbar leaves whatever room they actually take.
-            // 它们的尺寸随主题而定，工具栏按实际占用让出位置。
-            corner.RegisterCallback<GeometryChangedEvent>(evt =>
-            {
-                _cornerWidth = evt.newRect.width;
-                ApplyToolbarLayout();
-            });
-
-            // Filter / source popups overlay the panel (hidden until their toolbar buttons open them). Added last: on a tiny panel
-            // they reach the corner, and pressing a popup's own × must not close the console.
-            // 过滤 / 源头弹层覆盖在面板上（隐藏，直到各自工具栏按钮打开）。最后添加：很小的面板上它们会伸到右上角，点弹层自己的 × 不能把 Console 关掉。
-            panel.Add(BuildMemberPopup());
-            panel.Add(BuildSourcePopup());
-
-            _panelRoot = panel;
             ApplyMaximized();
             panel.RegisterCallback<GeometryChangedEvent>(OnPanelGeometryChanged);
             return panel;
@@ -211,188 +187,181 @@ namespace DebugxLog.Console.Runtime
 
         private VisualElement BuildToolbar()
         {
-            var bar = new VisualElement();
-            bar.style.flexDirection = FlexDirection.Row;
-            bar.style.flexWrap = Wrap.Wrap; // wrap to a new line instead of overflowing the panel at narrow widths. 窄宽时换行而非溢出面板。
-            bar.style.alignItems = Align.Center;
-            bar.style.backgroundColor = DebugxRuntimeConsoleStyle.ToolbarBg;
-            bar.style.paddingLeft = 4;
-            bar.style.paddingRight = 4;
-            bar.style.paddingTop = 2;
-            bar.style.paddingBottom = 2;
+            _toolbar = new VisualElement { name = "debugx-toolbar" };
+            _toolbar.style.flexDirection = FlexDirection.Row;
+            _toolbar.style.flexWrap = Wrap.Wrap; // the rows are broken by ApplyToolbarLayout. 在哪里换行由 ApplyToolbarLayout 决定。
+            _toolbar.style.alignItems = Align.Center;
+            _toolbar.style.flexShrink = 0;
+            _toolbar.style.backgroundColor = DebugxRuntimeConsoleStyle.ToolbarBg;
+            _toolbar.style.paddingLeft = 1;
+            _toolbar.style.paddingRight = 1;
+            _toolbar.style.paddingTop = 1;
+            _toolbar.style.paddingBottom = 1;
 
-            var title = new Label("Debugx Console");
-            title.style.color = DebugxRuntimeConsoleStyle.TextColor;
-            title.style.unityFontStyleAndWeight = FontStyle.Bold;
-            title.style.marginRight = 8;
-            bar.Add(title);
-            _toolbarTitle = title;
+            _toolbar.Add(BuildMoveHandle());
+            _toolbar.Add(BuildClearButton());
 
-            bar.Add(BuildClearButton());
+            Button collapse = MakeButton("Collapse", () => SetCollapse(_store.CollapseMode == LogCollapser.Mode.Off));
+            _toolbar.Add(_collapseButton = collapse);
 
-            // Copy the selected entries (message + stack) to the system clipboard (see CopySelected). GUIUtility.systemCopyBuffer
-            // works at runtime.
-            // 复制选中条目（消息 + 堆栈）到系统剪贴板（见 CopySelected）。GUIUtility.systemCopyBuffer 在运行时可用。
-            _copyButton = new Button(CopySelected) { text = "Copy" };
-            StyleToolbarButton(_copyButton);
-            bar.Add(_copyButton);
+            BuildSearchField();
+            _memberButton = MakeButton("Members", () => OpenPopup(PopupKind.Members));
+            _toolbar.Add(_memberButton);
 
-            // The counts wrap as one group; ApplyToolbarLayout moves it before "More" on a narrow panel.
-            // 计数作为一组换行；窄面板上 ApplyToolbarLayout 把它移到 “More” 之前。
             _countGroup = new VisualElement();
             _countGroup.style.flexDirection = FlexDirection.Row;
-            bar.Add(_countGroup);
-
-            _moreButton = new Button(ToggleMore) { name = "debugx-more", text = "More" };
-            StyleToolbarButton(_moreButton);
-            Show(_moreButton, false);
-            bar.Add(_moreButton);
-
-            void AddExtra(VisualElement element)
-            {
-                bar.Add(element);
-                _extras.Add(element);
-            }
-
-            // Capture the toggle to sync its initial checkbox to the persisted/default state (see LoadViewPrefs); without
-            // this, BuildCheckToggle starts unchecked regardless of _store.CollapseMode. 捕获 Toggle 以把初始勾选同步到
-            // 持久化/默认状态（见 LoadViewPrefs）；否则 BuildCheckToggle 一律起始未勾，无视 _store.CollapseMode。
-            AddExtra(BuildCheckToggle("Collapse", out var collapseToggle, evt =>
-            {
-                _store.CollapseMode = evt.newValue ? LogCollapser.Mode.ByMemberAndMessage : LogCollapser.Mode.Off;
-                ForceRefresh();
-            }));
-            collapseToggle.SetValueWithoutNotify(_store.CollapseMode != LogCollapser.Mode.Off);
-
-            AddExtra(BuildCheckToggle("Debugx only", out var debugxOnlyToggle, evt =>
-            {
-                _criteria.OnlyDebugx = evt.newValue;
-                OnCriteriaChanged();
-            }));
-            debugxOnlyToggle.SetValueWithoutNotify(_criteria.OnlyDebugx);
-
-            // Member (Debugx category) filter — opens a custom popup (BuildMemberPopup, added to the panel). 成员（Debugx 分类）过滤——打开自建弹层（BuildMemberPopup，挂在面板上）。
-            AddExtra(BuildMemberButton());
-
-            // Runtime SOURCE switches (B8) — a separate popup; these change actual printing, not just the view. 运行时源头开关（B8）——独立弹层；改的是真实打印，非视图过滤。
-            AddExtra(BuildSourceButton());
-
-            // No flex spacer here: with flexWrap the toolbar items simply flow left-to-right and wrap; a growing spacer
-            // would shove the right-hand group onto its own line with a large gap. 不放弹性占位：换行布局下让条目自左向右排并换行；撑开占位会把右侧组挤到独立一行、留大空隙。
-
-            // Optional timestamp column (display-only toggle; rebind the visible rows, no filter change).
-            // 可选时间戳列（纯显示开关；重绑可见行，不改过滤）。
-            // Initialize the checkbox to the field default (ON) without firing the callback, so the toggle state matches
-            // the already-shown timestamp column. 用字段默认值（开启）初始化勾选框且不触发回调，使勾选状态与已显示的时间戳列一致。
-            AddExtra(BuildCheckToggle("Time", out var timeToggle, evt =>
-            {
-                _showTimestamp = evt.newValue;
-                _listView.RefreshItems();
-            }));
-            timeToggle.SetValueWithoutNotify(_showTimestamp);
-
-            // Net-tag filter (B7): a compact cycle button All -> Server -> Client. netTag 过滤（B7）：紧凑的循环按钮 全部→Server→Client。
-            _netButton = new Button(CycleNetTag) { text = "Net: All" };
-            StyleToolbarButton(_netButton);
-            UpdateNetButtonText(); // reflect the persisted/default net-tag mode. 反映持久化/默认的网络标签模式。
-            AddExtra(_netButton);
-
-            _logButton = BuildCountButton(_iconLog, DebugxRuntimeConsoleStyle.LogColor, out _logCount, () =>
-            {
-                _criteria.ShowLog = !_criteria.ShowLog;
-                UpdateCountButtonStates();
-                OnCriteriaChanged();
-            });
-            _warnButton = BuildCountButton(_iconWarn, DebugxRuntimeConsoleStyle.WarnColor, out _warnCount, () =>
-            {
-                _criteria.ShowWarning = !_criteria.ShowWarning;
-                UpdateCountButtonStates();
-                OnCriteriaChanged();
-            });
-            _errorButton = BuildCountButton(_iconError, DebugxRuntimeConsoleStyle.ErrorColor, out _errorCount, () =>
-            {
-                _criteria.ShowError = !_criteria.ShowError;
-                UpdateCountButtonStates();
-                OnCriteriaChanged();
-            });
+            _countGroup.style.flexShrink = 0;
+            _logButton = BuildCountButton(_iconLog, DebugxRuntimeConsoleStyle.LogColor, out _logCount, () => _criteria.ShowLog = !_criteria.ShowLog);
+            _warnButton = BuildCountButton(_iconWarn, DebugxRuntimeConsoleStyle.WarnColor, out _warnCount, () => _criteria.ShowWarning = !_criteria.ShowWarning);
+            _errorButton = BuildCountButton(_iconError, DebugxRuntimeConsoleStyle.ErrorColor, out _errorCount, () => _criteria.ShowError = !_criteria.ShowError);
             _countGroup.Add(_logButton);
             _countGroup.Add(_warnButton);
             _countGroup.Add(_errorButton);
-            _countGroup.BringToFront();
+            _toolbar.Add(_countGroup);
 
-            return bar;
+            _moreButton = MakeButton("More", ToggleMore, "debugx-more");
+            _toolbar.Add(_moreButton);
+            _toolbar.Add(_spacer = new VisualElement { pickingMode = PickingMode.Ignore });
+            _spacer.style.flexGrow = 1;
+            _toolbar.Add(_maximizeButton = BuildMaximizeButton());
+
+            _closeButton = MakeButton("\u00d7", () => SetPanelVisible(false), "debugx-close"); // ×
+            _closeButton.style.color = DebugxRuntimeConsoleStyle.CloseColor;
+            _closeButton.style.fontSize = 18;
+            _closeButton.style.paddingLeft = _closeButton.style.paddingRight = 0;
+            _toolbar.Add(_closeButton);
+
+            _toolbar.Add(_toolbarBreak = BuildBreak());
+            _toolbar.Add(_searchBreak = BuildBreak());
+
+            // Any of them getting wider or narrower may change which row the search box fits on.
+            // 其中任何一个变宽变窄，都可能改变搜索框放在哪一行。
+            foreach (VisualElement child in _toolbar.Children())
+                child.RegisterCallback<GeometryChangedEvent>(_ => ApplyToolbarLayout());
+            return _toolbar;
         }
 
-        private VisualElement BuildSearchRow()
+        // What comes after it in a wrapping row starts a new line. 在可换行的一行里，它后面的内容另起一行。
+        private static VisualElement BuildBreak()
         {
-            var container = new VisualElement();
-            container.style.flexDirection = FlexDirection.Row;
-            container.style.alignItems = Align.Center;
-            container.style.paddingLeft = 4;
-            container.style.paddingRight = 4;
-            container.style.paddingTop = 2;
-            container.style.paddingBottom = 2;
-            container.style.overflow = Overflow.Hidden; // never let the field push past the panel width. 不让输入框撑破面板宽度。
+            var line = new VisualElement { pickingMode = PickingMode.Ignore };
+            line.style.width = Length.Percent(100);
+            line.style.height = 0;
+            return line;
+        }
 
-            var label = new Label("Search");
-            label.style.color = DebugxRuntimeConsoleStyle.TextColor;
-            label.style.fontSize = DebugxRuntimeConsoleStyle.FontSizeSmall;
-            label.style.flexShrink = 0;
-            label.style.marginRight = 6;
-            container.Add(label);
+        private void SetCollapse(bool on)
+        {
+            _store.CollapseMode = on ? LogCollapser.Mode.ByMemberAndMessage : LogCollapser.Mode.Off;
+            UpdateButtonStates();
+            ForceRefresh();
+        }
 
-            _searchField = new TextField();
+        private void BuildSearchField()
+        {
+            _searchField = new TextField { name = "debugx-search" };
             // A panel rebuilt after the GameObject was re-enabled (see OnDisable) shows the search still in effect.
             // GameObject 重新启用后重建的面板（见 OnDisable）要显示仍在生效的搜索词。
             _searchField.SetValueWithoutNotify(_criteria.Search.Text ?? string.Empty);
             _searchField.style.flexGrow = 1;
             _searchField.style.flexShrink = 1;
-            _searchField.style.minWidth = 40; // shrink instead of overflowing on narrow panels. 窄面板时收缩而非溢出。
+            // Narrower than SearchMinWidth, so that "Hold to clear" has room to grow into. 比 SearchMinWidth 窄，给变长的 “Hold to clear” 留出余地。
+            _searchField.style.minWidth = _searchField.style.flexBasis = 30;
+            SetMargin(_searchField, 2);
             _searchField.RegisterValueChangedCallback(evt =>
             {
                 _criteria.Search.Text = evt.newValue;
                 OnCriteriaChanged();
             });
-            container.Add(_searchField);
 
-            // Regex, match case, search stack traces; dimmed while off, like the count buttons.
-            // 正则、区分大小写、搜索堆栈；关闭时变暗，与计数按钮一致。
-            void AddOption(Button option)
-            {
-                container.Add(option);
-                _extras.Add(option);
-            }
+            // TextField has no placeholder of its own in 2022.3. 2022.3 的 TextField 没有自带的占位文字。
+            _searchPlaceholder = new Label("Search") { pickingMode = PickingMode.Ignore };
+            Stretch(_searchPlaceholder);
+            _searchPlaceholder.style.paddingLeft = 7;
+            _searchPlaceholder.style.unityTextAlign = TextAnchor.MiddleLeft;
+            _searchPlaceholder.style.color = DebugxRuntimeConsoleStyle.PlaceholderColor;
+            _searchField.Add(_searchPlaceholder);
 
-            AddOption(BuildSearchOption(".*", () => _criteria.Search.UseRegex, on => _criteria.Search.UseRegex = on));
-            AddOption(BuildSearchOption("Aa", () => _criteria.Search.CaseSensitive, on => _criteria.Search.CaseSensitive = on));
-            AddOption(BuildSearchOption("Stack", () => _criteria.Search.SearchStackTrace, on => _criteria.Search.SearchStackTrace = on));
-            return container;
+            _regexButton = MakeButton(".*", () => SetSearchOption(() => _criteria.Search.UseRegex = !_criteria.Search.UseRegex));
+            _caseButton = MakeButton("Aa", () => SetSearchOption(() => _criteria.Search.CaseSensitive = !_criteria.Search.CaseSensitive));
+            _stackButton = MakeButton("Stack", () => SetSearchOption(() => _criteria.Search.SearchStackTrace = !_criteria.Search.SearchStackTrace));
+            foreach (VisualElement element in new VisualElement[] { _searchField, _regexButton, _caseButton, _stackButton })
+                _toolbar?.Add(element);
         }
 
-        private Button BuildSearchOption(string text, Func<bool> get, Action<bool> set)
+        private void SetSearchOption(Action change)
         {
-            var btn = new Button { text = text };
-            StyleToolbarButton(btn);
-            btn.style.flexShrink = 0; // the field gives way instead. 由输入框让出宽度。
-            SetActiveOpacity(btn, get());
-            btn.clicked += () =>
-            {
-                set(!get());
-                SetActiveOpacity(btn, get());
-                OnCriteriaChanged();
-            };
-            return btn;
+            change();
+            OnCriteriaChanged();
+        }
+
+        // ---------- Notices 提示条 ----------
+
+        // Says how many logs the member, Debugx-only and network filters hide. The search and the level switches need no notice:
+        // they are always in view.
+        // 说明成员、只看 Debugx、网络三种过滤藏了多少日志。搜索与级别开关一直看得见，不用提示。
+        private VisualElement BuildFilterNotice()
+        {
+            _filterNotice = new VisualElement { name = "debugx-filter-notice" };
+            _filterNotice.style.flexDirection = FlexDirection.Row;
+            _filterNotice.style.flexWrap = Wrap.Wrap;
+            _filterNotice.style.alignItems = Align.Center;
+            _filterNotice.style.flexShrink = 0;
+            _filterNotice.style.paddingLeft = 4;
+            _filterNotice.style.backgroundColor = DebugxRuntimeConsoleStyle.FilterNoticeBg;
+            Show(_filterNotice, false);
+
+            _hiddenLabel = new Label();
+            _hiddenLabel.style.color = DebugxRuntimeConsoleStyle.FilterNoticeText;
+            _hiddenLabel.style.marginLeft = _hiddenLabel.style.marginRight = 4;
+            _filterNotice.Add(_hiddenLabel);
+
+            _filterNotice.Add(_membersChip = MakeChip(ShowAllMembers));
+            _filterNotice.Add(_debugxChip = MakeChip(() => SetDebugxOnly(false)));
+            _filterNotice.Add(_netChip = MakeChip(() => SetNetTag(NetTagFilterMode.All)));
+            _debugxChip.text = "Debugx only \u00d7";
+            return _filterNotice;
+        }
+
+        private Button MakeChip(Action drop)
+        {
+            Button chip = MakeButton(null, drop);
+            chip.RemoveFromClassList(ButtonClass); // stays low on phones too: rows matter there. 手机上也保持矮：那里行数要紧。
+            chip.style.height = DebugxRuntimeConsoleStyle.ButtonHeight;
+            chip.enableRichText = false; // may hold a member's name. 里面可能有成员名。
+            chip.style.backgroundColor = Color.clear;
+            chip.style.color = DebugxRuntimeConsoleStyle.FilterNoticeText;
+            chip.style.maxWidth = 200;
+            chip.style.overflow = Overflow.Hidden;
+            chip.style.textOverflow = TextOverflow.Ellipsis;
+            SetBorder(chip, DebugxRuntimeConsoleStyle.FilterNoticeText, 1);
+            return chip;
+        }
+
+        private void UpdateFilterNotice()
+        {
+            SeverityCounts hidden = _store.Hidden;
+            Show(_filterNotice, hidden.Total > 0);
+            if (hidden.Total == 0) return;
+            _hiddenLabel.text = hidden.Error > 0 ? $"{hidden.Total} hidden, {hidden.Error} errors" : $"{hidden.Total} hidden";
+            bool members = MemberFilterActive();
+            Show(_membersChip, members);
+            if (members) _membersChip.text = MembersChipText() + " \u00d7";
+            Show(_debugxChip, _criteria.OnlyDebugx);
+            Show(_netChip, _criteria.NetTagMode != NetTagFilterMode.All);
+            _netChip.text = _criteria.NetTagMode + " \u00d7";
         }
 
         private VisualElement BuildSearchHint()
         {
             _searchHint = new Label { enableRichText = false, parseEscapeSequences = false }; // quotes the regex. 会引用正则原文。
-            _searchHint.style.color = DebugxRuntimeConsoleStyle.ErrorColor;
-            _searchHint.style.fontSize = DebugxRuntimeConsoleStyle.FontSizeSmall;
+            SetMargin(_searchHint, 0);
+            _searchHint.style.backgroundColor = DebugxRuntimeConsoleStyle.ErrorNoticeBg;
+            _searchHint.style.color = DebugxRuntimeConsoleStyle.ErrorNoticeText;
             _searchHint.style.whiteSpace = WhiteSpace.Normal;
             _searchHint.style.flexShrink = 0;
-            _searchHint.style.paddingLeft = 4;
-            _searchHint.style.paddingRight = 4;
+            _searchHint.style.paddingLeft = _searchHint.style.paddingRight = 8;
+            _searchHint.style.paddingTop = _searchHint.style.paddingBottom = 4;
             return _searchHint;
         }
 
@@ -404,10 +373,11 @@ namespace DebugxLog.Console.Runtime
             _searchHint.text = _shownSearchError == SearchError.InvalidRegex
                 ? $"Invalid regex, searching as plain text: {filter.InvalidRegexMessage}"
                 : "This regex is too slow, searching as plain text.";
-            _searchHint.style.display = ok ? DisplayStyle.None : DisplayStyle.Flex;
+            Show(_searchHint, !ok);
             _searchField.Q(TextField.textInputUssName).style.color = ok
                 ? new StyleColor(StyleKeyword.Null)
                 : DebugxRuntimeConsoleStyle.ErrorColor;
+            Show(_searchPlaceholder, _criteria.Search.IsEmpty);
         }
 
         // ---------- List pane ----------
@@ -441,14 +411,13 @@ namespace DebugxLog.Console.Runtime
             // 容器承载列表 + 居中的 “No results” 提示（见 UpdateNoResultsLabel）。PickingMode.Ignore 让点击穿透到列表自身的空白区取消选中逻辑。
             var wrapper = new VisualElement();
             wrapper.style.flexGrow = 1;
+            wrapper.style.flexBasis = 0;
+            wrapper.style.minWidth = wrapper.style.minHeight = 0;
             wrapper.Add(_listView);
 
             _noResultsLabel = new Label { enableRichText = false, parseEscapeSequences = false, pickingMode = PickingMode.Ignore };
-            _noResultsLabel.style.position = Position.Absolute;
-            _noResultsLabel.style.left = 0;
-            _noResultsLabel.style.right = 0;
-            _noResultsLabel.style.top = 0;
-            _noResultsLabel.style.bottom = 0;
+            Stretch(_noResultsLabel);
+            _noResultsLabel.style.whiteSpace = WhiteSpace.Normal;
             _noResultsLabel.style.unityTextAlign = TextAnchor.MiddleCenter;
             _noResultsLabel.style.color = DebugxRuntimeConsoleStyle.HintColor;
             _noResultsLabel.style.fontSize = ConsoleListUtil.NoResultsFontSize;
@@ -459,6 +428,26 @@ namespace DebugxLog.Console.Runtime
             return wrapper;
         }
 
+        // The parts of a list row, found once: rows are bound again at every refresh. 列表行的各部分，只找一次：每次刷新都会重新绑定各行。
+        private sealed class RowParts
+        {
+            public VisualElement Bar;
+            public Image Icon;
+            public Label Time, Message, InStack, Badge;
+            public LogTags Tags;
+
+            // What the row shows now. 这一行现在显示的内容。
+            public DebugxLogEntry Entry;
+            public int Count, Look;
+            public bool Selected;
+        }
+
+        // Changes with whatever affects how a log looks in its row besides the log itself: the search, the time column.
+        // 除日志本身外，凡是影响它在行里样子的东西变了就加一：搜索、时间列。
+        private int _rowLook;
+
+        private readonly HashSet<int> _selectedRows = new HashSet<int>();
+
         private VisualElement MakeRow()
         {
             var row = new VisualElement { name = RowName }; // tagged so OnListPointerDown can distinguish row vs empty clicks. 打标签，供 OnListPointerDown 区分行/空白点击。
@@ -466,190 +455,217 @@ namespace DebugxLog.Console.Runtime
             row.style.alignItems = Align.Center;
             row.style.paddingLeft = 4;
             row.style.paddingRight = 4;
+            var parts = new RowParts { Look = -1 };
+            row.userData = parts;
 
             // Severity indicator: an info/warning/error icon when the icon set loaded, else a thin color bar fallback
-            // (runtime fonts may lack symbol glyphs, and the icons ship as Resources). Both are built; BindRow shows one.
-            // 严重级别指示：图标集已加载时用 info/warning/error 图标，否则回退为细色条（运行时字体可能缺符号字形，图标随
-            // Resources 分发）。两者都构建，由 BindRow 择一显示。
-            var sev = new VisualElement { name = "sevbar" };
-            sev.style.width = DebugxRuntimeConsoleStyle.SeverityBarWidth;
-            sev.style.flexShrink = 0;
-            sev.style.marginRight = 6;
-            sev.style.alignSelf = Align.Stretch;
-            sev.style.display = _useIconRows ? DisplayStyle.None : DisplayStyle.Flex;
+            // (runtime fonts may lack symbol glyphs, and the icons ship as Resources).
+            // 严重级别指示：图标集已加载时用 info/warning/error 图标，否则回退为细色条（运行时字体可能缺符号字形，图标随 Resources 分发）。
+            if (_useIconRows)
+            {
+                row.Add(parts.Icon = MakeIcon(null, DebugxRuntimeConsoleStyle.RowIconSize, DebugxRuntimeConsoleStyle.RowIconMarginRight));
+            }
+            else
+            {
+                parts.Bar = new VisualElement();
+                parts.Bar.style.width = DebugxRuntimeConsoleStyle.SeverityBarWidth;
+                parts.Bar.style.flexShrink = 0;
+                parts.Bar.style.marginRight = 6;
+                parts.Bar.style.alignSelf = Align.Stretch;
+                row.Add(parts.Bar);
+            }
 
-            var sevIcon = new Image { name = "sevicon", scaleMode = ScaleMode.ScaleToFit };
-            sevIcon.style.width = DebugxRuntimeConsoleStyle.RowIconSize;
-            sevIcon.style.height = DebugxRuntimeConsoleStyle.RowIconSize;
-            sevIcon.style.marginRight = DebugxRuntimeConsoleStyle.RowIconMarginRight;
-            sevIcon.style.flexShrink = 0;
-            sevIcon.style.display = _useIconRows ? DisplayStyle.Flex : DisplayStyle.None;
+            // Optional timestamp column, switched in "More". 可选时间戳列，在 “More” 里开关。
+            parts.Time = new Label { name = "time" };
+            parts.Time.style.width = DebugxRuntimeConsoleStyle.TimestampWidth;
+            parts.Time.style.flexShrink = 0;
+            parts.Time.style.unityTextAlign = TextAnchor.MiddleLeft;
+            row.Add(parts.Time);
 
-            // Optional timestamp column, shown/hidden per BindRow by the "Time" toggle. 可选时间戳列，由 BindRow 按 “Time” 开关显隐。
-            var time = new Label { name = "time" };
-            time.style.width = DebugxRuntimeConsoleStyle.TimestampWidth;
-            time.style.flexShrink = 0;
-            time.style.color = DebugxRuntimeConsoleStyle.TimestampColor;
-            time.style.fontSize = DebugxRuntimeConsoleStyle.FontSizeSmall;
-            time.style.unityTextAlign = TextAnchor.MiddleLeft;
-            time.style.display = DisplayStyle.None;
-
-            // Net tag badge (S/C), shown only when the entry carries a Server/Client tag. 网络标签徽标（S/C），仅当条目带 Server/Client 标签时显示。
-            var net = new Label { name = "net" };
-            net.style.flexShrink = 0;
-            net.style.minWidth = 16;
-            net.style.marginRight = 4;
-            net.style.unityTextAlign = TextAnchor.MiddleCenter;
-            net.style.unityFontStyleAndWeight = FontStyle.Bold;
-            net.style.display = DisplayStyle.None;
+            row.Add(parts.Tags = new LogTags(this, () => parts.Entry));
 
             // Log text is shown as is: by default a Label on 2022.3 turns the "\n" and "\t" in "C:\new\temp" into line breaks and tabs.
             // 日志原样显示：2022.3 的 Label 默认会把 "C:\new\temp" 里的 "\n"、"\t" 变成换行和制表符。
-            var msg = new Label { name = "msg", enableRichText = true, parseEscapeSequences = false };
-            msg.style.flexGrow = 1;
-            msg.style.overflow = Overflow.Hidden;
-            msg.style.whiteSpace = WhiteSpace.NoWrap;
-            msg.style.color = DebugxRuntimeConsoleStyle.TextColor;
-            msg.style.unityTextAlign = TextAnchor.MiddleLeft;
+            parts.Message = new Label { name = "msg", enableRichText = true, parseEscapeSequences = false };
+            parts.Message.style.flexGrow = 1;
+            parts.Message.style.flexShrink = 1;
+            parts.Message.style.flexBasis = 0;
+            parts.Message.style.minWidth = 0;
+            parts.Message.style.overflow = Overflow.Hidden;
+            parts.Message.style.textOverflow = TextOverflow.Ellipsis;
+            parts.Message.style.whiteSpace = WhiteSpace.NoWrap;
+            parts.Message.style.unityTextAlign = TextAnchor.MiddleLeft;
+            row.Add(parts.Message);
 
-            var badge = new Label { name = "badge" };
+            // Only the stack trace matches the search, so nothing in the row is marked. 只有堆栈命中搜索，行里没有可标记的地方。
+            parts.InStack = MakeTag("in-stack");
+            parts.InStack.text = "In stack";
+            parts.InStack.style.marginRight = 0;
+            parts.InStack.style.marginLeft = 4;
+            row.Add(parts.InStack);
+
+            // Rounded pill behind the collapse count, matching the Editor Console. The row is Center-aligned, so the badge hugs
+            // its text vertically. 折叠计数后的圆角药丸，与 Editor 版一致。行是 Center 对齐，故徽标按文字高度收缩。
+            Label badge = parts.Badge = new Label { name = "badge" };
             badge.style.flexShrink = 0;
             badge.style.minWidth = 22;
+            badge.style.marginLeft = 4;
             badge.style.unityTextAlign = TextAnchor.MiddleCenter;
             badge.style.unityFontStyleAndWeight = FontStyle.Bold;
             badge.style.color = DebugxRuntimeConsoleStyle.TextColor;
-            // Rounded pill background behind the collapse count, matching the Editor Console. The row is Center-aligned,
-            // so the badge hugs its text vertically and reads as a small pill rather than a full-height bar.
-            // 折叠计数后的圆角药丸背景，与 Editor 版一致。行是 Center 对齐，故徽标按文字高度收缩，呈小药丸而非撑满整行的竖条。
             badge.style.backgroundColor = DebugxRuntimeConsoleStyle.BadgeBgColor;
-            badge.style.paddingLeft = DebugxRuntimeConsoleStyle.BadgePaddingH;
-            badge.style.paddingRight = DebugxRuntimeConsoleStyle.BadgePaddingH;
-            badge.style.paddingTop = DebugxRuntimeConsoleStyle.BadgePaddingV;
-            badge.style.paddingBottom = DebugxRuntimeConsoleStyle.BadgePaddingV;
-            badge.style.borderTopLeftRadius = DebugxRuntimeConsoleStyle.BadgeCornerRadius;
-            badge.style.borderTopRightRadius = DebugxRuntimeConsoleStyle.BadgeCornerRadius;
-            badge.style.borderBottomLeftRadius = DebugxRuntimeConsoleStyle.BadgeCornerRadius;
-            badge.style.borderBottomRightRadius = DebugxRuntimeConsoleStyle.BadgeCornerRadius;
-
-            row.Add(sev);
-            row.Add(sevIcon);
-            row.Add(time);
-            row.Add(net);
-            row.Add(msg);
+            badge.style.paddingLeft = badge.style.paddingRight = DebugxRuntimeConsoleStyle.BadgePaddingH;
+            badge.style.paddingTop = badge.style.paddingBottom = DebugxRuntimeConsoleStyle.BadgePaddingV;
+            SetRadius(badge, DebugxRuntimeConsoleStyle.BadgeCornerRadius);
             row.Add(badge);
             return row;
         }
+
+        private bool TimeColumn => _showTimestamp && !(_panelWidth < DebugxRuntimeConsoleStyle.TimeColumnWidth);
 
         private void BindRow(VisualElement element, int index)
         {
             if (index < 0 || index >= _rows.Count) return;
             CollapsedRow row = _rows[index];
             DebugxLogEntry e = row.Entry;
+            var parts = (RowParts)element.userData;
+            bool selected = _selectedRows.Contains(index);
+            // Most rows show what they already did. 大多数行显示的内容没有变。
+            if (parts.Entry == e && parts.Count == row.Count && parts.Selected == selected && parts.Look == _rowLook) return;
+            parts.Entry = e;
+            parts.Count = row.Count;
+            parts.Selected = selected;
+            parts.Look = _rowLook;
 
-            if (_useIconRows)
-                element.Q<Image>("sevicon").image = SeverityIcon(e.LogType);
-            else
-                element.Q<VisualElement>("sevbar").style.backgroundColor = SeverityColor(e.LogType);
+            if (_useIconRows) parts.Icon.image = SeverityIcon(e.LogType);
+            else parts.Bar.style.backgroundColor = SeverityColor(e.LogType);
 
-            var time = element.Q<Label>("time");
-            if (_showTimestamp)
+            Color secondary = selected ? DebugxRuntimeConsoleStyle.SelectedSecondaryText : DebugxRuntimeConsoleStyle.HintColor;
+            bool time = TimeColumn;
+            Show(parts.Time, time);
+            if (time)
             {
-                time.text = ConsoleTextUtil.FormatTime(e.Timestamp);
-                time.style.display = DisplayStyle.Flex;
-            }
-            else
-            {
-                time.style.display = DisplayStyle.None;
-            }
-
-            var net = element.Q<Label>("net");
-            if (e.NetTag != NetTag.None)
-            {
-                net.text = e.NetTag == NetTag.Server ? "S" : "C";
-                net.style.color = e.NetTag == NetTag.Server
-                    ? DebugxRuntimeConsoleStyle.NetServerColor
-                    : DebugxRuntimeConsoleStyle.NetClientColor;
-                net.style.display = DisplayStyle.Flex;
-            }
-            else
-            {
-                net.style.display = DisplayStyle.None;
+                parts.Time.text = ConsoleTextUtil.FormatTime(e.Timestamp);
+                parts.Time.style.color = secondary;
             }
 
-            element.Q<Label>("msg").text = ApplySearchHighlight(ConsoleListUtil.RowText(e.RichText));
+            string shown = ConsoleListUtil.RowText(ConsoleTextUtil.ShownText(e, true, time, true, ConsoleTextUtil.RowTextMaxLength));
+            // White on blue, whatever color the member has. 选中时蓝底白字，不论成员是什么颜色。
+            if (selected) shown = s_colorTags.Replace(shown, string.Empty);
+            string marked = ApplySearchHighlight(shown);
+            parts.Message.text = marked;
+            parts.Message.style.color = selected ? Color.white : DebugxRuntimeConsoleStyle.TextColor;
 
-            var badge = element.Q<Label>("badge");
-            if (row.Count > 1)
+            bool searching = !_criteria.Search.IsEmpty && ReferenceEquals(marked, shown);
+            bool inTag = searching && HasMemberTag(e)
+                && ConsoleListUtil.FindHits(MemberName(e), _store.Filter, s_hitStarts, s_hitLengths) != null;
+            parts.Tags.Bind(e, inTag);
+            bool inStack = searching && !inTag && _store.Filter.FoundOnlyInStack(e);
+            Show(parts.InStack, inStack);
+            if (inStack)
             {
-                badge.text = ConsoleListUtil.CountText(row.Count);
-                badge.style.display = DisplayStyle.Flex;
+                parts.InStack.style.color = secondary;
+                SetBorder(parts.InStack, secondary, 1);
             }
-            else
+
+            Show(parts.Badge, row.Count > 1);
+            if (row.Count > 1) parts.Badge.text = ConsoleListUtil.CountText(row.Count);
+        }
+
+        private static readonly Regex s_colorTags =
+            new Regex("</?color(?:=[^>]*)?>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        // ---------- Tags 标签 ----------
+
+        private static bool HasMemberTag(DebugxLogEntry e) =>
+            e.Category == LogEntryCategory.Member || e.Category == LogEntryCategory.Admin;
+
+        // A signature may hold rich-text tags. 签名里可能有富文本标签。
+        private static string MemberName(DebugxLogEntry e) =>
+            string.IsNullOrEmpty(e.MemberSignature) ? "Member" : ConsoleTextUtil.StripRichText(e.MemberSignature);
+
+        // The member and net tags of a log, in its row and in the detail pane. 一条日志的成员与网络标签，用在列表行与详情里。
+        private sealed class LogTags : VisualElement
+        {
+            private readonly Label _member = MakeTag("member-tag"), _net = MakeTag("net-tag");
+            // What the member tag was last colored for. 成员标签上次按什么上色。
+            private (string Signature, string Color, bool Hit) _shown;
+
+            // The tags of the entry that entry() gives at the time of a click. 标签属于点击那一刻 entry() 给出的条目。
+            public LogTags(DebugxRuntimeConsole console, Func<DebugxLogEntry> entry)
             {
-                badge.style.display = DisplayStyle.None;
+                name = "tags";
+                pickingMode = PickingMode.Ignore;
+                style.flexDirection = FlexDirection.Row;
+                style.flexShrink = 1;
+                style.maxWidth = Length.Percent(60);
+                _member.style.maxWidth = DebugxRuntimeConsoleStyle.TagMaxWidth;
+                _member.style.flexShrink = 1;
+                _member.style.minWidth = 0;
+                _net.pickingMode = PickingMode.Ignore;
+                // A mouse click shows only the tag's member, as in the Editor Console. Not for fingers: they can't aim at
+                // something this small, and a scroll may start on it.
+                // 鼠标单击只看该成员，与 Editor 版一致。手指不算：这么小的东西点不准，滚动也可能从它上面开始。
+                _member.RegisterCallback<PointerDownEvent>(evt =>
+                {
+                    if (evt.pointerType != UnityEngine.UIElements.PointerType.mouse || evt.button != 0
+                        || evt.ctrlKey || evt.commandKey || evt.shiftKey) return;
+                    evt.StopPropagation(); // the row isn't selected. 不选中这一行。
+                    if (evt.clickCount <= 1 && entry() != null) console.ShowOnlyMember(entry().MemberKey);
+                });
+                Add(_member);
+                Add(_net);
+            }
+
+            public void Bind(DebugxLogEntry e, bool searchHit)
+            {
+                bool hasMember = HasMemberTag(e), hasNet = e.NetTag != NetTag.None;
+                Show(_member, hasMember);
+                Show(_net, hasNet);
+                var shown = (e.MemberSignature, e.ColorHex, searchHit);
+                if (hasMember && (_member.text.Length == 0 || !shown.Equals(_shown)))
+                {
+                    _shown = shown;
+                    ConsoleColorUtil.MemberTag(MemberColor(e.ColorHex), true, out Color background, out Color text);
+                    _member.text = MemberName(e);
+                    _member.style.backgroundColor = background;
+                    _member.style.color = text;
+                    SetBorder(_member, searchHit ? DebugxRuntimeConsoleStyle.TagHitBorder : background, 1);
+                }
+                if (!hasNet) return;
+                bool server = e.NetTag == NetTag.Server;
+                string letter = server ? "S" : "C";
+                if (_net.text == letter) return;
+                _net.text = letter;
+                Color net = server ? DebugxRuntimeConsoleStyle.ServerTag : DebugxRuntimeConsoleStyle.ClientTag;
+                _net.style.backgroundColor = net;
+                _net.style.color = server ? DebugxRuntimeConsoleStyle.ServerTagText : DebugxRuntimeConsoleStyle.ClientTagText;
+                SetBorder(_net, net, 1);
             }
         }
 
-        // ---------- Detail pane ----------
-
-        private VisualElement BuildDetailPane()
+        private static Label MakeTag(string name)
         {
-            var scroll = new ScrollView(ScrollViewMode.Vertical);
-            scroll.style.flexGrow = 1;
-            scroll.style.backgroundColor = DebugxRuntimeConsoleStyle.DetailBg;
-            // Gentler wheel step: UI Toolkit's default scrolls this small pane too far per notch. 更平缓的滚轮步长：UI Toolkit 默认每格把这块小面板滚太多。
-            scroll.mouseWheelScrollSize = DebugxRuntimeConsoleStyle.DetailWheelScrollSize;
-
-            _detailMessage = new Label { enableRichText = true, parseEscapeSequences = false };
-            _detailMessage.style.whiteSpace = WhiteSpace.Normal;
-            _detailMessage.style.color = DebugxRuntimeConsoleStyle.TextColor;
-            _detailMessage.style.paddingLeft = 6;
-            _detailMessage.style.paddingTop = 6;
-            _detailMessage.style.paddingRight = 6;
-
-            _stackContainer = new VisualElement();
-            _stackContainer.style.paddingLeft = 6;
-            _stackContainer.style.paddingTop = 6;
-            _stackContainer.style.paddingBottom = 6;
-
-            scroll.Add(_detailMessage);
-            scroll.Add(_stackContainer);
-            return scroll;
-        }
-
-        // Runtime degradation: stack frames are text only (no source navigation — that needs UnityEditor).
-        // 运行时降级：堆栈帧仅文本（无源码跳转——那需要 UnityEditor）。
-        private void UpdateDetail(DebugxLogEntry e)
-        {
-            if (_stackContainer == null) return;
-            _stackContainer.Clear();
-            _hasDetail = e != null;
-            ApplyDetailVisibility();
-            if (e == null)
-            {
-                _detailMessage.text = string.Empty;
-                return;
-            }
-
-            _detailMessage.text = ApplySearchHighlight(ConsoleTextUtil.Truncate(e.RichText, ConsoleTextUtil.DetailTextMaxLength));
-
-            List<StackFrameInfo> frames = StackTraceParser.Parse(e.StackTrace);
-            foreach (StackFrameInfo frame in frames)
-            {
-                if (frame.HideInCallstack) continue; // [HideInCallstack] forwarder frames are always dropped. [HideInCallstack] 转发帧始终剔除。
-                var line = new Label(frame.RawLine) { enableRichText = false, parseEscapeSequences = false };
-                line.style.whiteSpace = WhiteSpace.Normal;
-                line.style.color = DebugxRuntimeConsoleStyle.TextColor;
-                line.style.paddingTop = 1;
-                line.style.paddingBottom = 1;
-                _stackContainer.Add(line);
-            }
+            var tag = new Label { name = name, enableRichText = false, parseEscapeSequences = false };
+            tag.style.height = DebugxRuntimeConsoleStyle.TagHeight;
+            tag.style.flexShrink = 0;
+            SetMargin(tag, 0);
+            tag.style.marginRight = 5;
+            tag.style.paddingTop = tag.style.paddingBottom = 0;
+            tag.style.paddingLeft = tag.style.paddingRight = 4; // plus the border. 另加边框。
+            SetRadius(tag, 3);
+            tag.style.unityTextAlign = TextAnchor.MiddleLeft;
+            tag.style.whiteSpace = WhiteSpace.NoWrap;
+            tag.style.overflow = Overflow.Hidden;
+            tag.style.textOverflow = TextOverflow.Ellipsis;
+            return tag;
         }
 
         // ---------- Refresh ----------
 
         private void OnCriteriaChanged()
         {
+            _rowLook++;
             ApplyCriteria();
             UpdateSearchState();
             ForceRefresh();
@@ -671,10 +687,24 @@ namespace DebugxLog.Console.Runtime
         private void ApplyCriteria()
         {
             _store.SetFilterCriteria(_criteria);
-            // The filters folded into "More" would otherwise look like lost logs. The search and the counts are always in view.
-            // 否则收进 “More” 的过滤会让人以为日志丢了。搜索与三个计数一直看得见，不用提示。
-            bool hiding = _criteria.OnlyDebugx || _criteria.VisibleMemberKeys != null || _criteria.NetTagMode != NetTagFilterMode.All;
-            _moreButton.style.backgroundColor = hiding ? DebugxRuntimeConsoleStyle.ActiveButtonBg : DebugxRuntimeConsoleStyle.ButtonBg;
+            UpdateButtonStates();
+        }
+
+        // Every button that shows a state. A filter inside a popup would otherwise look like lost logs.
+        // 所有带状态的按钮。否则弹层里的过滤会让人以为日志丢了。
+        private void UpdateButtonStates()
+        {
+            SearchQuery search = _criteria.Search;
+            SetActive(_collapseButton, _store.CollapseMode != LogCollapser.Mode.Off);
+            SetActive(_regexButton, search.UseRegex);
+            SetActive(_caseButton, search.CaseSensitive);
+            SetActive(_stackButton, search.SearchStackTrace);
+            SetActive(_memberButton, _criteria.OnlyDebugx || MemberFilterActive());
+            bool foldedOption = !_wide && (search.UseRegex || search.CaseSensitive || search.SearchStackTrace);
+            SetActive(_moreButton, _criteria.NetTagMode != NetTagFilterMode.All || foldedOption);
+            SetActiveOpacity(_logButton, _criteria.ShowLog);
+            SetActiveOpacity(_warnButton, _criteria.ShowWarning);
+            SetActiveOpacity(_errorButton, _criteria.ShowError);
         }
 
         private void ForceRefresh()
@@ -695,7 +725,11 @@ namespace DebugxLog.Console.Runtime
             // Before the rows are bound: binding can give the regex up too, which the next Update then shows and refilters for.
             // 在绑定行之前：绑定时也可能放弃正则，留给下一次 Update 显示并重新过滤。
             bool regexGivenUp = _store.Filter.SearchError != _shownSearchError;
-            if (regexGivenUp) UpdateSearchState();
+            if (regexGivenUp)
+            {
+                _rowLook++;
+                UpdateSearchState();
+            }
 
             if (!_stickToBottom) RecountNewBelow(); // the filter may have changed. 过滤条件可能变了。
             else if (_store.Buffer.Count > 0) _seenSequence = _store.Buffer[_store.Buffer.Count - 1].SequenceId;
@@ -705,9 +739,10 @@ namespace DebugxLog.Console.Runtime
             for (int i = 0; i < src.Count; i++)
                 _rows.Add(src[i]);
 
+            _countedVersion = _store.Buffer.Version;
+            ReconcileSelection(); // before binding: selected rows look different. 在绑定之前：选中的行样子不同。
             _listView.RefreshItems();
             UpdateCounts();
-            ReconcileSelection();
             if (regexGivenUp) RefreshSelectedDetail(); // its highlight still follows the regex. 它的高亮还是按正则的。
 
             // Tail: auto-scroll to newest only while stuck to the bottom (scrolling up pauses it). 贴底时才自动滚到最新（上滚暂停）。
@@ -752,6 +787,7 @@ namespace DebugxLog.Console.Runtime
             {
                 // Every selected entry was evicted or filtered out. 所有选中条目都被淘汰或过滤掉。
                 _selectedIndex = -1;
+                _selectedRows.Clear();
                 _listView.ClearSelection();
                 UpdateDetail(null);
                 return;
@@ -759,6 +795,8 @@ namespace DebugxLog.Console.Runtime
 
             // A surviving primary keeps the detail it already shows. 主行仍在时详情已是此条目。
             _selectedIndex = primaryIndex >= 0 ? primaryIndex : kept[0];
+            _selectedRows.Clear();
+            _selectedRows.UnionWith(kept);
             _listView.SetSelectionWithoutNotify(kept);
             if (primaryIndex < 0) UpdateDetail(_rows[_selectedIndex].Entry);
         }
@@ -821,8 +859,9 @@ namespace DebugxLog.Console.Runtime
         private void ClearListSelection()
         {
             _selectedIndex = -1;
+            _selectedRows.Clear();
             _listView.ClearSelection();
-            UpdateDetail(null);
+            if (_hasDetail) UpdateDetail(null);
         }
 
         private void OnListScrolled(float value)
@@ -852,19 +891,20 @@ namespace DebugxLog.Console.Runtime
         // 行是否超出视图，即是否存在要保住的滚动位置。全部放得下时（如滚到最顶后过滤把列表缩短），不会触发滚动事件来恢复尾随，列表会冻结。
         private bool ListCanScroll() => _listScroll != null && _listScroll.verticalScroller.highValue >= 1f;
 
+        // The counts follow every filter but the level switches. 计数跟着各种过滤走，级别开关除外。
         private void UpdateCounts()
         {
-            LogStatistics s = _store.Statistics;
-            _logCount.text = ConsoleListUtil.CountText(s.LogCount);
-            _warnCount.text = ConsoleListUtil.CountText(s.WarningCount);
-            _errorCount.text = ConsoleListUtil.CountText(s.ErrorCount);
+            SeverityCounts matched = _store.Matched;
+            SetCount(_logCount, matched.Log);
+            SetCount(_warnCount, matched.Warning);
+            SetCount(_errorCount, matched.Error);
+            UpdateFilterNotice();
         }
 
-        private void UpdateCountButtonStates()
+        private static void SetCount(Label label, int count)
         {
-            SetActiveOpacity(_logButton, _criteria.ShowLog);
-            SetActiveOpacity(_warnButton, _criteria.ShowWarning);
-            SetActiveOpacity(_errorButton, _criteria.ShowError);
+            label.text = ConsoleListUtil.CountText(count);
+            if (label.parent[0] is Image icon) icon.tintColor = count > 0 ? Color.white : new Color(0.5f, 0.5f, 0.5f);
         }
 
         // ---------- Events ----------
@@ -872,7 +912,10 @@ namespace DebugxLog.Console.Runtime
         private void OnSelectionChanged(IEnumerable<object> _)
         {
             _selectedIndex = _listView.selectedIndex;
-            bool detailOpens = _compact && !_hasDetail;
+            _selectedRows.Clear();
+            _selectedRows.UnionWith(_listView.selectedIndices);
+            _listView.RefreshItems();
+            bool detailOpens = !_hasDetail;
             if (_selectedIndex >= 0 && _selectedIndex < _rows.Count)
                 UpdateDetail(_rows[_selectedIndex].Entry);
             else
@@ -900,13 +943,11 @@ namespace DebugxLog.Console.Runtime
             var wrapper = new VisualElement();
             wrapper.style.position = Position.Relative; // anchor for the absolute fill. 绝对定位填充条的锚点。
             wrapper.style.overflow = Overflow.Hidden;   // clip the fill to the button box. 将填充裁剪到按钮框内。
-            wrapper.style.marginLeft = 2;               // toolbar spacing normally set by StyleToolbarButton; moved here so
-            wrapper.style.marginRight = 2;              // the fill aligns to the button box. 工具栏间距移到 wrapper，使填充条对齐按钮框。
+            wrapper.style.flexShrink = 0;
+            SetMargin(wrapper, 2); // here rather than on the button, so the fill aligns to it. 外边距放在这里而不是按钮上，使填充条对齐按钮框。
 
-            var clear = new Button { text = "Clear" }; // no click Action — clearing is driven by the hold below. 无点击动作——清空由下方长按驱动。
-            StyleToolbarButton(clear);
-            clear.style.marginLeft = 0;                // margins live on the wrapper. 外边距改由 wrapper 承担。
-            clear.style.marginRight = 0;
+            Button clear = MakeButton(ClearText, null, "debugx-clear"); // no click Action — clearing is driven by the hold below. 无点击动作——清空由下方长按驱动。
+            SetMargin(clear, 0);
             wrapper.Add(clear);
 
             // Progress fill: an absolutely-positioned overlay stretched to the button's height, its width driven 0→100%
@@ -942,6 +983,8 @@ namespace DebugxLog.Console.Runtime
             if (evt.button > 0) return; // ignore right/middle mouse; left mouse (0) and touch pass. 忽略右/中键；左键(0)与触屏放行。
             if (_clearButton == null || _clearFill == null) return;
             _clearHoldStartMs = -1; // captured from TimerState.now on the first tick, to measure in panel time. 首帧从 TimerState.now 取起点，用面板时间度量。
+            _clearHintReset?.Pause();
+            _clearButton.text = HoldText;
             _clearHoldTick?.Pause();
             _clearHoldTick = _clearButton.schedule.Execute(OnClearHoldTick).Every(16);
         }
@@ -954,14 +997,18 @@ namespace DebugxLog.Console.Runtime
             if (ratio >= 1f)
             {
                 CancelClearHold();
+                _clearButton.text = ClearText;
                 ClearConsole();
             }
         }
 
         private void CancelClearHold()
         {
-            _clearHoldTick?.Pause();
+            if (_clearHoldTick == null) return; // the pointer only passed by. 指针只是经过。
+            _clearHoldTick.Pause();
             _clearHoldTick = null;
+            _clearHintReset = _clearButton.schedule.Execute(() => _clearButton.text = ClearText);
+            _clearHintReset.ExecuteLater(1000);
             if (_clearFill != null) _clearFill.style.width = Length.Percent(0f);
         }
 
@@ -969,9 +1016,7 @@ namespace DebugxLog.Console.Runtime
         {
             if (_store == null) return;
             _store.Clear();
-            _selectedIndex = -1;
-            _listView?.ClearSelection();
-            UpdateDetail(null);
+            ClearListSelection();
             _stickToBottom = true; // a just-cleared (empty) list should resume tail-following newest logs. 刚清空的（空）列表应恢复尾随最新日志。
             ForceRefresh();
         }
@@ -993,28 +1038,29 @@ namespace DebugxLog.Console.Runtime
         // “复制全部”（未选中时）最多取最新的这么多行：格式化上千条（逐条解析堆栈）会让真机卡顿，Android 剪贴板单次也只能放约 1 MB。
         private const int CopyAllMaxRows = 200;
 
-        // Copy button: the selected entries (with stacks), or — when nothing is selected — the newest visible rows, up to
-        // CopyAllMaxRows; when that leaves rows out, the button shows how many it took.
-        // Copy 按钮：选中条目（含堆栈）；未选中时复制最新的可见行，最多 CopyAllMaxRows 行，没复制全时按钮上显示复制了多少行。
-        private void CopySelected()
+        private void CopyLatest(Button button)
         {
-            List<DebugxLogEntry> targets = GetSelectedEntries();
-            if (targets.Count == 0)
-            {
-                int start = Math.Max(0, _rows.Count - CopyAllMaxRows);
-                for (int i = start; i < _rows.Count; i++) targets.Add(_rows[i].Entry);
-                if (start > 0) FlashCopyButton($"Copied {targets.Count}/{_rows.Count}");
-            }
-            CopyEntries(targets, withStack: true);
+            int start = Math.Max(0, _rows.Count - CopyAllMaxRows);
+            var latest = new List<DebugxLogEntry>();
+            for (int i = start; i < _rows.Count; i++) latest.Add(_rows[i].Entry);
+            CopyEntries(latest, withStack: true);
+            Flash(button, start > 0 ? $"Copied {latest.Count}/{_rows.Count}" : $"Copied {latest.Count}");
         }
 
-        // Show text on the Copy button for a moment. 在 Copy 按钮上短暂显示一段文字。
-        private void FlashCopyButton(string text)
+        // Show on the button for a moment that the click did something. 在按钮上短暂显示这一下起了作用。
+        private static void Flash(Button button, string text)
         {
-            Button button = _copyButton;
-            if (button == null) return;
+            if (button.userData != null) return; // still showing. 还在显示。
+            string normal = button.text;
+            button.userData = normal;
             button.text = text;
-            button.schedule.Execute(() => button.text = "Copy").ExecuteLater(1500);
+            SetActive(button, true);
+            button.schedule.Execute(() =>
+            {
+                button.userData = null;
+                button.text = normal;
+                SetActive(button, false);
+            }).ExecuteLater(1500);
         }
 
         private List<DebugxLogEntry> GetSelectedEntries()
@@ -1036,27 +1082,10 @@ namespace DebugxLog.Console.Runtime
             GUIUtility.systemCopyBuffer = ConsoleTextUtil.FormatEntriesForCopy(entries, withStack);
         }
 
-        private void CycleNetTag()
+        private void SetNetTag(NetTagFilterMode mode)
         {
-            switch (_criteria.NetTagMode)
-            {
-                case NetTagFilterMode.All: _criteria.NetTagMode = NetTagFilterMode.Server; break;
-                case NetTagFilterMode.Server: _criteria.NetTagMode = NetTagFilterMode.Client; break;
-                default: _criteria.NetTagMode = NetTagFilterMode.All; break;
-            }
-            UpdateNetButtonText();
+            _criteria.NetTagMode = mode;
             OnCriteriaChanged();
-        }
-
-        private void UpdateNetButtonText()
-        {
-            if (_netButton == null) return;
-            switch (_criteria.NetTagMode)
-            {
-                case NetTagFilterMode.Server: _netButton.text = "Net: S"; break;
-                case NetTagFilterMode.Client: _netButton.text = "Net: C"; break;
-                default: _netButton.text = "Net: All"; break;
-            }
         }
 
         // ---------- Helpers ----------
@@ -1108,23 +1137,14 @@ namespace DebugxLog.Console.Runtime
         // a color-tinted number when the icon is missing. Mirrors the Editor Console's MakeCountButton.
         // 原生 Console 风格的计数按钮：严重级别图标 + 计数标签，点击切换该类型过滤。图标缺失时回退为彩色数字。对齐 Editor
         // 版的 MakeCountButton。
-        private VisualElement BuildCountButton(Texture2D icon, Color fallbackColor, out Label countLabel, Action onClick)
+        private VisualElement BuildCountButton(Texture2D icon, Color fallbackColor, out Label countLabel, Action toggle)
         {
             var btn = new VisualElement();
-            StyleToolbarButton(btn);
+            StyleButton(btn);
             btn.style.flexDirection = FlexDirection.Row;
             btn.style.alignItems = Align.Center;
-            btn.style.minWidth = 34;
-
-            if (icon != null)
-            {
-                var img = new Image { image = icon, scaleMode = ScaleMode.ScaleToFit };
-                img.style.width = DebugxRuntimeConsoleStyle.CountIconSize;
-                img.style.height = DebugxRuntimeConsoleStyle.CountIconSize;
-                img.style.marginRight = DebugxRuntimeConsoleStyle.CountIconMarginRight;
-                img.style.flexShrink = 0;
-                btn.Add(img);
-            }
+            btn.style.paddingLeft = btn.style.paddingRight = 4;
+            if (icon != null) btn.Add(MakeIcon(icon, DebugxRuntimeConsoleStyle.CountIconSize, DebugxRuntimeConsoleStyle.CountIconMarginRight));
 
             countLabel = new Label("0");
             countLabel.style.unityFontStyleAndWeight = FontStyle.Bold;
@@ -1133,7 +1153,11 @@ namespace DebugxLog.Console.Runtime
             if (icon == null) countLabel.style.color = fallbackColor;
             btn.Add(countLabel);
 
-            btn.RegisterCallback<ClickEvent>(_ => onClick());
+            btn.RegisterCallback<ClickEvent>(_ =>
+            {
+                toggle();
+                OnCriteriaChanged();
+            });
             return btn;
         }
 
@@ -1154,109 +1178,103 @@ namespace DebugxLog.Console.Runtime
             el.style.borderBottomColor = color;
         }
 
-        // Place a popup's top-left just under its trigger button, clamped to the panel's right edge. Shared by the
-        // member-filter and runtime-source popups. worldBound and style.left share the panel coordinate space (UIToolkit
-        // points, already scaled), so the delta needs no DPI conversion.
-        // 把弹层左上角放到其触发按钮正下方，并对面板右边缘钳制。成员过滤与运行时源头两个弹层共用。worldBound 与 style.left
-        // 同属面板坐标系（UIToolkit 点，已缩放），差值无需 DPI 换算。
-        private void PositionPopupUnderButton(VisualElement popup, VisualElement button, float width)
+        private static void SetActive(VisualElement button, bool on) => button.style.backgroundColor =
+            on ? DebugxRuntimeConsoleStyle.ActiveButtonBg : DebugxRuntimeConsoleStyle.ButtonBg;
+
+        private static void Stretch(VisualElement el)
         {
-            if (popup == null || button == null || _panelRoot == null) return;
-
-            Rect btn = button.worldBound;
-            Rect panel = _panelRoot.worldBound;
-            if (float.IsNaN(btn.x) || float.IsNaN(panel.x) || panel.width <= 0f) return; // layout not resolved yet. 布局尚未解析。
-
-            float left = btn.x - panel.x;
-            // On a small panel the popup narrows to fit, and moves up over its button when little is left below it.
-            // 小面板上弹层收窄到放得下；按钮下方所剩无几时上移、盖住按钮。
-            float fitted = Mathf.Min(width, panel.width - 8f);
-            float top = Mathf.Min(btn.yMax - panel.y, Mathf.Max(4f, panel.height - MinPopupHeight - 4f));
-            float share = popup == _sourcePopup ? 0.75f : 0.7f;
-
-            float maxLeft = panel.width - fitted - 4f;
-            if (left > maxLeft) left = maxLeft;
-            if (left < 4f) left = 4f;
-
-            popup.style.left = left;
-            popup.style.top = top;
-            popup.style.width = fitted;
-            popup.style.maxHeight = Mathf.Min(Mathf.Max(panel.height * share, MinPopupHeight), panel.height - top - 4f);
+            el.style.position = Position.Absolute;
+            el.style.left = el.style.right = el.style.top = el.style.bottom = 0;
         }
 
-        private const float MinPopupHeight = 200f;
+        private static void SetMargin(VisualElement el, float margin) =>
+            el.style.marginLeft = el.style.marginRight = el.style.marginTop = el.style.marginBottom = margin;
 
-        private static void StyleToolbarButton(VisualElement b)
+        private static void SetRadius(VisualElement el, float radius) =>
+            el.style.borderTopLeftRadius = el.style.borderTopRightRadius =
+                el.style.borderBottomLeftRadius = el.style.borderBottomRightRadius = radius;
+
+        private static Image MakeIcon(Texture2D texture, float size, float marginRight)
         {
-            b.style.marginLeft = 2;
-            b.style.marginRight = 2;
-            b.style.paddingLeft = 6;
-            b.style.paddingRight = 6;
+            var icon = new Image { image = texture, scaleMode = ScaleMode.ScaleToFit, pickingMode = PickingMode.Ignore };
+            icon.style.width = icon.style.height = size;
+            icon.style.marginRight = marginRight;
+            icon.style.flexShrink = 0;
+            return icon;
+        }
+
+        private float _buttonHeight = DebugxRuntimeConsoleStyle.ButtonHeight; // see ApplyToolbarLayout. 见 ApplyToolbarLayout。
+
+        private Button MakeButton(string text, Action onClick, string name = null)
+        {
+            var button = new Button(onClick) { text = text, name = name };
+            StyleButton(button);
+            return button;
+        }
+
+        private void StyleButton(VisualElement b)
+        {
+            b.AddToClassList(ButtonClass);
+            SetMargin(b, 2);
+            b.style.height = _buttonHeight;
+            b.style.flexShrink = 0;
+            b.style.paddingLeft = b.style.paddingRight = 7;
+            b.style.paddingTop = b.style.paddingBottom = 0;
+            SetBorder(b, Color.clear, 0);
+            SetRadius(b, 3);
             b.style.color = DebugxRuntimeConsoleStyle.TextColor;
             b.style.backgroundColor = DebugxRuntimeConsoleStyle.ButtonBg; // dark fill so light text is legible. 深色底，使浅色文字清晰。
             b.style.fontSize = DebugxRuntimeConsoleStyle.FontSizeSmall;
-        }
-
-        // A tight [checkbox][label] pair. The built-in Toggle label reserves a wide field min-width that pushes the box
-        // far from the text, so we use an empty Toggle (checkbox only) + our own Label right beside it.
-        // 一个紧贴的 [勾选框][文字] 组。内置 Toggle 的 label 会预留很宽的字段最小宽度，把勾选框推得离文字很远，故改用
-        // 空 Toggle（仅勾选框）+ 紧挨着的自绘 Label。
-        private static VisualElement BuildCheckToggle(string text, out Toggle toggle, EventCallback<ChangeEvent<bool>> onChange)
-        {
-            var group = new VisualElement();
-            group.style.flexDirection = FlexDirection.Row;
-            group.style.alignItems = Align.Center;
-            group.style.marginLeft = 4;
-            group.style.marginRight = 4;
-
-            toggle = new Toggle();
-            // Defensive: if the theme still reserves width for an (empty) label element, collapse it. 防御：若主题仍为空 label 预留宽度，收起它。
-            Label inner = toggle.Q<Label>();
-            if (inner != null) { inner.style.minWidth = 0; inner.style.width = StyleKeyword.Auto; }
-            toggle.RegisterValueChangedCallback(onChange);
-
-            var label = new Label(text);
-            label.style.color = DebugxRuntimeConsoleStyle.TextColor;
-            label.style.fontSize = DebugxRuntimeConsoleStyle.FontSizeSmall;
-            label.style.marginLeft = 3;
-
-            group.Add(toggle);
-            group.Add(label);
-            return group;
-        }
-
-        // A red "×" close icon (used by the panel and the popups). Shares StyleToolbarButton for matching margins/bg/font,
-        // then forces a SQUARE: horizontal padding is dropped and, once laid out, the width is set to the resolved height
-        // (so it matches the other buttons' natural height while being perfectly square).
-        // 一个红色 “×” 关闭图标（面板与弹层共用）。复用 StyleToolbarButton 以匹配外边距/底色/字体，再强制成正方形：去掉左右内边距，
-        // 并在布局完成后把宽度设为解析出的高度（既匹配其他按钮的自然高度，又是正方形）。
-        private static Button BuildCloseButton(Action onClick)
-        {
-            var b = new Button(onClick) { text = "X" }; // plain ASCII 'X' as the close glyph — kept simple so runtime default fonts always render it. 用普通 ASCII 'X' 作关闭符，确保运行时默认字体一定能渲染。
-            StyleToolbarButton(b);
-            b.style.color = new Color(1f, 0.42f, 0.38f); // red, overriding the toolbar text color. 红色，覆盖工具栏文字色。
-            b.style.unityFontStyleAndWeight = FontStyle.Bold;
-            b.style.paddingLeft = 0;
-            b.style.paddingRight = 0;
             b.style.unityTextAlign = TextAnchor.MiddleCenter;
-            MakeSquare(b);
-            return b;
         }
 
-        private static void MakeSquare(Button b)
+        // A check box with its text; a press anywhere on the row counts. The built-in label reserves a wide minimum width that
+        // pushes the box far from the text, so the text goes next to the box instead.
+        // 带文字的勾选框，点整行都算。内置 label 会预留很宽的最小宽度，把勾选框推得离文字很远，所以文字放在勾选框旁边。
+        private static Toggle MakeCheck(string text, bool value, Action<bool> onChange, Color? swatch = null)
         {
-            b.RegisterCallback<GeometryChangedEvent>(_ =>
+            var toggle = new Toggle();
+            toggle.SetValueWithoutNotify(value);
+            SetMargin(toggle, 0);
+            toggle.style.minHeight = DebugxRuntimeConsoleStyle.PopupRowHeight;
+            toggle.style.paddingLeft = toggle.style.paddingRight = 8;
+            toggle.style.flexGrow = 1;
+            toggle.style.flexShrink = 1;
+            toggle.style.minWidth = 0;
+            toggle.RegisterValueChangedCallback(evt => onChange(evt.newValue));
+
+            VisualElement input = toggle.Q(className: Toggle.inputUssClassName);
+            input.style.alignItems = Align.Center;
+            input.style.flexGrow = 1;
+            if (swatch != null)
             {
-                float h = b.resolvedStyle.height;
-                if (h > 0f && Mathf.Abs(b.resolvedStyle.width - h) > 0.5f)
-                {
-                    b.style.width = h;
-                    b.style.minWidth = h;
-                    b.style.maxWidth = h;
-                }
-            });
+                var square = new VisualElement { pickingMode = PickingMode.Ignore };
+                square.style.width = square.style.height = 10;
+                square.style.marginLeft = 7;
+                square.style.flexShrink = 0;
+                square.style.backgroundColor = ConsoleColorUtil.MemberSwatch(swatch.Value, true);
+                input.Add(square);
+            }
+            Label label = MakeText(text);
+            label.pickingMode = PickingMode.Ignore;
+            label.style.marginLeft = 7;
+            label.style.flexGrow = 1;
+            label.style.flexShrink = 1;
+            label.style.flexBasis = 0;
+            label.style.overflow = Overflow.Hidden;
+            label.style.textOverflow = TextOverflow.Ellipsis;
+            label.style.whiteSpace = WhiteSpace.NoWrap;
+            input.Add(label);
+            return toggle;
         }
-        
+
+        private static Label MakeText(string text)
+        {
+            var label = new Label(text) { enableRichText = false, parseEscapeSequences = false };
+            label.style.color = DebugxRuntimeConsoleStyle.TextColor;
+            return label;
+        }
+
         // Scratch for the highlighting (UI thread only). 高亮用的临时表（仅 UI 线程）。
         private static readonly List<int> s_hitStarts = new List<int>();
         private static readonly List<int> s_hitLengths = new List<int>();

@@ -25,7 +25,7 @@ namespace DebugxLog.Tests
         private static readonly string[] PrefKeys =
         {
             "ShowLog", "ShowWarning", "ShowError", "OnlyDebugx", "SearchRegex", "SearchMatchCase", "SearchStack",
-            "ShowTimestamp", "Maximized", "NetTagMode", "Collapse",
+            "ShowTimestamp", "Maximized", "NetTagMode", "Collapse", "HiddenMembers", "DetailHeight", "PanelX", "PanelY", "PanelWidth", "PanelHeight",
         };
 
         // Put back afterwards. "VisibilityChanged" is the event's own field. 测完放回。"VisibilityChanged" 是事件自己的字段。

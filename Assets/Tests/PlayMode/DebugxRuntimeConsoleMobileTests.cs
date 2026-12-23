@@ -26,7 +26,7 @@ namespace DebugxLog.Tests
         private static readonly string[] PrefKeys =
         {
             "ShowLog", "ShowWarning", "ShowError", "OnlyDebugx", "SearchRegex", "SearchMatchCase", "SearchStack",
-            "ShowTimestamp", "Maximized", "NetTagMode", "Collapse",
+            "ShowTimestamp", "Maximized", "NetTagMode", "Collapse", "HiddenMembers", "DetailHeight", "PanelX", "PanelY", "PanelWidth", "PanelHeight",
         };
 
         private object _prefix, _early;
@@ -148,26 +148,25 @@ namespace DebugxLog.Tests
         private int ListRows() =>
             Mathf.FloorToInt(List.Q<ScrollView>().contentViewport.layout.height / RowHeight);
 
-        private VisualElement Toolbar => Get<VisualElement>("_countGroup").parent;
-        private VisualElement SearchRow => Get<TextField>("_searchField").parent;
+        private VisualElement Toolbar => Get<VisualElement>("_toolbar");
 
-        // The things a finger can press in the toolbar, the search row and the corner. 工具栏、搜索行与右上角里能点的东西。
+        // The things a finger can press in the toolbar. 工具栏里能点的东西。
         private List<VisualElement> Controls()
         {
+            var layoutOnly = new[] { "_spacer", "_toolbarBreak", "_searchBreak" }.Select(Get<VisualElement>).ToList();
             var controls = new List<VisualElement>();
             foreach (VisualElement child in Toolbar.Children())
             {
                 if (child == Get<VisualElement>("_countGroup")) controls.AddRange(child.Children());
-                else controls.Add(child);
+                else if (!layoutOnly.Contains(child)) controls.Add(child);
             }
-            controls.AddRange(SearchRow.Children());
-            controls.AddRange(Get<VisualElement>("_maximizeIconBack").parent.parent.parent.Children());
             return controls.Where(IsShown).ToList();
         }
 
         private void AssertControlsFit(string where)
         {
             Rect panel = Panel.worldBound;
+            float height = panel.width < 640f ? 36f : 26f; // fingers, mouse. 手指、鼠标。
             List<VisualElement> controls = Controls();
             foreach (VisualElement a in controls)
             {
@@ -175,7 +174,7 @@ namespace DebugxLog.Tests
                 string name = Describe(a);
                 Assert.IsTrue(r.xMin >= panel.xMin - 0.5f && r.xMax <= panel.xMax + 0.5f && r.yMax <= panel.yMax + 0.5f,
                     $"{where}: {name} {r} sticks out of the panel {panel}");
-                Assert.IsTrue(r.width >= 10f && r.height >= 12f, $"{where}: {name} is squashed to {r}");
+                Assert.IsTrue(r.width >= 20f && r.height >= height - 0.5f, $"{where}: {name} is squashed to {r}");
                 foreach (VisualElement b in controls)
                 {
                     Rect o = b.worldBound;
@@ -184,32 +183,79 @@ namespace DebugxLog.Tests
                     Assert.IsFalse(a != b && x > 0.5f && y > 0.5f, $"{where}: {name} {r} overlaps {Describe(b)} {o}");
                 }
             }
+            Assert.GreaterOrEqual(Get<TextField>("_searchField").layout.width, 69.5f, where + ": room to type");
         }
 
         private static string Describe(VisualElement e) =>
             (e as Button)?.text ?? e.Q<Label>()?.text ?? (e as Label)?.text ?? e.GetType().Name;
 
-        // Rows of controls in the toolbar and the search row. 工具栏与搜索行里控件占了几行。
-        private int ControlRows()
+        // Rows of controls in the toolbar. 工具栏里控件占了几行。
+        private int ControlRows() => Controls().Select(e => Mathf.RoundToInt(e.worldBound.center.y / 8f)).Distinct().Count();
+
+        // What the toolbar shows itself on a wide panel and in "More" on others. 宽面板上直接在工具栏里、其他面板上收进 “More” 的控件。
+        private static readonly string[] Folded = { "_collapseButton", "_regexButton", "_caseButton", "_stackButton" };
+        private bool FoldedShown => Folded.All(name => IsShown(Get<VisualElement>(name)));
+        private bool FoldedHidden => Folded.All(name => !IsShown(Get<VisualElement>(name)));
+
+        private VisualElement Popup => Get<VisualElement>("_popup");
+
+        private void OpenPopup(string kind) =>
+            Call("OpenPopup", System.Enum.Parse(typeof(DebugxRuntimeConsole).GetNestedType("PopupKind", BindingFlags.NonPublic), kind));
+
+        private static void Press(VisualElement button)
         {
-            var centres = Controls().Where(e => e.worldBound.yMin >= Toolbar.worldBound.yMin && e.parent != null
-                                                && (e.parent == Toolbar || e.parent == SearchRow || e.parent.parent == Toolbar))
-                .Select(e => e.worldBound.center.y).OrderBy(y => y).ToList();
-            int rows = 0;
-            float last = float.MinValue;
-            foreach (float y in centres)
+            Assert.IsNotNull(button);
+            using (var submit = NavigationSubmitEvent.GetPooled())
             {
-                if (y - last > 8f) rows++;
-                last = y;
+                submit.target = button;
+                button.SendEvent(submit);
             }
-            return rows;
         }
 
-        private bool ExtrasShown => Get<List<VisualElement>>("_extras").All(IsShown);
-        private bool ExtrasHidden => Get<List<VisualElement>>("_extras").All(e => !IsShown(e));
+        private static void Send<T>(VisualElement target, Vector2 position) where T : PointerEventBase<T>, new()
+        {
+            EventType type = typeof(T) == typeof(PointerDownEvent) ? EventType.MouseDown
+                : typeof(T) == typeof(PointerUpEvent) ? EventType.MouseUp : EventType.MouseMove;
+            using (T evt = PointerEventBase<T>.GetPooled(new Event { type = type, mousePosition = position, clickCount = 1 }))
+            {
+                evt.target = target;
+                target.SendEvent(evt);
+            }
+        }
+
+        private static void Drag(VisualElement target, Vector2 by)
+        {
+            Vector2 from = target.worldBound.center;
+            Send<PointerDownEvent>(target, from);
+            Assert.IsTrue(target.HasPointerCapture(PointerId.mousePointerId));
+            Send<PointerMoveEvent>(target, from + by / 2f);
+            Send<PointerMoveEvent>(target, from + by);
+            Send<PointerUpEvent>(target, from + by);
+            Assert.IsFalse(target.HasPointerCapture(PointerId.mousePointerId));
+        }
+
+        private const string Stack = "UnityEngine.Debug:Log (object)\nDebugxLog.Debugx:Creator (int)\n" +
+                                     "Game.Loader:Finish () (at Assets/Game/Loader.cs:42)\nGame.Loader:Update () (at Assets/Game/Loader.cs:18)";
+
+        // As the DLL writes it. 与 DLL 的写法一样。
+        private void AddLog(int key, string name, string message, LogType type = LogType.Log, NetTag net = NetTag.None, string stack = Stack)
+        {
+            LogRingBuffer buffer = Get<DebugxLogStore>("_store").Buffer;
+            long id = 1000000 + buffer.Count;
+            string tag = net == NetTag.None ? "" : net + ": ";
+            buffer.Add(new DebugxLogEntry(type, $"[Debugx]{tag}[Sig: {name}] <color=#C8F0FF>{message}</color>", message, stack, key, name,
+                "C8F0FF", null, net, true, LogEntryCategory.Member, new System.DateTime(2026, 1, 1, 10, 24, 31), id, 0, 7));
+        }
+
+        private VisualElement Row(string text)
+        {
+            VisualElement row = List.Query("debugx-row").ToList().FirstOrDefault(r => IsShown(r) && r.Q<Label>("msg").text.Contains(text));
+            Assert.IsNotNull(row, "no row shows " + text);
+            return row;
+        }
 
         private void Report(string name) => TestContext.Out.WriteLine(
-            $"{name}: control rows {ControlRows()}, toolbar {Toolbar.layout.height} + search {SearchRow.layout.height}, " +
+            $"{name}: control rows {ControlRows()}, toolbar {Toolbar.layout.height}, " +
             $"list {List.Q<ScrollView>().contentViewport.layout.height} = {ListRows()} rows, detail " +
             (IsShown(Get<VisualElement>("_detailPane")) ? Get<VisualElement>("_detailPane").layout.height : 0));
 
@@ -279,10 +325,11 @@ namespace DebugxLog.Tests
             Report("portrait");
 
             Assert.IsTrue(IsShown(Get<Button>("_moreButton")));
-            Assert.IsTrue(ExtrasHidden);
-            Assert.LessOrEqual(ControlRows(), 3);
-            Assert.GreaterOrEqual(ListRows(), 12);
+            Assert.IsTrue(FoldedHidden);
+            Assert.AreEqual(2, ControlRows());
+            Assert.GreaterOrEqual(ListRows(), 20);
             Assert.IsFalse(IsShown(Get<VisualElement>("_detailPane")));
+            Assert.IsFalse(IsShown(Row("mobile-row").Q("time")), "the detail pane has the time");
             AssertControlsFit("portrait");
 
             // Full counts must not push anything out. 计数顶满也不能挤出去。
@@ -294,79 +341,196 @@ namespace DebugxLog.Tests
             List.SetSelection(List.itemsSource.Count - 1);
             yield return Settle();
             Report("portrait, selected");
-            Assert.IsTrue(IsShown(Get<VisualElement>("_detailPane")));
+            VisualElement detail = Get<VisualElement>("_detailPane");
+            Assert.IsTrue(IsShown(detail));
+            Assert.AreEqual(549f * 0.4f, detail.layout.height, 2f);
             AssertControlsFit("portrait, selected");
-            Call("ClearListSelection");
+            Press(detail.Q<Button>("debugx-detail-hide"));
+            yield return WaitForLayout();
+            Assert.IsFalse(IsShown(detail));
 
-            Call("ToggleMore");
-            yield return Settle();
-            Report("portrait, More");
-            Assert.IsTrue(ExtrasShown);
-            AssertControlsFit("portrait, More");
-
-            foreach (string popup in new[] { "Member", "Source" })
+            float list = List.worldBound.yMin;
+            foreach (string kind in new[] { "Members", "More", "Settings" })
             {
-                Call($"Set{popup}Popup", true);
+                OpenPopup(kind);
                 yield return Settle();
-                Rect r = Get<VisualElement>($"_{popup.ToLowerInvariant()}Popup").worldBound, panel = Panel.worldBound;
-                Assert.IsTrue(r.xMin >= panel.xMin && r.xMax <= panel.xMax + 0.5f && r.yMax <= panel.yMax + 0.5f,
-                    $"the {popup} popup {r} must fit the panel {panel}");
-                Assert.GreaterOrEqual(r.height, 60f);
+                Rect r = Popup.worldBound, panel = Panel.worldBound;
+                Assert.AreEqual(panel.xMin + 4f, r.xMin, 1f, kind);
+                Assert.AreEqual(panel.xMax - 4f, r.xMax, 1f, kind);
+                Assert.LessOrEqual(r.yMax, panel.yMax + 0.5f, kind);
+                Assert.GreaterOrEqual(r.height, 60f, kind);
+                Assert.AreEqual(list, List.worldBound.yMin, 0.5f, "the toolbar doesn't grow");
+                foreach (VisualElement content in Popup.Query<Button>().ToList().Where(IsShown))
+                    Assert.IsTrue(content.worldBound.xMin >= r.xMin && content.worldBound.xMax <= r.xMax, $"{kind}: {Describe(content)} sticks out");
+                Call("ClosePopup");
             }
-
-            Call("ToggleMore");
-            yield return Settle();
-            Assert.IsTrue(ExtrasHidden);
-            Assert.AreEqual(DisplayStyle.None, Get<VisualElement>("_sourcePopup").resolvedStyle.display, "its button is gone");
         }
 
-        // P3-R: folded into "More", a filter that hides logs would look like lost logs. P3-R：收进 “More” 的过滤藏了日志时，看上去像丢了日志。
+        // A filter that hides logs must not look like lost logs. 过滤藏了日志时，不能让人以为日志丢了。
         [UnityTest]
-        public IEnumerator Narrow_MoreButton_ShowsThatAFilterItHoldsIsOn()
+        public IEnumerator FilterThatHidesLogs_ShowsOnItsButton_AndInTheNotice_WhoseChipDropsIt()
         {
             yield return Open(247, 549, maximized: true, logs: 3);
-            VisualElement more = Get<Button>("_moreButton");
-            Color off = more.resolvedStyle.backgroundColor;
             var criteria = Get<LogFilterCriteria>("_criteria");
+            Color off = Get<Button>("_moreButton").resolvedStyle.backgroundColor;
+            Color BackOf(string button) => Get<Button>(button).resolvedStyle.backgroundColor;
+            var notice = Get<VisualElement>("_filterNotice");
+            Assert.IsFalse(IsShown(notice));
 
-            foreach (var (name, on, reset) in new (string, System.Action, System.Action)[]
+            foreach (var (name, on, button, chip) in new (string, System.Action, string, string)[]
             {
-                ("Debugx Only", () => criteria.OnlyDebugx = true, () => criteria.OnlyDebugx = false),
-                ("Net", () => criteria.NetTagMode = NetTagFilterMode.Server, () => criteria.NetTagMode = NetTagFilterMode.All),
-                ("Members", () => Call("OnMemberToggle", -1, false), () => Call("OnMemberToggle", -1, true)),
+                ("Debugx only", () => Call("SetDebugxOnly", true), "_memberButton", "_debugxChip"),
+                ("Net", () => Call("SetNetTag", NetTagFilterMode.Server), "_moreButton", "_netChip"),
+                ("Members", () => Call("SetMemberVisible", DebugxLogEntry.UncategorizedKey, false), "_memberButton", "_membersChip"),
             })
             {
                 on();
-                Call("OnCriteriaChanged");
                 yield return WaitForLayout();
-                Assert.AreNotEqual(off, more.resolvedStyle.backgroundColor, name);
-                reset();
-                Call("OnCriteriaChanged");
+                Assert.AreNotEqual(off, BackOf(button), name);
+                Assert.IsTrue(IsShown(notice), name);
+                StringAssert.StartsWith("3 hidden", Get<Label>("_hiddenLabel").text);
+                Assert.AreEqual(1, notice.Query<Button>().ToList().Count(IsShown), name + ": only its own chip");
+                Press(Get<Button>(chip));
                 yield return WaitForLayout();
-                Assert.AreEqual(off, more.resolvedStyle.backgroundColor, name + " off again");
+                Assert.AreEqual(off, BackOf(button), name + " off again");
+                Assert.IsFalse(IsShown(notice), name);
             }
 
+            // A search option is in "More" here. 搜索选项在这里收在 “More” 里。
+            Get<TextField>("_searchField").value = "("; // as typed, so nothing is hidden by a filter. 直接输入，没有过滤在藏日志。
+            criteria.Search.UseRegex = true;
+            Call("OnCriteriaChanged");
+            yield return WaitForLayout();
+            Assert.AreNotEqual(off, BackOf("_moreButton"));
+            Assert.IsTrue(IsShown(Get<Label>("_searchHint")));
+            Get<TextField>("_searchField").value = "";
+
             // Kept from the last session, too. 上次会话留下的过滤也一样。
-            criteria.OnlyDebugx = true;
+            Call("SetMemberVisible", DebugxLogEntry.UncategorizedKey, false);
             DestroyConsole();
-            yield return Open(247, 549, maximized: true);
-            Assert.AreNotEqual(off, Get<Button>("_moreButton").resolvedStyle.backgroundColor, "a filter kept from the last session");
+            yield return Open(247, 549, maximized: true, logs: 2);
+            Assert.AreNotEqual(off, BackOf("_memberButton"), "a filter kept from the last session");
+            CollectionAssert.AreEquivalent(new[] { DebugxLogEntry.UncategorizedKey }, Get<LogFilterCriteria>("_criteria").HiddenMemberKeys);
+            StringAssert.StartsWith("2 hidden", Get<Label>("_hiddenLabel").text);
         }
 
-        // P3-R: on a phone's restored panel the popup reaches the corner. P3-R：手机上还原后的面板里，弹层会伸到右上角。
         [UnityTest]
-        public IEnumerator TinyPanel_PopupCloseButton_IsNotUnderThePanelsOwn()
+        public IEnumerator MembersPopup_ShowsAllNoneOrOne_AndListsWhatCanBeShownAgain()
         {
-            yield return Open(549, 247, maximized: false);
-            Call("ToggleMore");
-            foreach (string popup in new[] { "Member", "Source" })
+            yield return Open(900, 600, maximized: true, logs: 2);
+            AddLog(4711, "Probe", "mobile-member");
+            Call("ForceRefresh");
+            OpenPopup("Members");
+            yield return WaitForLayout();
+            const int plain = DebugxLogEntry.UncategorizedKey;
+            VisualElement probe = Popup.Q("debugx-member-4711"), rest = Popup.Q("debugx-member-" + plain);
+
+            Press(probe.Q<Button>("debugx-only"));
+            Assert.AreEqual(1, List.itemsSource.Count);
+            Assert.IsTrue(probe.Q<Toggle>().value);
+            Assert.IsFalse(rest.Q<Toggle>().value);
+            StringAssert.StartsWith("Only ", Get<Button>("_membersChip").text);
+            rest.Q<Toggle>().value = true;
+            Assert.AreEqual(3, List.itemsSource.Count);
+            Press(Popup.Q<Button>("debugx-members-none"));
+            Assert.AreEqual(0, List.itemsSource.Count);
+            Assert.IsFalse(probe.Q<Toggle>().value);
+
+            // Without logs a hidden key is still listed. 没有日志时，被藏起的 key 仍列出来。
+            Call("ClosePopup");
+            Call("ClearConsole");
+            OpenPopup("Members");
+            Assert.IsNotNull(Popup.Q("debugx-member-" + DebugxProjectSettings.Instance.AdminInfo.key));
+            Press(Popup.Q<Button>("debugx-members-all"));
+            Assert.IsNull(Get<LogFilterCriteria>("_criteria").HiddenMemberKeys);
+        }
+
+        private static void Touch(VisualElement target, Vector2 position, TouchPhase phase)
+        {
+            var touch = new Touch { fingerId = 0, position = position, phase = phase };
+            EventBase evt = phase == TouchPhase.Began ? PointerDownEvent.GetPooled(touch)
+                : phase == TouchPhase.Ended ? PointerUpEvent.GetPooled(touch) : (EventBase)PointerMoveEvent.GetPooled(touch);
+            using (evt)
             {
-                Call($"Set{popup}Popup", true);
-                yield return Settle();
-                VisualElement root = Get<VisualElement>($"_{popup.ToLowerInvariant()}Popup");
-                VisualElement close = root.Query<Button>().Where(b => b.text == "X").First();
-                VisualElement hit = root.panel.Pick(close.worldBound.center);
-                Assert.IsTrue(hit == close || close.Contains(hit), $"{popup}: {Describe(hit)} is on top of the popup's close button");
+                evt.target = target;
+                target.SendEvent(evt);
+            }
+        }
+
+        // Whole rows are check boxes: a finger that starts a scroll on one must not switch it. 整行都是勾选框：手指从上面开始滚动时不能切换它。
+        [UnityTest]
+        public IEnumerator Popup_ScrolledWithAFinger_SwitchesNothing()
+        {
+            yield return Open(549, 247, maximized: true, logs: 3);
+            OpenPopup("Settings");
+            yield return Settle();
+            var scroll = Popup.Q<ScrollView>();
+            Toggle print = scroll.Query<Toggle>().First();
+            bool before = Debugx.enableLog;
+            Vector2 at = print.worldBound.center;
+            Touch(print, at, TouchPhase.Began);
+            for (int i = 1; i <= 4; i++)
+            {
+                Touch(print, at + new Vector2(0, -15 * i), TouchPhase.Moved);
+                yield return null;
+            }
+            Touch(print, at + new Vector2(0, -60), TouchPhase.Ended);
+            yield return WaitForLayout();
+            Assert.Greater(scroll.scrollOffset.y, 20f, "scrolled");
+            Assert.AreEqual(before, Debugx.enableLog);
+
+            // The bar stays inside. 滚动条不超出弹层。
+            foreach (VisualElement part in scroll.verticalScroller.Query().ToList().Where(IsShown))
+                Assert.LessOrEqual(part.worldBound.xMax, Popup.worldBound.xMax, string.Join(" ", part.GetClasses()));
+        }
+
+        // The press outside belongs to the popup alone: not to the row under it, nor to the game.
+        // 点外面的那一下只归弹层：不会点到下面的行，也不会漏给游戏。
+        [UnityTest]
+        public IEnumerator Popup_ClosesOnDone_OrOnAPressAnywhereOutside_WhichReachesNothingElse()
+        {
+            foreach (var size in new[] { new Vector2Int(549, 247), new Vector2Int(1200, 800) })
+            {
+                yield return Open(size.x, size.y, maximized: false, logs: 40);
+                foreach (string kind in new[] { "Members", "More", "Settings" })
+                {
+                    OpenPopup(kind);
+                    yield return Settle();
+                    Assert.IsTrue(IsShown(Popup));
+                    Assert.IsFalse(Popup.Query<Button>().ToList().Any(b => b.text == "\u00d7"), "a × closes the whole panel only");
+                    VisualElement scrim = Get<VisualElement>("_popupScrim");
+                    Vector2 row = new Vector2(Panel.worldBound.xMin + 20f, List.worldBound.yMax - 11f);
+                    List<Vector2> outside = new[] { row, Get<Button>("_closeButton").worldBound.center, new Vector2(size.x - 2f, size.y - 2f) }
+                        .Where(point => !Popup.worldBound.Contains(point)).ToList();
+                    foreach (Vector2 point in outside)
+                    {
+                        Assert.AreSame(scrim, scrim.panel.Pick(point), $"{size}, {kind}: something is over the layer at {point}");
+                    }
+                    Rect done = Popup.Q<Button>("debugx-popup-done").worldBound;
+                    Assert.IsTrue(Popup.worldBound.Contains(done.center));
+
+                    Send<PointerDownEvent>(scrim, outside[0]);
+                    Assert.IsTrue(IsShown(Popup), "closes on release, so that the release has nowhere to go");
+                    Send<PointerUpEvent>(scrim, outside[0]);
+                    yield return WaitForLayout();
+                    Assert.IsFalse(IsShown(Popup));
+                    Assert.IsFalse(IsShown(scrim));
+                    Assert.AreEqual(-1, List.selectedIndex);
+                    Assert.IsTrue(Get<bool>("_visible"));
+
+                    OpenPopup(kind);
+                    yield return WaitForLayout();
+                    Press(Popup.Q<Button>("debugx-popup-done"));
+                    yield return WaitForLayout();
+                    Assert.IsFalse(IsShown(Popup));
+                }
+
+                // It is outside the panel, so hiding that must take it away too. 它在面板之外，关面板时也要一起消失。
+                OpenPopup("More");
+                Call("SetPanelVisible", false);
+                yield return WaitForLayout();
+                Assert.IsFalse(IsShown(Get<VisualElement>("_popupScrim")));
+                DestroyConsole();
             }
         }
 
@@ -432,122 +596,436 @@ namespace DebugxLog.Tests
             DebugxMemberInfo[] members = settings.members;
             settings.members = new[] { new DebugxMemberInfo(-1, "Normal"), new DebugxMemberInfo(longKey, "A member with a very long name indeed") };
             Debugx.OnAwake();
+            int only = Debugx.logThisKeyMemberOnly;
             try
             {
                 yield return Open(247, 549, maximized: true);
-                Call("ToggleMore");
-                Call("SetSourcePopup", true);
+                OpenPopup("Settings");
                 yield return Settle();
 
-                VisualElement view = Get<VisualElement>("_sourcePopup").Q<ScrollView>().contentViewport;
+                VisualElement view = Popup.Q<ScrollView>().contentViewport;
                 foreach (int key in new[] { -1, longKey })
                 {
                     var button = view.Q<Button>("min-level-" + key);
-                    Rect name = button.parent[1].worldBound, level = button.worldBound;
+                    Rect name = button.parent.Q<Toggle>().Q<Label>().worldBound, level = button.worldBound;
                     Assert.LessOrEqual(level.xMax, view.worldBound.xMax + 0.5f, "the button must fit the popup");
                     Assert.LessOrEqual(name.xMax, level.xMin + 0.5f, "the name must not run under the button");
-                    Assert.GreaterOrEqual(name.width, 100f, "enough of the name must stay");
-                    Vector2 widest = button.MeasureTextSize("Warn+", 0, VisualElement.MeasureMode.Undefined, 0, VisualElement.MeasureMode.Undefined);
-                    Assert.LessOrEqual(widest.x, button.contentRect.width + 0.5f, "the level must not be cut off");
+                    Assert.GreaterOrEqual(name.width, 90f, "enough of the name must stay");
+                    foreach (VisualElement icon in button.Children())
+                        Assert.IsTrue(level.xMin <= icon.worldBound.xMin && icon.worldBound.xMax <= level.xMax, "the icons must fit the button");
                 }
 
+                // The bright icons print. 亮着的图标才打印。
                 var longButton = view.Q<Button>("min-level-" + longKey);
-                foreach (var expected in new[] { (DebugxLogLevel.Warning, "Warn+"), (DebugxLogLevel.Error, "Error"), (DebugxLogLevel.Log, "Log+") })
+                string Bright() => string.Concat(longButton.Children().Select(icon => icon.style.opacity.value > 0.9f ? "1" : "0"));
+                Assert.AreEqual("111", Bright());
+                foreach (var expected in new[] { (DebugxLogLevel.Warning, "011"), (DebugxLogLevel.Error, "001"), (DebugxLogLevel.Log, "111") })
                 {
-                    using (var submit = NavigationSubmitEvent.GetPooled())
-                    {
-                        submit.target = longButton;
-                        longButton.SendEvent(submit);
-                    }
-                    Assert.AreEqual(expected, (Debugx.MemberMinLevel(longKey), longButton.text));
+                    Press(longButton);
+                    Assert.AreEqual(expected, (Debugx.MemberMinLevel(longKey), Bright()));
                 }
                 Assert.AreEqual(DebugxLogLevel.Log, Debugx.MemberMinLevel(-1));
+
+                // A press anywhere on a row counts, not only on its box. 点整行都算，不只是勾选框。
+                Toggle print = longButton.parent.Q<Toggle>();
+                Send<PointerDownEvent>(print, print.worldBound.center);
+                Send<PointerUpEvent>(print, print.worldBound.center);
+                Assert.IsFalse(Debugx.MemberIsEnable(longKey));
+
+                // Print only: the choices open under the button. “只打印”：选项在按钮下面展开。
+                VisualElement choices = view.Q("print-only-list");
+                Assert.IsFalse(IsShown(choices));
+                Press(view.Q<Button>("print-only"));
+                yield return WaitForLayout();
+                Assert.IsTrue(IsShown(choices));
+                Press(choices.Q<Button>("print-only-" + longKey));
+                Assert.AreEqual(longKey, Debugx.logThisKeyMemberOnly);
+                Press(choices.Q<Button>("print-only-0"));
+                Assert.AreEqual(0, Debugx.logThisKeyMemberOnly);
             }
             finally
             {
+                Debugx.logThisKeyMemberOnly = only;
                 settings.members = members;
                 Debugx.OnAwake();
             }
         }
 
         [UnityTest]
-        public IEnumerator Landscape_ShowsTheDetailOnlyForASelection()
+        public IEnumerator Landscape_ShowsTheDetailBesideTheList_OnlyForASelection()
         {
             yield return Open(549, 247, maximized: true, logs: 40);
             Report("landscape");
             VisualElement detail = Get<VisualElement>("_detailPane");
 
-            Assert.LessOrEqual(ControlRows(), 2);
-            Assert.GreaterOrEqual(ListRows(), 6);
+            Assert.AreEqual(1, ControlRows());
+            int rows = ListRows();
+            Assert.GreaterOrEqual(rows, 9);
             Assert.IsFalse(IsShown(detail));
             AssertControlsFit("landscape");
 
-            // The bottom row in view, which the detail pane would cover. 视图最下面那行，详情出现后会盖住它。
-            int index = List.itemsSource.Count - 1;
             List.ScrollToItem(0);
             yield return Settle();
-            index = ListRows() - 1;
-            List.SetSelection(index);
+            List.SetSelection(rows - 1);
             yield return Settle();
             Report("landscape, selected");
 
             Assert.IsTrue(IsShown(detail));
-            Assert.GreaterOrEqual(ListRows(), 3);
-            // Three lines of text: the message, the first stack frame and room for one more.
-            // 三行文字：消息、第一帧堆栈，下面还放得下一行。
-            Assert.LessOrEqual(detail.Query<Label>().ToList()[1].worldBound.yMax + 18f, detail.worldBound.yMax);
-            Rect view = List.Q<ScrollView>().contentViewport.worldBound;
-            float rowBottom = view.yMin + (index + 1) * RowHeight
-                              - List.Q<ScrollView>().scrollOffset.y;
-            Assert.LessOrEqual(rowBottom, view.yMax + 1f, "the selected row must stay in view");
+            Assert.AreEqual(rows, ListRows(), "the list keeps its height");
+            Assert.AreEqual(List.worldBound.xMax, detail.worldBound.xMin, 1f);
+            Assert.AreEqual(549f * 0.46f, detail.layout.width, 2f);
+            Assert.AreEqual(Panel.worldBound.yMax, detail.worldBound.yMax, 1.5f);
+            foreach (Button button in detail.Query<Button>().ToList().Where(IsShown))
+                Assert.LessOrEqual(button.worldBound.xMax, detail.worldBound.xMax, button.text);
 
-            Call("ClearListSelection"); // what the detail's close button does. 详情关闭按钮做的事。
+            Press(detail.Q<Button>("debugx-detail-hide"));
             yield return Settle();
             Assert.IsFalse(IsShown(detail));
         }
 
         [UnityTest]
-        public IEnumerator Desktop_LooksAsBefore_AndButtonsFitAtAnyWidth()
+        public IEnumerator Desktop_IsOneRowWithoutAnEmptyDetail_AndButtonsFitAtAnyWidth()
         {
             yield return Open(1200, 800, maximized: false, logs: 40);
             Report("desktop");
 
-            Assert.IsFalse(IsShown(Get<Button>("_moreButton")));
-            Assert.IsTrue(ExtrasShown);
-            Assert.IsTrue(IsShown(Get<VisualElement>("_detailPane")), "a tall panel always has its detail pane");
-            Assert.AreEqual(3, ControlRows(), "two toolbar rows, as before, and the search row");
-            Assert.AreEqual(Toolbar.Children().First().worldBound.center.y, Get<Button>("_netButton").worldBound.center.y, 4f,
-                "everything up to Net stays on the first row");
-            Assert.AreSame(Get<VisualElement>("_countGroup"), Toolbar.Children().Last(), "the counts stay last");
+            Assert.IsTrue(FoldedShown);
+            Assert.IsFalse(IsShown(Get<VisualElement>("_detailPane")), "no empty pane without a selection");
+            Assert.AreEqual(1, ControlRows());
+            Assert.IsTrue(IsShown(Row("mobile-row").Q("time")));
             AssertControlsFit("desktop");
+            foreach (string name in Folded) Assert.AreEqual(26f, Get<VisualElement>(name).layout.height, 0.5f);
 
-            // With full counts the wide toolbar is at its widest. 计数顶满时宽工具栏最宽。
-            foreach (string count in new[] { "_logCount", "_warnCount", "_errorCount" }) Get<Label>(count).text = "999+";
-            foreach (int width in new[] { 247, 300, 363, 419, 420, 480, 549, 639, 640, 745, 800, 900 })
+            // The bottom row in view, which the detail pane would cover. 视图最下面那行，详情出现后会盖住它。
+            List.ScrollToItem(0);
+            yield return Settle();
+            int index = ListRows() - 1;
+            List.SetSelection(index);
+            yield return Settle();
+            Rect view = List.Q<ScrollView>().contentViewport.worldBound;
+            float rowBottom = view.yMin + (index + 1) * RowHeight - List.Q<ScrollView>().scrollOffset.y;
+            Assert.LessOrEqual(rowBottom, view.yMax + 1f, "the selected row must stay in view");
+            Call("ClearListSelection");
+
+            // With full counts the toolbar is at its widest. 计数顶满时工具栏最宽。
+            Call("ToggleMaximized");
+            foreach (bool maximized in new[] { true, false })
+            foreach (int width in new[] { 247, 300, 363, 419, 420, 480, 549, 639, 640, 700, 745, 800, 900 })
             {
+                if (!maximized && width < 320) continue; // no smaller when restored. 还原时不会更小。
                 SetSize(width, 600);
-                if (!Get<bool>("_maximized")) Call("ToggleMaximized");
+                if (Get<bool>("_maximized") != maximized) Call("ToggleMaximized");
+                yield return WaitForLayout();
+                if (!maximized) Call("PlacePanel", 0f, 0f, (float)width, 600f);
                 yield return WaitForLayout();
                 Assert.AreEqual(width, Panel.layout.width, 1f);
-                AssertControlsFit(width + " wide");
-                if (width >= 640) Assert.LessOrEqual(ControlRows(), 3, width + " wide: the full toolbar takes two rows at most");
-                else
+                foreach (string count in new[] { "0", "999+" })
                 {
-                    Call("ToggleMore");
+                    foreach (string label in new[] { "_logCount", "_warnCount", "_errorCount" }) Get<Label>(label).text = count;
                     yield return WaitForLayout();
-                    AssertControlsFit(width + " wide, More");
-                    Call("ToggleMore");
+                    AssertControlsFit($"{width} wide, maximized {maximized}, {count}");
+                    Assert.LessOrEqual(ControlRows(), width < 420 || width < 520 && !maximized ? 3 : 2, width + " wide");
                 }
             }
+        }
 
-            // Restored on a phone: two thirds of 247 x 549 and of 549 x 247. 手机上还原：247 × 549 与 549 × 247 的 66%。
-            Call("ToggleMaximized");
-            foreach (var size in new[] { new Vector2Int(247, 549), new Vector2Int(549, 247) })
+        // The rows depend on the controls' widths, which must not depend on the rows. 分几行看控件的宽度，控件的宽度不能反过来看分几行。
+        [UnityTest]
+        public IEnumerator Toolbar_Settles_AtEveryWidth()
+        {
+            yield return Open(900, 600, maximized: false);
+            foreach (string label in new[] { "_logCount", "_warnCount", "_errorCount" }) Get<Label>(label).text = "999+";
+            for (int width = 400; width <= 480; width += 4)
             {
-                SetSize(size.x, size.y);
+                Call("PlacePanel", 0f, 0f, (float)width, 600f);
                 yield return WaitForLayout();
-                Assert.AreEqual(size.x * 0.66f, Panel.layout.width, 1f);
-                AssertControlsFit("restored " + size);
+                int rows = ControlRows();
+                for (int frame = 0; frame < 3; frame++)
+                {
+                    yield return null;
+                    Assert.AreEqual(rows, ControlRows(), width + " wide");
+                }
+            }
+        }
+
+        // What is typed changes the counts, which can move the search box to another row: it must keep the focus, or the soft
+        // keyboard closes. 输入的字会改变计数，搜索框可能因此换行：它不能丢掉焦点，否则软键盘会收起。
+        [UnityTest]
+        public IEnumerator SearchBox_KeepsTheFocus_WhenItMovesToAnotherRow()
+        {
+            yield return Open(247, 549, maximized: true, logs: 3);
+            var field = Get<TextField>("_searchField");
+            field.Focus();
+            yield return WaitForLayout();
+            var focused = field.panel.focusController.focusedElement as VisualElement;
+            Assert.IsTrue(focused == field || field.Contains(focused));
+            float row = field.worldBound.y;
+            var button = Get<Button>("_memberButton");
+            button.text = "Members of everything";
+            yield return WaitForLayout();
+            Assert.Greater(field.worldBound.y, row + 20f, "its own row");
+            Assert.AreSame(focused, field.panel.focusController.focusedElement);
+            button.text = "Members";
+            yield return WaitForLayout();
+            Assert.AreEqual(row, field.worldBound.y, 1f);
+            Assert.AreSame(focused, field.panel.focusController.focusedElement);
+        }
+
+        [UnityTest]
+        public IEnumerator Restored_IsNeverSmallerThanTheMinimum_UnlessTheScreenIs()
+        {
+            foreach (var (screen, panel) in new[]
+            {
+                (new Vector2(247, 549), new Vector2(247, 362)), (new Vector2(549, 247), new Vector2(362, 220)),
+                (new Vector2(300, 200), new Vector2(300, 200)), (new Vector2(1200, 800), new Vector2(792, 528)),
+            })
+            {
+                yield return Open((int)screen.x, (int)screen.y, maximized: false, logs: 3);
+                Assert.AreEqual(panel.x, Panel.layout.width, 1f, screen.ToString());
+                Assert.AreEqual(panel.y, Panel.layout.height, 1f, screen.ToString());
+                Assert.IsTrue(Panel.worldBound.xMax <= screen.x + 0.5f && Panel.worldBound.yMax <= screen.y + 0.5f, "inside the screen");
+                AssertControlsFit("restored on " + screen);
+                DestroyConsole();
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator PanelCanBeMovedAndResized_WhichIsKept_AndStaysOnTheScreen()
+        {
+            yield return Open(1200, 800, maximized: false, logs: 3);
+            VisualElement handle = Get<VisualElement>("_handle"), corner = Get<VisualElement>("_resizeCorner");
+            Assert.IsTrue(IsShown(handle) && IsShown(corner));
+
+            Drag(handle, new Vector2(100, 60));
+            yield return WaitForLayout();
+            Assert.AreEqual(new Rect(108, 68, 792, 528), Rounded(Panel.layout));
+            Drag(corner, new Vector2(-292, -128));
+            yield return WaitForLayout();
+            Assert.AreEqual(new Rect(108, 68, 500, 400), Rounded(Panel.layout));
+            Drag(corner, new Vector2(-900, -900));
+            yield return WaitForLayout();
+            Assert.AreEqual(new Rect(108, 68, 320, 220), Rounded(Panel.layout), "the smallest");
+            Assert.IsTrue(IsShown(handle), "still movable");
+            Drag(corner, new Vector2(280, 180));
+            Drag(handle, new Vector2(5000, 5000)); // far out of the panel. 拖出面板很远。
+            yield return WaitForLayout();
+            Assert.AreEqual(new Rect(600, 400, 600, 400), Rounded(Panel.layout), "held at the edge");
+
+            Call("ToggleMaximized");
+            yield return WaitForLayout();
+            Assert.IsFalse(IsShown(handle) || IsShown(corner));
+            Call("ToggleMaximized");
+
+            // Another resolution, then a new session. 换分辨率，再重新打开。
+            SetSize(500, 300);
+            yield return WaitForLayout();
+            Assert.AreEqual(new Rect(180, 80, 320, 220), Rounded(Panel.layout));
+            DestroyConsole();
+            yield return Open(1200, 800, maximized: false);
+            Assert.AreEqual(new Rect(600, 400, 600, 400), Rounded(Panel.layout), "kept, as shares of the screen");
+        }
+
+        private static Rect Rounded(Rect r) => new Rect(Mathf.Round(r.x), Mathf.Round(r.y), Mathf.Round(r.width), Mathf.Round(r.height));
+
+        // Disabled, or hidden by the shortcut, in the middle of a drag. 拖到一半时被停用，或用快捷键关掉。
+        [UnityTest]
+        public IEnumerator DragCutShort_DoesNotStick()
+        {
+            yield return Open(1200, 800, maximized: false);
+            foreach (System.Action cut in new System.Action[]
+            {
+                () => { _go.SetActive(false); _go.SetActive(true); },
+                () => { Call("SetPanelVisible", false); Call("SetPanelVisible", true); },
+            })
+            {
+                Vector2 at = Get<VisualElement>("_handle").worldBound.center;
+                Send<PointerDownEvent>(Get<VisualElement>("_handle"), at);
+                Send<PointerMoveEvent>(Get<VisualElement>("_handle"), at + new Vector2(30, 0));
+                cut();
+                yield return Settle();
+                float x = Panel.layout.x;
+                Drag(Get<VisualElement>("_handle"), new Vector2(10, 0));
+                yield return WaitForLayout();
+                Assert.AreEqual(x + 10f, Panel.layout.x, 1f);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator DetailHeight_FollowsItsEdge_LeavesTheListRoom_AndIsKept()
+        {
+            yield return Open(900, 600, maximized: true, logs: 40);
+            List.SetSelection(5);
+            yield return Settle();
+            VisualElement detail = Get<VisualElement>("_detailPane"), header = Get<VisualElement>("_detailHeader");
+            Assert.AreEqual(600f * 0.34f, detail.layout.height, 2f);
+
+            Drag(header, new Vector2(0, -60));
+            yield return WaitForLayout();
+            Assert.AreEqual(600f * 0.34f + 60f, detail.layout.height, 2f);
+            DestroyConsole();
+            yield return Open(900, 600, maximized: true, logs: 40);
+            List.SetSelection(5);
+            yield return Settle();
+            detail = Get<VisualElement>("_detailPane");
+            Assert.AreEqual(600f * 0.34f + 60f, detail.layout.height, 2f, "kept");
+
+            Drag(Get<VisualElement>("_detailHeader"), new Vector2(0, -2000));
+            yield return WaitForLayout();
+            Assert.GreaterOrEqual(ListRows(), 3);
+            Drag(Get<VisualElement>("_detailHeader"), new Vector2(0, 2000));
+            yield return WaitForLayout();
+            Assert.AreEqual(60f, detail.layout.height, 1f);
+        }
+
+        [UnityTest]
+        public IEnumerator Rows_ShowTagsInsteadOfThePrefix_AndWhereTheSearchHit()
+        {
+            yield return Open(900, 600, maximized: true, logs: 1);
+            AddLog(4711, "Probe", "scene loaded", net: NetTag.Server);
+            Call("ForceRefresh");
+            yield return WaitForLayout();
+
+            VisualElement row = Row("scene loaded");
+            StringAssert.DoesNotContain("[Debugx]", row.Q<Label>("msg").text);
+            Assert.AreEqual("Probe", row.Q<Label>("member-tag").text);
+            Assert.AreEqual("S", row.Q<Label>("net-tag").text);
+            Assert.AreEqual(TextOverflow.Ellipsis, row.Q<Label>("msg").resolvedStyle.textOverflow);
+            Assert.IsFalse(IsShown(Row("mobile-row").Q("member-tag")), "a plain log has no tag");
+            Color border = row.Q("member-tag").resolvedStyle.borderTopColor;
+
+            // Selected: white, whatever the member's color. 选中：白字，不论成员是什么颜色。
+            StringAssert.Contains("<color", row.Q<Label>("msg").text);
+            List.SetSelection(1);
+            yield return WaitForLayout();
+            StringAssert.DoesNotContain("<color", Row("scene loaded").Q<Label>("msg").text);
+            Assert.AreEqual(Color.white, Row("scene loaded").Q<Label>("msg").resolvedStyle.color);
+            Call("ClearListSelection");
+            yield return WaitForLayout();
+            StringAssert.Contains("<color", Row("scene loaded").Q<Label>("msg").text);
+
+            var criteria = Get<LogFilterCriteria>("_criteria");
+            criteria.Search.SearchStackTrace = true;
+            foreach (var (text, marked, tag, stack) in new[] { ("scene", true, false, false), ("Probe", false, true, false), ("Loader", false, false, true) })
+            {
+                criteria.Search.Text = text;
+                Call("OnCriteriaChanged");
+                yield return WaitForLayout();
+                row = Row("loaded");
+                Assert.AreEqual(marked, row.Q<Label>("msg").text.Contains("<mark"), text);
+                Assert.AreEqual(tag, row.Q("member-tag").resolvedStyle.borderTopColor != border, text);
+                Assert.AreEqual(stack, IsShown(row.Q("in-stack")), text);
+            }
+        }
+
+        // A mouse click on the tag shows only its member; a finger, which may be starting a scroll there, selects the row.
+        // 鼠标单击标签只看该成员；手指可能正要从那里开始滚动，按选中该行算。
+        [UnityTest]
+        public IEnumerator Tag_ClickedWithTheMouse_ShowsOnlyItsMember_ButNotWithAFinger()
+        {
+            yield return Open(900, 600, maximized: true, logs: 1);
+            AddLog(4711, "Probe", "scene loaded");
+            Call("ForceRefresh");
+            yield return WaitForLayout();
+            VisualElement tag = Row("scene loaded").Q("member-tag");
+
+            Touch(tag, tag.worldBound.center, TouchPhase.Began);
+            Assert.AreEqual(2, List.itemsSource.Count);
+
+            Send<PointerDownEvent>(tag, tag.worldBound.center);
+            Assert.AreEqual(1, List.itemsSource.Count);
+            Assert.AreEqual(-1, List.selectedIndex);
+        }
+
+        [UnityTest]
+        public IEnumerator Detail_FoldsInternalCalls_UnlessNothingWouldBeLeft()
+        {
+            yield return Open(900, 600, maximized: true);
+            AddLog(4711, "Probe", "with source");
+            AddLog(4711, "Probe", "of a build", stack: "Game.Loader:Finish ()\nGame.Loader:Update ()");
+            Call("ForceRefresh");
+            var stack = Get<VisualElement>("_stackContainer");
+            string Lines() => string.Join("|", stack.Query<Label>().ToList().Select(l => l.text.Split(' ')[0]));
+
+            List.SetSelection(0);
+            Assert.AreEqual("Game.Loader:Finish|Game.Loader:Update", Lines());
+            var more = stack.Q<Button>("debugx-internal-calls");
+            Assert.AreEqual("2 more internal calls", more.text);
+            Press(more);
+            Assert.AreEqual("UnityEngine.Debug:Log|DebugxLog.Debugx:Creator|Game.Loader:Finish|Game.Loader:Update", Lines());
+            Assert.AreEqual("Hide internal calls", stack.Q<Button>("debugx-internal-calls").text);
+
+            List.SetSelection(1);
+            Assert.AreEqual("Game.Loader:Finish|Game.Loader:Update", Lines());
+            Assert.IsNull(stack.Q<Button>("debugx-internal-calls"));
+            List.SetSelection(0);
+            Assert.AreEqual("2 more internal calls", stack.Q<Button>("debugx-internal-calls").text, "folded again for another log");
+        }
+
+        [UnityTest]
+        public IEnumerator Clear_HintsWhilePressed_AndClearsOnlyAfterASecond()
+        {
+            yield return Open(247, 549, maximized: true, logs: 3);
+            var clear = Get<Button>("_clearButton");
+            Assert.AreEqual("Clear", clear.text);
+            Send<PointerDownEvent>(clear, clear.worldBound.center);
+            yield return WaitForLayout();
+            Assert.AreEqual("Hold to clear", clear.text);
+            AssertControlsFitWhileHolding();
+            Send<PointerUpEvent>(clear, clear.worldBound.center);
+            yield return WaitForLayout();
+            Assert.AreEqual("Hold to clear", clear.text, "long enough to read");
+            Assert.AreEqual(3, List.itemsSource.Count);
+
+            Send<PointerDownEvent>(clear, clear.worldBound.center);
+            for (float end = Time.realtimeSinceStartup + 5f; List.itemsSource.Count > 0 && Time.realtimeSinceStartup < end;) yield return null;
+            Assert.AreEqual(0, List.itemsSource.Count);
+            Assert.AreEqual("Clear", clear.text);
+        }
+
+        private void AssertControlsFitWhileHolding()
+        {
+            Rect field = Get<TextField>("_searchField").worldBound, clear = Get<Button>("_clearButton").worldBound;
+            Assert.LessOrEqual(clear.xMax, field.xMin + 0.5f);
+            Assert.AreEqual(clear.y, field.y, 1f, "still the same row");
+            Assert.GreaterOrEqual(field.width, 30f);
+        }
+
+        // A list held still while it is scrolled up must not show old counts. 上翻而停住的列表，计数不能停在旧值。
+        [UnityTest]
+        public IEnumerator Counts_FollowTheFilters_AndGoOnWhileTheListIsScrolledUp()
+        {
+            yield return Open(549, 600, maximized: true, logs: 100);
+            List.Q<ScrollView>().verticalScroller.value = 0;
+            yield return Settle();
+            Debug.LogWarning("mobile-later");
+            yield return Settle();
+            Assert.AreEqual(100, List.itemsSource.Count, "held still");
+            Assert.AreEqual("1", Get<Label>("_warnCount").text);
+
+            Get<LogFilterCriteria>("_criteria").Search.Text = "row 1";
+            Call("OnCriteriaChanged");
+            Assert.AreEqual("11", Get<Label>("_logCount").text, "row 1, 10 to 19");
+            Assert.AreEqual("0", Get<Label>("_warnCount").text);
+            Get<LogFilterCriteria>("_criteria").ShowLog = false;
+            Call("OnCriteriaChanged");
+            Assert.AreEqual("11", Get<Label>("_logCount").text, "whatever the level switches say");
+        }
+
+        [UnityTest]
+        public IEnumerator CopyButtons_SayCopied()
+        {
+            yield return Open(549, 600, maximized: true, logs: 3);
+            List.SetSelection(1);
+            yield return WaitForLayout();
+            OpenPopup("More");
+            foreach (Button button in new[] { Get<VisualElement>("_detailHeader").Q<Button>("debugx-detail-copy"), Popup.Q<Button>("debugx-copy-latest") })
+            {
+                string normal = button.text;
+                Press(button);
+                Press(button); // twice must not make "Copied" the normal text. 点两下不能把 “Copied” 当成平常的文字。
+                StringAssert.StartsWith("Copied", button.text);
+                for (float end = Time.realtimeSinceStartup + 5f; button.text != normal && Time.realtimeSinceStartup < end;) yield return null;
+                Assert.AreEqual(normal, button.text);
             }
         }
 
@@ -628,7 +1106,7 @@ namespace DebugxLog.Tests
             yield return Settle();
             Assert.IsTrue(IsShown(button));
             Assert.AreEqual("+6", button.text);
-            Assert.GreaterOrEqual(button.layout.height, Get<Button>("_copyButton").layout.height - 0.5f, "no smaller than the toolbar's");
+            Assert.GreaterOrEqual(button.layout.height, Get<Button>("_memberButton").layout.height - 0.5f, "no smaller than the toolbar's");
             Assert.AreEqual(rows, List.itemsSource.Count, "the list scrolled up must not be rebuilt");
             Rect r = button.worldBound, view = List.worldBound;
             Assert.AreEqual(view.center.x, r.center.x, 1f);
