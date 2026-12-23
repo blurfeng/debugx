@@ -1,0 +1,205 @@
+# Compiles Debugx with and without DEBUG_X, runs the EditMode / PlayMode tests and builds and runs a player with GameCI,
+# on the same slim projects as Tools~/compile-and-test.ps1 (here: Linux container, Linux player).
+# 用 GameCI 做定义 / 不定义 DEBUG_X 的编译、EditMode / PlayMode 测试、打包并运行；精简工程与 Tools~/compile-and-test.ps1
+# 相同（这里是 Linux 容器、Linux 包）。
+#
+# Needs the secrets UNITY_EMAIL, UNITY_PASSWORD and UNITY_LICENSE (Personal) or UNITY_SERIAL (Pro); skipped without them.
+# 需要 Secrets：UNITY_EMAIL、UNITY_PASSWORD，加 UNITY_LICENSE（个人版）或 UNITY_SERIAL（专业版）；没配置就跳过。
+name: Unity
+
+# Manual only, so nothing uses your quota by itself. To run on push / PR, add below (PRs from forks get no secrets and
+# are skipped):
+# 只手动触发，不自动占用额度。要改成推送或 PR 时触发，在下面加（来自 fork 的 PR 拿不到 Secrets，会跳过）：
+#   push:
+#     branches: [dev, main]
+#   pull_request:
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  checks: write # the test runner's result check. 测试结果检查项。
+  actions: read # the job that saves the logs. 保存日志的作业。
+
+jobs:
+  secrets:
+    name: 检查密钥
+    runs-on: ubuntu-latest
+    outputs:
+      ok: ${{ steps.check.outputs.ok }}
+    steps:
+      - id: check
+        env:
+          HAS_LOGIN: ${{ secrets.UNITY_EMAIL != '' && secrets.UNITY_PASSWORD != '' }}
+          HAS_KEY: ${{ secrets.UNITY_LICENSE != '' || secrets.UNITY_SERIAL != '' }}
+        run: |
+          if [ "$HAS_LOGIN" = true ] && [ "$HAS_KEY" = true ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            msg='没有配置 Unity 许可证 Secrets（UNITY_EMAIL、UNITY_PASSWORD、UNITY_LICENSE 或 UNITY_SERIAL），跳过编译与测试。'
+            echo "::notice::$msg"
+            echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  unity:
+    name: Unity ${{ matrix.unity }} (DEBUG_X ${{ matrix.define }})
+    needs: secrets
+    if: needs.secrets.outputs.ok == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        unity: ['2022.3.62f3', '6000.3.28f1']
+        define: [true, false]
+    env:
+      UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+      UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+      UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+      UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+      PRODUCT: Smoke-ci
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 建精简工程
+        run: |
+          p=ci-project
+          mkdir -p $p/Assets/Plugins $p/ProjectSettings $p/Packages ci-out
+          cp Assets/Plugins.meta $p/Assets/
+          for d in Plugins/Debugx DebugxSettings Tests; do
+            cp -r "Assets/$d" "$p/Assets/$d"
+            cp "Assets/$d.meta" "$p/Assets/$d.meta"
+          done
+          echo "m_EditorVersion: ${{ matrix.unity }}" > $p/ProjectSettings/ProjectVersion.txt
+          # Unity 6 ships test-framework 1.6.0. Unity 6 内置 1.6.0。
+          tf=1.1.33
+          case '${{ matrix.unity }}' in 6000.*) tf=1.6.0 ;; esac
+          sed "s/TEST_FRAMEWORK_VERSION/$tf/" Tools~/manifest.json > $p/Packages/manifest.json
+          if [ '${{ matrix.define }}' = true ]; then echo '-define:DEBUG_X' > $p/Assets/csc.rsp; fi
+
+      - name: EditMode 与 PlayMode 测试
+        if: matrix.define
+        uses: game-ci/unity-test-runner@v4
+        with:
+          projectPath: ci-project
+          testMode: all
+          artifactsPath: ci-out/tests
+          coverageEnabled: false
+          customParameters: -nographics
+          containerRegistryImageVersion: 4
+          checkName: Test Results ${{ matrix.unity }}
+
+      - name: 核对测试结果
+        if: matrix.define
+        run: |
+          fail=0
+          mapfile -t files < <(find ci-out/tests -name '*results.xml')
+          [ "${#files[@]}" -ge 2 ] || { echo "::error::应有 EditMode 和 PlayMode 两份结果，实际 ${#files[@]} 份"; fail=1; }
+          for f in "${files[@]}"; do
+            line=$(grep -m1 -o '<test-run [^>]*>' "$f")
+            passed=$(sed -n 's/.* passed="\([0-9]*\)".*/\1/p' <<< "$line")
+            failed=$(sed -n 's/.* failed="\([0-9]*\)".*/\1/p' <<< "$line")
+            skipped=$(sed -n 's/.* skipped="\([0-9]*\)".*/\1/p' <<< "$line")
+            echo "$f: 通过 $passed / 失败 $failed / 跳过 $skipped" | tee -a "$GITHUB_STEP_SUMMARY"
+            [ "${passed:-0}" -gt 0 ] && [ "$failed" = 0 ] || { echo "::error::$f 没通过"; fail=1; }
+          done
+          exit $fail
+
+      # Added only now, so the tests never see them. 到这一步才放进去，跑测看不到它们。
+      - name: 放入冒烟脚本
+        run: |
+          mkdir -p ci-project/Assets/Smoke/Editor
+          cp Tools~/smoke/SmokeTest.cs ci-project/Assets/Smoke/
+          cp Tools~/smoke/SmokeBuilder.cs ci-project/Assets/Smoke/Editor/
+          sed -i 's/logOutput: 0/logOutput: 1/' ci-project/Assets/DebugxSettings/Resources/DebugxProjectSettings.asset
+
+      - name: 编译并打包（Linux Mono）
+        uses: game-ci/unity-builder@v6
+        with:
+          projectPath: ci-project
+          targetPlatform: StandaloneLinux64
+          buildMethod: SmokeBuilder.Build
+          versioning: None
+          allowDirtyBuild: true
+          containerRegistryImageVersion: 4
+          customParameters: >-
+            -smokeOut /github/workspace/ci-project/build/Smoke -smokeBackend Mono
+            -smokeCompany SmokeVerify -smokeProduct ${{ env.PRODUCT }}
+
+      - name: 核对程序集
+        run: |
+          fail=0
+          has() { [ -f "ci-project/Library/ScriptAssemblies/$1.dll" ]; }
+          for n in Debugx Debugx.Editor DebugxLog.Console Debugx.Tests.Editor; do
+            has $n || { echo "::error::没有编出程序集 $n"; fail=1; }
+          done
+          for n in DebugxLog.Console.Runtime.UI Debugx.Tests.PlayMode; do
+            if [ '${{ matrix.define }}' = true ]; then has $n || { echo "::error::没有编出程序集 $n"; fail=1; }
+            else ! has $n || { echo "::error::不该编出的程序集 $n"; fail=1; }
+            fi
+          done
+          exit $fail
+
+      # Same checks as Test-Player in compile-and-test.ps1. 检查内容同 compile-and-test.ps1 的 Test-Player。
+      - name: 运行包
+        run: |
+          fail=0
+          problem() { echo "::error::$1"; fail=1; }
+          log=ci-out/player.log
+          code=0
+          sudo chmod +x ci-project/build/Smoke
+          timeout 120 ci-project/build/Smoke -batchmode -nographics -logFile "$PWD/$log" || code=$?
+          [ $code = 0 ] || problem "包退出码 $code"
+          grep -q 'SMOKE-done' $log || problem '冒烟脚本没有跑完'
+          if grep 'SMOKE-FAIL' $log; then problem '有 SMOKE-FAIL'; fi
+          if grep -v '^SMOKE-FAIL' $log | grep -E 'Exception\b'; then problem 'Player.log 里有异常'; fi
+          dirs=(ci-project/build)
+          data="$HOME/.config/unity3d/SmokeVerify/$PRODUCT"
+          [ -d "$data" ] && dirs+=("$data")
+          mapfile -t files < <(find "${dirs[@]}" -type f -name 'DebugxLog*.log')
+          if [ '${{ matrix.define }}' = true ]; then
+            [ "${#files[@]}" -gt 0 ] || problem '没有写出日志文件'
+            : > ci-out/debugx-files.log
+            for f in "${files[@]}"; do
+              head -c 64 "$f" | grep -q '==== Debugx Log ====' || problem "日志文件没有文件头：$f"
+              cat "$f" >> ci-out/debugx-files.log
+            done
+            for m in awake log warning error context thread; do
+              grep -qE "SMOKE-$m\b" ci-out/debugx-files.log || problem "日志文件里缺少 SMOKE-$m"
+            done
+            if grep -q 'SMOKE-below-level' ci-out/debugx-files.log; then problem '低于最低级别的日志写进了日志文件'; fi
+          else
+            [ "${#files[@]}" = 0 ] || problem "不定义 DEBUG_X 却写了日志文件：${files[*]}"
+            if grep -i -m5 'debugx' $log; then problem 'Player.log 里出现了 debugx'; fi
+          fi
+          exit $fail
+
+      - name: 保存结果与日志
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: unity-${{ matrix.unity }}-debugx-${{ matrix.define }}
+          path: ci-out
+
+  # The build's editor log only goes to the step output, so save the finished jobs' logs as an artifact too.
+  # 打包时编辑器日志只进步骤输出，所以把跑完的作业日志也存成产物。
+  logs:
+    name: 保存作业日志
+    needs: [secrets, unity]
+    if: always() && needs.secrets.outputs.ok == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir logs
+          api="repos/$GITHUB_REPOSITORY/actions"
+          gh api "$api/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" --paginate \
+            --jq '.jobs[] | select(.conclusion != null and .conclusion != "skipped") | "\(.id) \(.name)"' |
+          while read -r id name; do
+            gh api "$api/jobs/$id/logs" > "logs/$(tr -c 'A-Za-z0-9._\n-' '_' <<< "$name").log"
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: job-logs
+          path: logs

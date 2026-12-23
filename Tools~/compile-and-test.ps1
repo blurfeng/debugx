@@ -114,17 +114,9 @@ function Initialize-Project($proj, $ver) {
     Set-Content -LiteralPath "$proj\ProjectSettings\ProjectVersion.txt" -Value "m_EditorVersion: $ver" -Encoding ASCII
     # Unity 6 ships test-framework 1.6.0 and has no textrendering module. Unity 6 内置 1.6.0，且没有 textrendering 模块。
     $testFramework = if ($ver -like '6000.*') { '1.6.0' } else { '1.1.33' }
-    Set-Content -LiteralPath "$proj\Packages\manifest.json" -Encoding ASCII -Value @"
-{
-  "dependencies": {
-    "com.unity.test-framework": "$testFramework",
-    "com.unity.modules.imgui": "1.0.0",
-    "com.unity.modules.jsonserialize": "1.0.0",
-    "com.unity.modules.ui": "1.0.0",
-    "com.unity.modules.uielements": "1.0.0"
-  }
-}
-"@
+    # Shared with .github/workflows/unity.yml. 与 CI 工作流共用。
+    $manifest = [IO.File]::ReadAllText("$PSScriptRoot\manifest.json").Replace('TEST_FRAMEWORK_VERSION', $testFramework)
+    [IO.File]::WriteAllText("$proj\Packages\manifest.json", $manifest)
 }
 
 function Get-PersistentPath($run) { "$env:USERPROFILE\AppData\LocalLow\$company\$($run.Product)" }

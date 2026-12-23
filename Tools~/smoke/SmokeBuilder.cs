@@ -37,7 +37,7 @@ public static class SmokeBuilder
         {
             scenes = new[] { scene.path },
             locationPathName = Arg("-smokeOut"),
-            target = BuildTarget.StandaloneWindows64,
+            target = EditorUserBuildSettings.activeBuildTarget, // Windows locally, Linux on CI. 本机是 Windows，CI 上是 Linux。
             options = BuildOptions.CleanBuildCache,
         });
 

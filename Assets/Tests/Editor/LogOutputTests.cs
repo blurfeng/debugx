@@ -543,6 +543,7 @@ namespace DebugxLog.Tests
         // The full file can't be renamed (another program holds it): keep writing it, try only once, report once and later.
         // 写满的文件改不了名（被其他程序占用）：继续写它，只尝试一次，只报一次，且推迟报告。
         [UnityTest]
+        [UnityPlatform(RuntimePlatform.WindowsEditor)] // only Windows locks an open file. 只有 Windows 会锁住打开的文件。
         public IEnumerator RollFailure_CannotRename_KeepsWritingTheSameFile_ReportedOnce()
         {
             Start();
@@ -593,6 +594,7 @@ namespace DebugxLog.Tests
         // Failing to roll must not use up the write-failure report: a disk that fills up later is still reported.
         // 换文件失败不能占掉写入失败的那次报告：之后磁盘写满仍要报。
         [UnityTest]
+        [UnityPlatform(RuntimePlatform.WindowsEditor)] // only Windows locks an open file. 只有 Windows 会锁住打开的文件。
         public IEnumerator RollFailure_ThenWriteFailure_EachReportedOnce()
         {
             Start();
@@ -634,6 +636,7 @@ namespace DebugxLog.Tests
         // Another game instance is writing DebugxLog.log: this one writes, rolls and archives a file of its own.
         // 另一个游戏实例正在写 DebugxLog.log：本实例写自己的文件，换文件与存档也都用自己的。
         [Test]
+        [UnityPlatform(RuntimePlatform.WindowsEditor)] // only Windows locks an open file. 只有 Windows 会锁住打开的文件。
         public void FileHeldByAnotherInstance_IsLeftAlone_AndALogOfItsOwnIsWritten()
         {
             Directory.CreateDirectory(_dir);
