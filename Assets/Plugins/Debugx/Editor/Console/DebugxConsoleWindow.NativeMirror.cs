@@ -11,7 +11,7 @@ namespace DebugxLog.Console.Editor
     /// LogEntries' total count and, when it changes, reads the rows appended since its cursor
     /// (<see cref="EditorLogEntriesMirror.ReadNativeEntries"/>) and injects those the live channel did not deliver as
     /// Uncategorized entries. Many native messages (e.g. "Can't add component") DO reach the live channel, so a row counts as
-    /// delivered when a recent live Uncategorized entry has the same text and is not yet paired with another row. The cursor
+    /// delivered when a recent live entry not printed by Debugx has the same text and is not yet paired with another row. The cursor
     /// survives domain reloads (SessionState), so no row is mirrored twice; rows logged while the window was closed or during
     /// a reload are picked up by the next scan. Script rows logged during a domain reload, before OnEnable subscribes again
     /// (e.g. by [InitializeOnLoad] code), are read too, by the first scan after the reload. So are the logs a connected
@@ -20,7 +20,7 @@ namespace DebugxLog.Console.Editor
     /// （<c>UnityEditor.LogEntries</c>），从不经 <c>Application.logMessageReceived(Threaded)</c> 发出，live 通道看不到它们。这半边轮询
     /// LogEntries 的总条数，变化时读取游标之后新增的行（<see cref="EditorLogEntriesMirror.ReadNativeEntries"/>），把 live 通道没送来的
     /// 注入为“未分类”条目。许多原生消息（如 "Can't add component"）确实会经 live 通道到达，故某行若有一条最近的、文本相同且尚未与
-    /// 其它行配对的 live 未分类条目，即视为已送达。游标跨域重载存活（SessionState），任何一行都不会被镜像两次；窗口关着或域重载期间
+    /// 其它行配对的 live 非 Debugx 条目，即视为已送达。游标跨域重载存活（SessionState），任何一行都不会被镜像两次；窗口关着或域重载期间
     /// 打出的行由下一次扫描补上。域重载期间、OnEnable 重新订阅之前由脚本打出的行（如 [InitializeOnLoad] 代码里的）也会读取，由重载后的第一次扫描补上。
     /// 已连接的玩家程序成批发来的日志（Unity 6）则始终读取。
     /// </summary>
@@ -141,9 +141,9 @@ namespace DebugxLog.Console.Editor
             _nativeUsedSeqs.RemoveWhere(s => s <= floor);
             if (rows.Count == 0) return;
 
-            // Unpaired live entries newer than the floor, by text: the Uncategorized ones, plus the Debugx ones when script
-            // rows are read (a script row's live copy can be a member log; its RichText is the exact string Unity logged).
-            // 比下限新、未配对的 live 条目，按文本归组：未分类条目；读取脚本行时也包括 Debugx 条目（脚本行的 live 副本可能是成员日志，
+            // Unpaired live entries newer than the floor, by text: the ones not printed by Debugx, plus the Debugx ones when
+            // script rows are read (a script row's live copy can be a member log; its RichText is the exact string Unity logged).
+            // 比下限新、未配对的 live 条目，按文本归组：不是 Debugx 打的条目；读取脚本行时也包括 Debugx 条目（脚本行的 live 副本可能是成员日志，
             // 其 RichText 正是 Unity 收到的原串）。
             var live = new Dictionary<string, List<long>>();
             LogRingBuffer buf = _store.Buffer;
@@ -152,9 +152,9 @@ namespace DebugxLog.Console.Editor
                 DebugxLogEntry e = buf[i];
                 if (e.SequenceId <= floor) break;
                 if (_nativeUsedSeqs.Contains(e.SequenceId)) continue;
-                bool uncategorized = e.Category == LogEntryCategory.Uncategorized;
-                if (!uncategorized && (!scriptRows || e.Category == LogEntryCategory.Compile)) continue;
-                string key = NativeMatchText(uncategorized ? e.PlainText : e.RichText);
+                bool plain = IsPlainLog(e);
+                if (!plain && (!scriptRows || e.Category == LogEntryCategory.Compile)) continue;
+                string key = NativeMatchText(plain ? e.PlainText : e.RichText);
                 if (!live.TryGetValue(key, out List<long> ids)) live[key] = ids = new List<long>();
                 ids.Add(e.SequenceId);
             }
@@ -188,8 +188,11 @@ namespace DebugxLog.Console.Editor
             _contextFloorSeq = LastBufferSequence();
         }
 
+        // Not printed by Debugx, whether or not a rule put it under a member. 不是 Debugx 打的，不论有没有被规则归入成员。
+        private static bool IsPlainLog(DebugxLogEntry e) => !e.IsDebugx && e.Category != LogEntryCategory.Compile;
+
         private bool NeedsContextLookup(DebugxLogEntry e) =>
-            e.Category == LogEntryCategory.Uncategorized && e.ContextId == 0 && e.SequenceId > _contextFloorSeq
+            IsPlainLog(e) && e.ContextId == 0 && e.SequenceId > _contextFloorSeq
             && !_mirroredContextIds.ContainsKey(e.SequenceId);
 
         // The id of the object an entry was logged with, 0 when it had none or that can't be told for certain. The log callback

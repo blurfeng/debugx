@@ -122,6 +122,7 @@ namespace DebugxLog.Console.Editor
             // Unity carries private fields across a domain reload. The new store counts from 0, and nothing is selected in it.
             // 域重载会保留私有字段。新 store 从 0 计数，且没有选中项。
             _droppedBaseline = 0;
+            _memberRulesStale = true;
             _selectedIndex = -1;
             _detailCombinedText = string.Empty;
             LoadPrefs();
@@ -824,6 +825,7 @@ namespace DebugxLog.Console.Editor
         private void OnEditorUpdate()
         {
             if (_store == null) return;
+            if (_memberRulesStale) ApplyMemberRules();
             PumpCompileMirror();           // may inject compiler/import entries into the collector queue. 可能向采集队列注入编译器/导入条目。
             _store.Pump();                 // drains them (and live-channel entries) into the buffer. 将它们（及 live 通道条目）排空进缓冲。
             NoteDroppedLogs();

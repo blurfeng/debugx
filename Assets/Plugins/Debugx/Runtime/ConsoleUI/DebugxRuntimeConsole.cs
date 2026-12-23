@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.UIElements;
 // ENABLE_INPUT_SYSTEM only reflects the Player setting "Active Input Handling"; DEBUGX_INPUT_SYSTEM (asmdef versionDefines)
@@ -224,6 +225,8 @@ namespace DebugxLog.Console.Runtime
             if (_store == null) _store = _earlyStore ?? new DebugxLogStore(DebugxStaticData.RuntimeConsoleBufferCapacity);
             _earlyStore = null;
             _store.Start();
+            DebugxProjectSettingsAsset.OnApplyTo += ApplyMemberRules;
+            ApplyMemberRules();
             // Before the first Pump, so logs from before the panel existed are counted too.
             // 在第一次 Pump 之前订阅，面板建好之前的日志也能数到。
             _store.Collector.EntryProduced += CountNewEntry;
@@ -244,6 +247,7 @@ namespace DebugxLog.Console.Runtime
             SaveViewPrefs(); // persist toolbar state on teardown (play exit / GameObject destroy). 拆卸时（退出 Play/销毁）持久化工具栏状态。
             _store?.Stop();
             _store.Collector.EntryProduced -= CountNewEntry;
+            DebugxProjectSettingsAsset.OnApplyTo -= ApplyMemberRules;
             _moreOpen = false;
             _lastScrollValue = 0f;
 
@@ -259,6 +263,14 @@ namespace DebugxLog.Console.Runtime
 
             _running = false;
             ReportVisibility();
+        }
+
+        private void ApplyMemberRules()
+        {
+            DebugxProjectSettingsAsset asset = DebugxProjectSettingsAsset.Instance;
+            _store.Collector.SetMemberRules(asset != null
+                ? asset.memberRules?.Select(r => new LogMemberRule((LogMemberRuleType)r.type, r.match, r.memberKey))
+                : null);
         }
 
         // Also persist when the app is paused, so a backgrounded-then-killed mobile app keeps its toolbar state (OnDisable

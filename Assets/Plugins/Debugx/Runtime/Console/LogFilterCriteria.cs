@@ -49,7 +49,10 @@ namespace DebugxLog.Console
         /// <summary>Show Error-severity entries (Error/Assert/Exception). 显示 Error 级别条目（Error/Assert/Exception）。</summary>
         public bool ShowError = true;
 
-        /// <summary>Only show Debugx logs (hide non-Debugx "Uncategorized"). 仅显示 Debugx 日志（隐藏非 Debugx 的“未分类”）。</summary>
+        /// <summary>
+        /// Only show Debugx logs and logs a rule put under a member (hide "Uncategorized" and compile messages).
+        /// 仅显示 Debugx 日志与由规则归入成员的日志（隐藏“未分类”与编译消息）。
+        /// </summary>
         public bool OnlyDebugx = false;
 
         /// <summary>

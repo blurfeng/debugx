@@ -178,7 +178,7 @@ namespace DebugxLog.Console
                 default: if (!_criteria.ShowLog) return false; break;
             }
 
-            if (_criteria.OnlyDebugx && !e.IsDebugx) return false;
+            if (_criteria.OnlyDebugx && !e.IsDebugx && e.Category != LogEntryCategory.Member) return false;
 
             // Member-key and net-tag filters. Compile messages are editor tooling output, not a Debugx member, so they are exempt
             // (governed by the severity toggles / search instead) — otherwise unchecking "Uncategorized", whose sentinel

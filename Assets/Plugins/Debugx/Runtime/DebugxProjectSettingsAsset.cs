@@ -75,8 +75,13 @@ namespace DebugxLog
         // Highest member key ever issued. New members get the next one, so a deleted member's key is never handed out again.
         // 已发放过的最大成员 key。新成员取下一个，因此已删除成员的 key 不会再被发放。
         [HideInInspector] public int lastIssuedMemberKey;
-        
 
+        /// <summary>
+        /// Rules that put logs not printed by Debugx under a member in the Debugx Console; the first match wins.
+        /// 把非 Debugx 日志在 Debugx Console 里归入成员的规则；取第一条匹配的。
+        /// </summary>
+        [Tooltip("把非 Debugx 日志在 Debugx Console 里归入成员的规则，从上往下第一条匹配的生效")]
+        public DebugxMemberRuleAsset[] memberRules;
 
         public void ResetMembers(bool resetDefault = true, bool resetCustom = true)
         {

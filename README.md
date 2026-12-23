@@ -160,6 +160,22 @@ Debugx 的配置分为两处：`ProjectSettings`（影响整个项目）和 `Pre
 
 ![](Documents/cfg_member_1.png)
 
+#### 成员规则 Member Rules
+把**不是 Debugx 打印的日志**（第三方插件、引擎、普通 `Debug.Log`）在 Debugx Console 里归入某个成员，之后就能和该成员的日志一起过滤、搜索、折叠，不再都挤在 `未分类`。规则随项目提交，编辑器窗口和游戏内叠层都生效。每条规则是“类型 + 匹配内容 + 成员”：
+
+| 类型 | 匹配什么 | 例子 |
+| --- | --- | --- |
+| `Text Start` | 日志文本的开头。不算富文本标签和真机日志的设备名 | `[Net]` |
+| `Namespace` | 打印日志的代码的命名空间，含子命名空间 | `Vendor.Lib` 匹配 `Vendor.Lib` 与 `Vendor.Lib.Core`，不匹配 `Vendor.Library` |
+| `Assembly` | 打印日志的代码所在的程序集，不带 `.dll` | `Vendor.Lib.Runtime` |
+
+- 从上往下，**第一条匹配的规则生效**，拖动左侧的把手调整顺序。都区分大小写。
+- `Namespace` 和 `Assembly` 靠日志的堆栈判断，所以**没有堆栈的日志只有 `Text Start` 有效**：关闭了堆栈的构建、Mono 的正式包（非 Development Build），以及大多数真机日志。异常看的是抛出它的代码。
+- IL2CPP 包里，协程、`async` 方法和 lambda 打印的日志查不出程序集，请用 `Namespace`。
+- 标红的规则不生效：匹配内容为空，或成员已被删除。
+- 修改规则只影响之后的日志。日志的文字不变，编译消息不参与归类。
+- **只影响 Debugx Console 里的显示与过滤**：成员的打印开关和日志文件管不到这些日志。
+
 #### 日志输出 LogOutput
 日志输出功能会在项目开始运行时启动记录，在项目停止运行时结束记录并输出到本地文件。主要选项：
 - `logOutput`：是否输出日志到本地文件。
@@ -235,7 +251,7 @@ Debugx 内置了几个固定的预设成员，它们的 Key 已保留，请勿�
 > 旧版本中 `DebugxConsole` 只是一个运行时开关控制面板。现在它升级为完整的日志查看器，原来的运行时开关与测试开关被收纳进窗口内可展开的 [Editor 面板](#editor-面板)；旧的「屏幕绘制日志」功能已移除，由[游戏内运行时叠层](#游戏内运行时叠层)取代。
 
 ### 编辑器窗口
-通过 `Window -> Debugx -> DebugxConsole` 打开。为方便使用，可以把它和原生 `Console` / `Game` 标签页停靠在一起。窗口会捕获项目里所有的 Unity 日志：Debugx 成员日志按成员归类；非 Debugx 的普通日志（`Debug.Log`、引擎、第三方）统一归到 **Uncategorized**（未分类）。  
+通过 `Window -> Debugx -> DebugxConsole` 打开。为方便使用，可以把它和原生 `Console` / `Game` 标签页停靠在一起。窗口会捕获项目里所有的 Unity 日志：Debugx 成员日志按成员归类；非 Debugx 的普通日志（`Debug.Log`、引擎、第三方）归到 **Uncategorized**（未分类），也可以用[成员规则](#成员规则-member-rules)归入某个成员。  
 ![](Documents/console_editor_1.png)
 <!-- 截图占位：编辑器 Debugx Console 窗口全貌（工具栏 + 日志列表 + 下方详情面板） -->
 
@@ -272,14 +288,14 @@ Debugx 内置了几个固定的预设成员，它们的 Key 已保留，请勿�
 3. 让 Debugx Console 窗口开着。不需要打开原生 Console。
 
 消息前面会带上设备名，例如 `AndroidPlayer "Pixel"`。需要注意：
-- 成员是按日志里的 `[Sig: 签名]` 认出来的：**关闭了 `LogSignature`（打印签名）的成员认不出来，仍在 `未分类`**。非 Debugx 的日志同样在 `未分类`。
+- 成员是按日志里的 `[Sig: 签名]` 认出来的：**关闭了 `LogSignature`（打印签名）的成员认不出来，仍在 `未分类`**。非 Debugx 的日志同样在 `未分类`，可以用[成员规则](#成员规则-member-rules)的 `Text Start` 归入成员。
 - key、颜色与 Header 取自编辑器当前的成员配置。配置里已经没有的签名归到 `未注册`。
 - Unity 默认不把真机日志的堆栈发给编辑器，所以详情里通常没有堆栈。
 - 一条都收不到时，检查原生 Console 同一个下拉菜单里的 `Player Logging` 是否被关掉了。
 
 ### Editor 面板
 点击工具栏 **Editor（编辑器）** 展开。此面板把从工具栏收拢的视图选项与旧控制面板的运行时 / 测试开关集中到一处，便于在编辑器里边跑边调：
-- **视图选项**（始终可用）：`仅Debugx`（只显示带 `[Debugx]` 标签的日志，隐藏 Uncategorized）、`显示时间戳`（每行时间列）、`堆栈：仅脚本`（详情堆栈仅显示业务脚本帧，隐藏引擎与插件内部帧）。
+- **视图选项**（始终可用）：`仅Debugx`（只显示 Debugx 打印的日志，以及由[成员规则](#成员规则-member-rules)归入成员的日志，隐藏 Uncategorized）、`显示时间戳`（每行时间列）、`堆栈：仅脚本`（详情堆栈仅显示业务脚本帧，隐藏引擎与插件内部帧）。
 - **启用游戏内 Console**：是否在下次进入 Play 时自建[游戏内运行时叠层](#游戏内运行时叠层)（默认关闭，仅影响**编辑器 Play 模式**；真机需在代码中启用，详见该节）。
 - **运行时开关**（仅 Play 模式可用）：`EnableLog`（日志总开关）、`EnableLogMember`（成员日志总开关）、`仅打印此 Key`（仅打印指定 Key 成员，`0` 为关闭）。这些会实时改写 `Debugx` 的运行时状态。（逐成员开关请在 `Preferences -> Debugx` 或游戏代码中设置。）
 - **测试开关**：`Awake 测试打印` / `Start 测试打印` / `Update 测试打印`，用于快速确认 Debugx 是否正常工作。

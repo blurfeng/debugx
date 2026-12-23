@@ -162,6 +162,99 @@ namespace DebugxLog.Console
             return sb.ToString();
         }
 
+        private static readonly char[] _typeNameEnds = { '/', '+', '<', '[', '(', ':', ' ' };
+
+        /// <summary>
+        /// The type of the code that logged (the outermost one when it is nested), with its namespace; null when the stack
+        /// doesn't tell. Skipped on the way: Unity's own logging frames, a custom logHandler, [HideInCallstack] frames and the
+        /// .NET library, and for an exception also the engine API that threw it. No source file is needed, unlike for
+        /// <see cref="TryGetNavigationTarget"/>, since code in a dll has none.
+        /// 打印日志的代码所在的类型（嵌套时取最外层），带命名空间；堆栈看不出来时返回 null。途中跳过：Unity 自己的日志帧、自定义 logHandler、
+        /// [HideInCallstack] 帧、.NET 类库，异常则还有抛出它的引擎 API。与 <see cref="TryGetNavigationTarget"/> 不同，不要求有源文件，因为 dll 里的代码没有。
+        /// </summary>
+        internal static string FindCallerType(string stackTrace, LogType logType)
+        {
+            if (string.IsNullOrEmpty(stackTrace)) return null;
+
+            // Start at the last log call, which is below a custom logHandler. An exception's trace starts where it was thrown, and
+            // Unity appends the LogException call that reported it. 从最后一个日志调用开始，它在自定义 logHandler 的下面。
+            // 异常的堆栈从抛出处开始，后面接着 Unity 附上的 LogException 调用。
+            bool exception = logType == LogType.Exception;
+            int pos = exception ? 0 : Math.Max(0, Math.Max(
+                stackTrace.LastIndexOf("UnityEngine.Debug:", StringComparison.Ordinal),
+                stackTrace.LastIndexOf("UnityEngine.Logger:", StringComparison.Ordinal)));
+            while (pos < stackTrace.Length)
+            {
+                int end = stackTrace.IndexOf('\n', pos);
+                if (end < 0) end = stackTrace.Length;
+                string line = stackTrace.Substring(pos, end - pos);
+                pos = end + 1;
+
+                string type = OutermostType(line, out bool colonForm);
+                if (type == null || IsPlumbing(type, line, exception)) continue;
+                if (colonForm && ComputeHideInCallstack(line)) continue;
+                return type;
+            }
+            return null;
+        }
+
+        private static bool IsPlumbing(string type, string line, bool exception)
+        {
+            if (type == "System" || type.StartsWith("System.", StringComparison.Ordinal)) return true;
+            if (!type.StartsWith("UnityEngine.", StringComparison.Ordinal)) return false;
+            // The engine's own API sits directly in UnityEngine; packages have a namespace below it (UnityEngine.UI).
+            // 引擎自己的 API 直接在 UnityEngine 下；各个包则在它的子命名空间里（UnityEngine.UI）。
+            if (exception && (type.IndexOf('.', "UnityEngine.".Length) < 0 || type == "UnityEngine.Bindings.ThrowHelper")) return true;
+            return type == "UnityEngine.Debug" || type == "UnityEngine.Logger" || type == "UnityEngine.DebugLogHandler"
+                || type == "UnityEngine.StackTraceUtility" || type == "UnityEngine.Assertions.Assert"
+                || line.StartsWith("UnityEngine.MonoBehaviour:print", StringComparison.Ordinal);
+        }
+
+        // The forms Unity prints (seen on 2022.3 and 6000.3, Mono and IL2CPP):
+        //   N.Type:Method (int)   N.Type/Nested:Method ()   N.Type`1<int>:Method ()   N.Type:<Run>b__0 ()          a log
+        //   N.Type.Method (System.Int32 x)   N.Type+Nested.Method ()   N.Type`1[T].Method[U] ()   N.Type.<Run>g__Local|0 ()   an exception
+        //   N.<Run>d__1:MoveNext()   IL2CPP leaves the outer type out: "N." is returned, which still tells the namespace
+        // A multi-line message can end up in the trace too; such lines give null.
+        // Unity 打出的几种写法（在 2022.3 与 6000.3、Mono 与 IL2CPP 上见到的）如上：前一行是普通日志，后一行是异常；最后一种是 IL2CPP 略去了外层类型，
+        // 此时返回 "N."，仍能看出命名空间。多行消息也可能混进堆栈，那些行返回 null。
+        private static string OutermostType(string line, out bool colonForm)
+        {
+            colonForm = false;
+            int end = line.IndexOfAny(_typeNameEnds);
+            int parens = line.IndexOf('(');
+            if (end <= 0 || parens < 0) return null;
+
+            int colon = line.IndexOf(':');
+            colonForm = colon > 0 && colon < parens;
+            string head = line.Substring(0, end);
+            switch (line[end])
+            {
+                case ':': return line[end + 1] == ' ' ? null : head;
+                case '/':
+                case '+': return head;
+                case ' ': if (parens != end + 1) return null; break;
+            }
+            if (colonForm || head.IndexOf('`') >= 0) return head;
+
+            int dot = head.LastIndexOf('.'); // what is left ends with the method name. 剩下的写法末尾是方法名。
+            return dot <= 0 ? null : head.Substring(0, dot).TrimEnd('.'); // "Type..ctor"
+        }
+
+        /// <summary>
+        /// Name of the assembly a type is in, without ".dll"; null when no loaded assembly has it. Main thread only.
+        /// 类型所在程序集的名字，不带 ".dll"；已加载的程序集里都没有时返回 null。仅限主线程。
+        /// </summary>
+        internal static string AssemblyNameOf(string typeName)
+        {
+            if (_assemblyCache.TryGetValue(typeName, out string name)) return name;
+
+            try { name = FindType(typeName)?.Assembly.GetName().Name; }
+            catch { /* a malformed name. 畸形的名称。 */ }
+            if (_assemblyCache.Count >= CacheLimit) _assemblyCache.Clear();
+            _assemblyCache[typeName] = name;
+            return name;
+        }
+
         // Cache keyed on "Type|Method" -> whether that method carries [HideInCallstack]. Filled lazily so each unique
         // method is resolved by reflection only once; guarded by a lock because Parse can run on the main thread from
         // several Console instances. Symbols are pure text (Type + Method + a simplified param list), so the parameter
@@ -172,6 +265,13 @@ namespace DebugxLog.Console
         // 各重载都带同样的特性，忽略参数可让所有重载复用一次查询。
         private static readonly Dictionary<string, bool> _hideCache = new Dictionary<string, bool>();
         private static readonly object _hideCacheLock = new object();
+
+        // Far more than a project's logging methods; only code generated at runtime could go on forever. The member rules look
+        // at every log, not just the selected one. 远多于一个工程里会打日志的方法；只有运行时生成的代码才会没完没了。成员规则要看每一条日志，不只是选中的那条。
+        private const int CacheLimit = 4096;
+
+        // Type name -> assembly name, null when the type isn't loaded. 类型名 -> 程序集名；类型没有加载时为 null。
+        private static readonly Dictionary<string, string> _assemblyCache = new Dictionary<string, string>();
 
         // Debugx's own generated forwarder type. Hidden even when reflection cannot resolve it (e.g. aggressive AOT
         // stripping), so the plugin's own plumbing never leaks into the stack regardless of platform.
@@ -197,6 +297,7 @@ namespace DebugxLog.Console
 
             lock (_hideCacheLock)
             {
+                if (_hideCache.Count >= CacheLimit) _hideCache.Clear();
                 _hideCache[key] = hide;
             }
             return hide;

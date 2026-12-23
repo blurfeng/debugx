@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
+using DebugxLog.Console;
 using DebugxLog.Console.Runtime;
 using NUnit.Framework;
 using UnityEngine;
@@ -99,6 +100,42 @@ namespace DebugxLog.Tests
             DeletePrefs();
             foreach (KeyValuePair<string, object> field in _saved) Static(field.Key).SetValue(null, field.Value);
             _saved.Clear();
+        }
+
+        // P3-3: the rules that put plain logs under a member come from the settings asset, now and when it is applied again.
+        // P3-3：把普通日志归入成员的规则取自设置资源，创建时与重新应用设置时都会读。
+        [Test]
+        public void MemberRules_ComeFromTheSettingsAsset()
+        {
+            DebugxProjectSettingsAsset userAsset = DebugxProjectSettingsAsset.Instance;
+            var asset = ScriptableObject.CreateInstance<DebugxProjectSettingsAsset>();
+            DebugxProjectSettingsAsset.Instance = asset;
+            try
+            {
+                const int normal = DebugxProjectSettings.NormalInfoKey;
+                asset.memberRules = new[] { new DebugxMemberRuleAsset { type = DebugxMemberRuleType.TextStart, match = "rule-a", memberKey = normal } };
+                DebugxRuntimeConsole.SetVisible(true);
+                var store = (DebugxLogStore)typeof(DebugxRuntimeConsole)
+                    .GetField("_store", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(Console);
+                int KeyOf(string text)
+                {
+                    Debug.Log(text);
+                    store.Pump();
+                    return store.Buffer[store.Buffer.Count - 1].MemberKey;
+                }
+                Assert.AreEqual(normal, KeyOf("rule-a"));
+                Assert.AreEqual(DebugxLogEntry.UncategorizedKey, KeyOf("rule-b"));
+
+                asset.memberRules[0].match = "rule-b";
+                ((Action)typeof(DebugxProjectSettingsAsset).GetField("OnApplyTo", StaticFlags).GetValue(null)).Invoke();
+                Assert.AreEqual(DebugxLogEntry.UncategorizedKey, KeyOf("rule-a"));
+                Assert.AreEqual(normal, KeyOf("rule-b"));
+            }
+            finally
+            {
+                DebugxProjectSettingsAsset.Instance = userAsset;
+                Object.DestroyImmediate(asset);
+            }
         }
 
         [UnityTest]

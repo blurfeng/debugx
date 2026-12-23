@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEditor;
 using UnityEditor.UIElements;
 using UnityEngine;
@@ -199,10 +200,24 @@ namespace DebugxLog.Console.Editor
             return panel;
         }
 
-        // Fired when project settings are (re)applied; refresh the member-dependent controls.
-        // 项目设置（重新）应用时触发；刷新依赖成员的控件。
+        // Set in OnEnable for the first update to load the rules: the settings asset may not be loadable yet while the editor
+        // starts or reloads scripts. 在 OnEnable 里置位，由第一次更新加载规则：编辑器启动或重载脚本期间，设置资源可能还加载不出来。
+        private bool _memberRulesStale;
+
+        private void ApplyMemberRules()
+        {
+            _memberRulesStale = false;
+            DebugxProjectSettingsAsset asset = DebugxProjectSettingsAsset.Instance;
+            _store.Collector.SetMemberRules(asset != null
+                ? asset.memberRules?.Select(r => new LogMemberRule((LogMemberRuleType)r.type, r.match, r.memberKey))
+                : null);
+        }
+
+        // Fired when project settings are (re)applied; refresh what depends on them.
+        // 项目设置（重新）应用时触发；刷新依赖它们的内容。
         private void OnSettingsApplied()
         {
+            ApplyMemberRules();
             if (_editorPanelVisible) RefreshEditorPanel();
             Repaint();
         }
@@ -223,10 +238,11 @@ namespace DebugxLog.Console.Editor
             viewTitle.style.unityFontStyleAndWeight = FontStyle.Bold;
             _editorPanel.Add(viewTitle);
 
-            // Debugx Only: filters the list to logs tagged [Debugx]; independent of the runtime switches below.
-            // 仅Debugx：把列表过滤为带 [Debugx] 标签的日志；与下方运行时开关无关。
+            // Debugx Only: filters the list to logs of a member; independent of the runtime switches below.
+            // 仅Debugx：把列表过滤为属于成员的日志；与下方运行时开关无关。
             var onlyDebugxToggle = new Toggle(L("仅Debugx", "Debugx Only")) { value = _criteria.OnlyDebugx };
-            onlyDebugxToggle.tooltip = L("仅显示带 [Debugx] 标签的日志。", "Show only logs tagged with [Debugx].");
+            onlyDebugxToggle.tooltip = L("仅显示 Debugx 打印的日志，以及由 Project Settings > Debugx 里的规则归入成员的日志。",
+                "Show only logs printed by Debugx, and logs put under a member by a rule in Project Settings > Debugx.");
             onlyDebugxToggle.RegisterValueChangedCallback(evt =>
             {
                 _criteria.OnlyDebugx = evt.newValue;

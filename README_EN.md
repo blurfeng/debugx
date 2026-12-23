@@ -160,6 +160,22 @@ Main properties per member:
 
 ![](Documents/cfg_member_1.png)
 
+#### Member Rules
+Put **logs not printed by Debugx** (third-party plugins, the engine, plain `Debug.Log`) under a member in the Debugx Console, so they can be filtered, searched and collapsed with that member's logs instead of all sitting in `Uncategorized`. The rules are committed with the project and apply to both the editor window and the in-game overlay. Each rule is a type, a text to match and a member:
+
+| Type | What it matches | Example |
+| --- | --- | --- |
+| `Text Start` | The start of the log's text, without rich-text tags and the device name of player logs | `[Net]` |
+| `Namespace` | The namespace of the code that logged, child namespaces included | `Vendor.Lib` matches `Vendor.Lib` and `Vendor.Lib.Core`, not `Vendor.Library` |
+| `Assembly` | The assembly of the code that logged, without `.dll` | `Vendor.Lib.Runtime` |
+
+- **The first matching rule from the top wins**; drag the handle on the left to reorder. Matching is case-sensitive.
+- `Namespace` and `Assembly` rely on the log's stack trace, so **only `Text Start` works for logs without one**: builds with stack traces off, Mono release builds (not Development Builds), and most logs from a connected device. An exception belongs to the code that threw it.
+- In IL2CPP builds, the assembly can't be told for logs from coroutines, `async` methods and lambdas; use `Namespace` there.
+- A rule shown in red has no effect: its text is empty, or its member was deleted.
+- Changes only affect later logs. The log's text stays as it is, and compile messages are left alone.
+- **This only affects display and filtering in the Debugx Console**: the members' switches and the log file don't apply to these logs.
+
 #### LogOutput
 Log output starts recording when the project starts running, and stops and writes to a local file when the project stops. Main options:
 - `logOutput`: whether to output logs to a local file.
@@ -235,7 +251,7 @@ You can also adjust these switches visually at runtime via the [Debugx Console](
 > In older versions `DebugxConsole` was just a runtime switch control panel. It's now upgraded into a full log viewer; the former runtime switches and test toggles are housed in the window's expandable [Editor Panel](#editor-panel), and the old "on-screen log drawing" feature has been removed and replaced by the [In-Game Runtime Overlay](#in-game-runtime-overlay).
 
 ### Editor Window
-Open it via `Window -> Debugx -> DebugxConsole`. For convenience you can dock it alongside the native `Console` / `Game` tabs. The window captures every Unity log in the project: Debugx member logs are grouped by member; non-Debugx ordinary logs (`Debug.Log`, engine, third-party) are all grouped under **Uncategorized**.  
+Open it via `Window -> Debugx -> DebugxConsole`. For convenience you can dock it alongside the native `Console` / `Game` tabs. The window captures every Unity log in the project: Debugx member logs are grouped by member; non-Debugx ordinary logs (`Debug.Log`, engine, third-party) are grouped under **Uncategorized**, unless a [member rule](#member-rules) puts them under a member.  
 ![](Documents/console_editor_1.png)
 <!-- Screenshot placeholder: full view of the editor Debugx Console window (toolbar + log list + detail pane below) -->
 
@@ -272,14 +288,14 @@ Logs of a Development Build connected to the editor (a device, an emulator or a 
 3. Keep the Debugx Console window open. The native Console doesn't have to be.
 
 Each message starts with the device's name, such as `AndroidPlayer "Pixel"`. Note that:
-- Members are told by the `[Sig: signature]` in the log: **a member with `LogSignature` (print the signature) off can't be recognized and stays in `Uncategorized`**, as do logs not printed by Debugx.
+- Members are told by the `[Sig: signature]` in the log: **a member with `LogSignature` (print the signature) off can't be recognized and stays in `Uncategorized`**, as do logs not printed by Debugx, which a `Text Start` [member rule](#member-rules) can put under a member.
 - Key, color and header come from the members currently configured in the editor. A signature that is no longer configured goes to `Unregistered`.
 - By default Unity doesn't send the stack traces of device logs to the editor, so the detail pane usually shows none.
 - If nothing arrives, check that `Player Logging` isn't turned off in the same dropdown of the native Console.
 
 ### Editor Panel
 Click **Editor** in the toolbar to expand it. This panel gathers the view options pulled out of the toolbar together with the old control panel's runtime / test switches in one place, convenient for tuning while running in the editor:
-- **View options** (always available): `Debugx Only` (show only logs tagged `[Debugx]`, hiding Uncategorized), `Show Timestamp` (per-row time column), `Stack: Script Only` (show only business script frames in the detail stack, hiding engine and plugin-internal frames).
+- **View options** (always available): `Debugx Only` (show only logs printed by Debugx and logs that a [member rule](#member-rules) put under a member, hiding Uncategorized), `Show Timestamp` (per-row time column), `Stack: Script Only` (show only business script frames in the detail stack, hiding engine and plugin-internal frames).
 - **Enable in-game Console**: whether to auto-create the [In-Game Runtime Overlay](#in-game-runtime-overlay) on the next entry into Play (off by default; affects **editor Play mode only** — on device you must enable it in code, see that section).
 - **Runtime switches** (Play mode only): `EnableLog` (master log switch), `EnableLogMember` (member-log master switch), `Only this key` (print only the member with the given Key, `0` = off). These rewrite `Debugx`'s runtime state live. (Set per-member switches in `Preferences -> Debugx` or in game code.)
 - **Test toggles**: `Awake test log` / `Start test log` / `Update test log`, to quickly confirm Debugx is working.

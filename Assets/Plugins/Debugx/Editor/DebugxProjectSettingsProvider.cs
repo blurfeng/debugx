@@ -1,6 +1,7 @@
 ﻿using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using UnityEditor;
+using UnityEditorInternal;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -146,6 +147,10 @@ namespace DebugxLog.Editor
             // Member configuration modification.
             // 成员配置修改。
             DrawMemberConfigSetting();
+
+            EndChangeCheck(); // the rules are saved by DrawMemberRules itself. 规则由 DrawMemberRules 自己保存。
+            DrawMemberRules();
+            BeginChangeCheck();
 
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Log Output", GUIStyleEx.TitleStyle2);
@@ -410,6 +415,139 @@ namespace DebugxLog.Editor
 
             _faMemberConfigSetting.End();
         }
+
+        #region Member Rules
+
+        private static ReorderableList _memberRules;
+        private static GUIContent[] _ruleMemberNames;
+        private static int[] _ruleMemberKeys;
+
+        private static void DrawMemberRules()
+        {
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField("Member Rules", GUIStyleEx.TitleStyle2);
+            EditorGUILayout.HelpBox(
+                DebugxStaticData.IsChineseSimplified
+                    ? "把不是 Debugx 打印的日志（第三方插件、引擎、Debug.Log）在 Debugx Console 里归入成员，从上往下取第一条匹配的。区分大小写，修改只影响之后的日志。\n"
+                      + "Text Start：日志文本的开头。Namespace：打印日志的代码的命名空间，含子命名空间。Assembly：所在的程序集，不带 .dll。后两种需要日志有堆栈。\n"
+                      + "只影响 Debugx Console 的显示与过滤，成员的打印开关和日志文件管不到这些日志。"
+                    : "Put logs not printed by Debugx (third-party plugins, the engine, Debug.Log) under a member in the Debugx Console; the first match from the top wins. Case-sensitive. Changes only affect later logs.\n"
+                      + "Text Start: the start of the log's text. Namespace: the namespace of the code that logged, child namespaces included. Assembly: its assembly, without .dll. The last two need the log to have a stack trace.\n"
+                      + "This only affects display and filtering in the Debugx Console: the members' switches and the log file don't apply to these logs.",
+                MessageType.Info);
+
+            if (_memberRules == null || _memberRules.serializedProperty.serializedObject.targetObject != SettingsAsset)
+            {
+                var serialized = new SerializedObject(SettingsAsset);
+                _memberRules = new ReorderableList(serialized, serialized.FindProperty(nameof(SettingsAsset.memberRules)))
+                {
+                    drawHeaderCallback = DrawMemberRuleHeader,
+                    drawElementCallback = DrawMemberRule,
+                    onAddCallback = AddMemberRule,
+                };
+            }
+
+            CollectRuleMembers();
+            SerializedObject rules = _memberRules.serializedProperty.serializedObject;
+            rules.Update();
+            _memberRules.DoLayoutList();
+            bool changed = rules.ApplyModifiedProperties(); // records the undo too. 同时记录撤销。
+
+            for (int i = 0; i < _memberRules.serializedProperty.arraySize; i++)
+            {
+                if (RuleWorks(_memberRules.serializedProperty.GetArrayElementAtIndex(i))) continue;
+                EditorGUILayout.HelpBox(
+                    DebugxStaticData.IsChineseSimplified
+                        ? "标红的规则不生效：匹配内容为空，或成员已被删除。"
+                        : "The rules in red have no effect: the text is empty, or the member was deleted.",
+                    MessageType.Warning);
+                break;
+            }
+
+            if (changed) SaveCheck();
+        }
+
+        private static void CollectRuleMembers()
+        {
+            var names = new List<GUIContent>();
+            var keys = new List<int>();
+            void Add(DebugxMemberInfoAsset[] members)
+            {
+                if (members == null) return;
+                foreach (DebugxMemberInfoAsset m in members)
+                {
+                    names.Add(new GUIContent($"[{m.key}] {(string.IsNullOrEmpty(m.signature) ? "Member" : m.signature)}"));
+                    keys.Add(m.key);
+                }
+            }
+
+            Add(SettingsAsset.defaultMemberAssets);
+            Add(SettingsAsset.customMemberAssets);
+            _ruleMemberNames = names.ToArray();
+            _ruleMemberKeys = keys.ToArray();
+        }
+
+        private static bool RuleWorks(SerializedProperty rule)
+        {
+            string match = rule.FindPropertyRelative(nameof(DebugxMemberRuleAsset.match)).stringValue;
+            bool textStart = rule.FindPropertyRelative(nameof(DebugxMemberRuleAsset.type)).intValue == (int)DebugxMemberRuleType.TextStart;
+            return !(textStart ? string.IsNullOrEmpty(match) : string.IsNullOrWhiteSpace(match))
+                && System.Array.IndexOf(_ruleMemberKeys, rule.FindPropertyRelative(nameof(DebugxMemberRuleAsset.memberKey)).intValue) >= 0;
+        }
+
+        private static (Rect Type, Rect Match, Rect Member) RuleColumns(Rect rect)
+        {
+            const float typeWidth = 100f, memberWidth = 150f, gap = 4f;
+            rect.height = EditorGUIUtility.singleLineHeight;
+            return (new Rect(rect.x, rect.y, typeWidth, rect.height),
+                new Rect(rect.x + typeWidth + gap, rect.y, rect.width - typeWidth - memberWidth - gap * 2, rect.height),
+                new Rect(rect.xMax - memberWidth, rect.y, memberWidth, rect.height));
+        }
+
+        private static void DrawMemberRuleHeader(Rect rect)
+        {
+            rect.xMin += ReorderableList.Defaults.dragHandleWidth - ReorderableList.Defaults.padding;
+            (Rect type, Rect match, Rect member) = RuleColumns(rect);
+            EditorGUI.LabelField(type, "Type");
+            EditorGUI.LabelField(match, "Match");
+            EditorGUI.LabelField(member, "Member");
+        }
+
+        private static void DrawMemberRule(Rect rect, int index, bool isActive, bool isFocused)
+        {
+            SerializedProperty rule = _memberRules.serializedProperty.GetArrayElementAtIndex(index);
+            SerializedProperty key = rule.FindPropertyRelative(nameof(DebugxMemberRuleAsset.memberKey));
+            rect.y += 2f;
+            (Rect type, Rect match, Rect member) = RuleColumns(rect);
+
+            GUIContent[] names = _ruleMemberNames;
+            int[] keys = _ruleMemberKeys;
+            if (System.Array.IndexOf(keys, key.intValue) < 0)
+            {
+                ArrayUtility.Add(ref names, new GUIContent(DebugxStaticData.IsChineseSimplified ? $"[{key.intValue}] 已删除" : $"[{key.intValue}] deleted"));
+                ArrayUtility.Add(ref keys, key.intValue);
+            }
+
+            bool works = RuleWorks(rule);
+            if (!works) GUIUtilityEx.PushTintBg(Color.red);
+            EditorGUI.PropertyField(type, rule.FindPropertyRelative(nameof(DebugxMemberRuleAsset.type)), GUIContent.none);
+            // Delayed: with Auto Save on, every change writes the asset. 延迟提交：开着自动保存时，每次改动都会写资源。
+            EditorGUI.DelayedTextField(match, rule.FindPropertyRelative(nameof(DebugxMemberRuleAsset.match)), GUIContent.none);
+            EditorGUI.IntPopup(member, key, names, keys, GUIContent.none);
+            if (!works) GUIUtilityEx.PopTintBg();
+        }
+
+        private static void AddMemberRule(ReorderableList list)
+        {
+            int index = list.serializedProperty.arraySize++;
+            list.index = index;
+            SerializedProperty rule = list.serializedProperty.GetArrayElementAtIndex(index); // starts as a copy of the last one. 初始是上一条的副本。
+            rule.FindPropertyRelative(nameof(DebugxMemberRuleAsset.match)).stringValue = string.Empty;
+            if (index == 0 && _ruleMemberKeys.Length > 0)
+                rule.FindPropertyRelative(nameof(DebugxMemberRuleAsset.memberKey)).intValue = _ruleMemberKeys[_ruleMemberKeys.Length - 1];
+        }
+
+        #endregion
 
         private static void DrawMemberInfo(ref DebugxMemberInfoAsset mInfo, bool lockSignature = false, bool lockKey = false)
         {

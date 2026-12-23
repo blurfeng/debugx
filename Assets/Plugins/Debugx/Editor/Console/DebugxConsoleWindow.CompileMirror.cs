@@ -117,8 +117,8 @@ namespace DebugxLog.Console.Editor
                 authTexts.Add(NormalizeCompileText(e.Message));
             }
 
-            // Any live (Uncategorized) compile-looking entry that matches the authoritative set is waiting to be absorbed.
-            // 任何“文本匹配权威集”的 live（未分类）编译类条目，都在等待被吸收。
+            // Any live compile-looking entry that matches the authoritative set is waiting to be absorbed.
+            // 任何“文本匹配权威集”的 live 编译类条目，都在等待被吸收。
             bool hasAbsorbable = false;
             LogRingBuffer buf = _store.Buffer;
             for (int i = 0; authTexts.Count > 0 && i < buf.Count; i++) // nothing can match an empty set. 空集无可匹配。
@@ -158,16 +158,16 @@ namespace DebugxLog.Console.Editor
             }
         }
 
-        // A live (Uncategorized) entry whose text looks like a compile message AND matches the authoritative set — i.e. a
+        // A live entry (a member rule may have claimed it) whose text looks like a compile message AND matches the authoritative set — i.e. a
         // live copy of a real compile message, to be absorbed into the Compile representation. A compile-looking live
         // entry NOT in the authoritative set is deliberately excluded (kept as a normal log).
-        // 一条 live（未分类）条目，文本像编译消息且匹配权威集——即真实编译消息的 live 副本，应被吸收进 Compile 表示。
+        // 一条 live 条目（可能已被成员规则归类），文本像编译消息且匹配权威集——即真实编译消息的 live 副本，应被吸收进 Compile 表示。
         // “像编译消息但不在权威集”的 live 条目被有意排除（保留为普通日志）。
         // The set lookup runs before the regex: it is cheaper and rejects almost every entry.
         // 先查集合再跑正则：前者更便宜，且几乎能排除所有条目。
         private static bool IsAbsorbableLiveCompile(DebugxLogEntry e, HashSet<string> authTexts)
             => e != null
-               && e.Category == LogEntryCategory.Uncategorized
+               && IsPlainLog(e)
                && authTexts.Contains(NormalizeCompileText(e.PlainText))
                && EditorLogEntriesMirror.LooksLikeCompileMessage(e.PlainText);
 

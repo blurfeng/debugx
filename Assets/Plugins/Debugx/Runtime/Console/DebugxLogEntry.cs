@@ -10,13 +10,17 @@ namespace DebugxLog.Console
     /// </summary>
     public enum LogEntryCategory
     {
-        /// <summary>Normal member (custom, or preset Normal/Master). 普通成员（自定义，或预设 Normal/Master）。</summary>
+        /// <summary>
+        /// Normal member (custom, or preset Normal/Master). Also a non-Debugx log that a rule put under a member, for which
+        /// <see cref="DebugxLogEntry.IsDebugx"/> is false.
+        /// 普通成员（自定义，或预设 Normal/Master）。也包括由规则归入成员的非 Debugx 日志，其 <see cref="DebugxLogEntry.IsDebugx"/> 为 false。
+        /// </summary>
         Member,
         /// <summary>Admin channel (LogAdm, key 0). 管理通道（LogAdm，key 0）。</summary>
         Admin,
         /// <summary>Unregistered member. 未注册成员。</summary>
         Unregistered,
-        /// <summary>Non-Debugx log (engine / third-party / raw Debug.Log). 非 Debugx 日志（引擎 / 第三方 / 裸 Debug.Log）。</summary>
+        /// <summary>Non-Debugx log (engine / third-party / raw Debug.Log) that no rule put under a member. 没有被规则归入成员的非 Debugx 日志（引擎 / 第三方 / 裸 Debug.Log）。</summary>
         Uncategorized,
         /// <summary>Compiler / asset-import message mirrored from the editor console. Re-sourced from LogEntries each reload, so it is deliberately NOT persisted. 从编辑器控制台镜像的编译器/资源导入消息。每次重载由 LogEntries 重新拉取，故刻意不持久化。</summary>
         Compile,
@@ -91,7 +95,7 @@ namespace DebugxLog.Console
         /// <summary>Network tag. 网络标签。</summary>
         public NetTag NetTag { get; }
 
-        /// <summary>Whether this entry came from Debugx (drives the "Debugx only" filter). 是否来自 Debugx（驱动“仅 Debugx”过滤）。</summary>
+        /// <summary>Whether this entry was printed by Debugx. 是否由 Debugx 打印。</summary>
         public bool IsDebugx { get; }
 
         /// <summary>Source category. 来源分类。</summary>

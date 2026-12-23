@@ -17,7 +17,7 @@ namespace DebugxLog.Console
     /// the next tagged B whose text contains that metadata's final text takes it and attaches B's stack trace (a custom
     /// logHandler may add a prefix/suffix; one that hands the log to another thread is not supported). Non-tagged B
     /// becomes an "Uncategorized" entry, unless <see cref="Pump"/> can tell its member from the text (logs of a connected
-    /// player). Capture callbacks may run on background threads, so they
+    /// player) or a rule puts it under one (<see cref="SetMemberRules"/>). Capture callbacks may run on background threads, so they
     /// only do the light pairing and push finished entries into a thread-safe queue; <see cref="Pump"/> drains that
     /// queue on the main thread and raises <see cref="EntryProduced"/>.
     /// Debugx Console 的唯一数据入口。从两条通道采集日志并产出统一的 <see cref="DebugxLogEntry"/>，对同时经两条通道到达的
@@ -27,7 +27,7 @@ namespace DebugxLog.Console
     ///    Debugx 日志在 unityLogger.Log 之后），在产生线程上回调，携带堆栈。
     /// 一条 Debugx 日志会在同一线程上先触发 A 再触发 B，故按线程配对：A 暂存其元数据；之后文本完整包含该元数据最终显示串的
     /// 带标签 B 取走它并附上 B 的堆栈（自定义 logHandler 可加前后缀；把日志转到别的线程再输出的不受支持）。未带标签的 B 归为"未分类"，
-    /// 除非 <see cref="Pump"/> 能从文本认出成员（已连接的玩家程序的日志）。
+    /// 除非 <see cref="Pump"/> 能从文本认出成员（已连接的玩家程序的日志），或有规则把它归入某个成员（<see cref="SetMemberRules"/>）。
     /// 采集回调可能在后台线程，故只做轻量配对并把成品条目压入线程安全队列；
     /// <see cref="Pump"/> 在主线程排空该队列并触发 <see cref="EntryProduced"/>。
     /// </summary>
@@ -117,7 +117,11 @@ namespace DebugxLog.Console
                 DebugxLogEntry entry = item.Entry;
                 // Sort out logs without member data here, before anything counts, filters or searches them.
                 // 没有成员信息的日志在这里归类，赶在统计、过滤、搜索之前。
-                if (entry.Category == LogEntryCategory.Uncategorized) entry = DebugxTextParser.Restore(entry);
+                if (entry.Category == LogEntryCategory.Uncategorized)
+                {
+                    entry = DebugxTextParser.Restore(entry);
+                    if (_memberRules != null && entry.Category == LogEntryCategory.Uncategorized) entry = _memberRules.Apply(entry);
+                }
                 if ((object)item.Context != null) entry.ContextId = IdOf(item.Context);
                 var handler = EntryProduced;
                 if (handler != null)
@@ -127,6 +131,17 @@ namespace DebugxLog.Console
                 }
             }
         }
+
+        private LogMemberRules _memberRules; // null: no rule can match. null 表示没有能匹配的规则。
+
+        /// <summary>
+        /// Set the rules that put logs not printed by Debugx under a member of the project settings; the first match wins, and
+        /// compile messages are left alone. Affects logs delivered by later <see cref="Pump"/> calls only. The members are looked
+        /// up now, so call it again after the settings change. Main thread only.
+        /// 设置把非 Debugx 日志归入项目设置中某个成员的规则；取第一条匹配的，编译消息不受影响。只影响之后的 <see cref="Pump"/> 交付的日志。
+        /// 成员在此刻查找，故设置改变后要再调用一次。仅限主线程。
+        /// </summary>
+        public void SetMemberRules(IEnumerable<LogMemberRule> rules) => _memberRules = LogMemberRules.Create(rules);
 
         // Main thread only. A destroyed object is fine: it keeps its id in the editor and has none in a build.
         // 仅限主线程。物体已销毁也没关系：编辑器里它仍保留 ID，打包版里则没有 ID。
