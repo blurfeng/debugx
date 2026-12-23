@@ -4,12 +4,20 @@
 - 需求单号：无
 - 档位：〔High〕
 - 分支 / 提交：`dev`；“【Tools】 P2-1 本机一键编译与跑测脚本”
-- 完成日期：待用户验收
+- 完成日期：2026-12-23
 - 上线状态：开发工具，不随包发布
 
 ## 计划（原文）
 
-待用户验收后移入
+- **现状**：P1 各项都在仓库外手工搭临时工程来编译和跑测，做法没有写进仓库，每个会话都要重搭一遍。
+- **改法**：写一个 PowerShell 脚本，在指定的仓库外目录建临时工程，在 2022.3.62f3 与 6000.3.28f1 上各跑：定义与不定义 `DEBUG_X` 的编译、EditMode、PlayMode；最后打印汇总，有失败就返回非零。用法写进 `CLAUDE.md`“测试 / 运行”。
+- **已知的做法与坑**：
+  - 拷入 `Assets/Plugins/Debugx`、`Assets/DebugxSettings`、`Assets/Tests`（连同 `.meta`），用 `Assets/csc.rsp` 写 `-define:DEBUG_X`。
+  - 先放好 `ProjectSettings/ProjectVersion.txt`，否则 Unity 当成新工程，改写 `manifest.json`。
+  - manifest 只列需要的模块；不写 `com.unity.modules.textrendering`，Unity 6 没有它。test-framework 在 2022.3 用 1.1.33，Unity 6 内置 1.6.0。
+  - 编译用 `-batchmode -quit`，在日志里查 `error CS` 与 `warning CS`；跑测不能加 `-quit`，退出码 2 表示有失败，看结果 xml。
+- **文件**：新增脚本，位置在包外（推荐仓库根目录的 `Tools~/`）；`CLAUDE.md`。
+- **测试**：在当前代码上跑通；故意改坏一个测试，确认脚本返回非零。
 
 ## 实际做法
 
@@ -40,7 +48,7 @@ powershell -ExecutionPolicy Bypass -File Tools~\compile-and-test.ps1
 
 与计划的出入：
 
-- `CLAUDE.md` 只在“仓库结构”加了 `Tools~/` 一行，指向脚本开头的注释。“测试 / 运行”的用法说明**没有写上**：写入时被 Claude Code 的 auto mode 权限检查拦下，没有换办法绕过，等用户决定。打算加在该节第一段之后的文字：
+- `CLAUDE.md` 只在“仓库结构”加了 `Tools~/` 一行，指向脚本开头的注释。“测试 / 运行”的用法说明**没有写上**：写入时被 Claude Code 的 auto mode 权限检查拦下，没有换办法绕过。用户 2026-12-23 定为不写，因为“仓库结构”那一行已经指向脚本开头的说明。当时打算加的文字：
 
   > **一键编译与跑测**（编辑器开着本仓库时也能跑，只打开仓库外的临时工程）：`powershell -ExecutionPolicy Bypass -File Tools~\compile-and-test.ps1`。在 2022.3.62f3 与 6000.3.28f1 上并行跑不定义 / 定义 `DEBUG_X` 的编译、EditMode、PlayMode，有失败退出码非 0。参数：`-Version`、`-WorkDir`（默认 `<仓库所在盘>\dbxv`）、`-EditorRoot`、`-TimeoutMinutes`。改了 `DebugxDll~/` 要先重建 DLL 并拷回；同一个工作目录不能同时跑两份。
 
@@ -111,11 +119,13 @@ Unity 6000.3.28f1  （工程：F:\dbxv\6000.3.28f1）
 
 其他边界，都返回 1：超时（`-TimeoutMinutes 0.05`，进程已结束，没有留下本脚本的 Unity）；版本或 `-EditorRoot` 找不到；`-WorkDir` 在仓库内；目标目录非空且不是本脚本建的（里面的文件没有被动）。
 
+**验收**：用户 2026-12-23 确认通过。这一项是脚本，没有要在界面上看的。
+
 ## 完成审查
 
 | 核对项 | 结论 |
 |---|---|
-| 改法按计划完成 | 脚本是；`CLAUDE.md` 的用法说明未写入（见“实际做法”），待用户决定 |
+| 改法按计划完成 | 脚本是；`CLAUDE.md` 的用法说明没有写，用户 2026-12-23 定为不写（见“实际做法”） |
 | 会改的文件与实际一致 | 一致 |
 | 测试通过 | 见“测试结果” |
 | 代码审查 | 开发会话自查（误判成功的路径：残留结果、没启动、超时、没有 xml、零用例通过、没真正编译、宏没切换）；主会话通读脚本并重跑核对 |

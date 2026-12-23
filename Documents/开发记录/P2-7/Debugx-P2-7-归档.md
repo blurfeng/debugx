@@ -4,14 +4,20 @@
 - 需求单号：无
 - 档位：〔Medium〕
 - 分支 / 提交：`dev`；“【Console】 P2-7 Editor Console 补齐日志目录、成员条数、网络标签过滤、丢弃数、分栏高度”
-- 完成日期：待用户验收
+- 完成日期：2026-12-23
 - 上线状态：未发布，记在 CHANGELOG 的 `## [Unreleased]`；未改 DLL
 
 > 本归档写的是这一项提交时的样子；之后的修改见 [P2-R](../P2-R/Debugx-P2-R-归档.md)。
 
 ## 计划（原文）
 
-待用户验收后移入
+- **日志文件入口**：打开 Debugx 日志所在的文件夹。`LogOutput.DirectoryPath` 要进过 Play 才有值，编辑器里的路径算法现在写在 `DebugxManager.StartLogging` 里，抽出来共用。
+- **Members 菜单显示各成员条数**：用现成的 `LogStatistics.CountForMember`，与游戏内一致。
+- **网络标签过滤**：用现成的 `LogFilterCriteria.NetTagMode`，照游戏内的循环按钮做，并持久化。
+- **显示“已丢弃 N 条”**：`LogRingBuffer.DroppedCount`（缓冲淘汰）加 `DebugxLogStore.DroppedByBackpressure`（队列满）。两者在 Clear 后都不归零，界面上从上次 Clear 起算。
+- **分栏高度跨重载保留**：给 `TwoPaneSplitView` 设 `viewDataKey`。
+- **文件**：`DebugxConsoleWindow.cs`、`.Controls.cs`、`DebugxManager.cs`。
+- **测试**：都是界面，手动逐项验证；窗口变窄时工具栏的收起规则也要看。
 
 ## 实际做法
 
@@ -87,6 +93,8 @@ Unity 6000.3.28f1  （工程：F:\dbxv\6000.3.28f1）
 | 变窄 | 见上图；计数按钮一直完整 |
 
 测完已把语言、网络过滤、分栏高度（保存值改回 140）还原，关掉测试窗口，清空了停靠的 Console。缓冲容量的偏好没有改过。停靠着的那个窗口在下次重载或重开前详情高度是 148。
+
+**验收**：[P2 验收清单](../P2-验收清单.md)第 3 ~ 5 步通过，由 AI 用真的鼠标键盘操作；用户 2026-12-23 确认通过。第 5 步发现的“展开再收起 Editor 面板后详情被压扁”放到 P4-4 修。
 
 ## 完成审查
 

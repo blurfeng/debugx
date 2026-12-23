@@ -4,14 +4,27 @@
 - 需求单号：无
 - 档位：〔Max〕
 - 分支 / 提交：`dev`；“【dll】【Console】 P2-4 日志支持 context，在 Editor Console 单击日志高亮对应物体”
-- 完成日期：待用户验收
+- 完成日期：2026-12-23
 - 上线状态：未发布，记在 CHANGELOG 的 `## [Unreleased]`；`DebugxLog.dll` 2.5.0.0
 
 > 本归档写的是这一项提交时的样子；之后的修改见 [P2-R](../P2-R/Debugx-P2-R-归档.md)。
 
 ## 计划（原文）
 
-待用户验收后移入
+- **现状**：原生 `Debug.Log(msg, obj)` 单击日志会高亮对应物体，Debugx 没有。而且 `Debugx.Log(1, msg, obj)`、`DebugxLogger.LogBlur(msg, obj)` 现在能编译：`UnityEngine.Object` 会隐式转成 `bool`，被当成 `showTime` 传进去，迁移时出错也不报。
+- **改法**：
+  - DLL 的 `Log` ／ `LogWarning` ／ `LogError`（key 与 signature 两族）各加一个带 `UnityEngine.Object context` 的重载，透传给 `unityLogger.Log(type, message, context)`，这样原生 Console 也能高亮。加了重载后，上面的误传会自动变成正确用法。
+  - `DebugxRawLog` 加 `Context` 字段（`UnityEngine.Object` 引用，没有时为 null），保留现有的两个构造函数。采集器把引用随条目带到主线程，`Pump` 取走条目时换成 ID 存进 `DebugxLogEntry` 并放掉引用，Console 不长期引用物体；Editor Console 的持久化条目同步加字段。
+  - 生成器给每个成员的三个方法各加一个重载，默认值与 DLL 一致。
+  - Editor Console 单击条目时 `EditorGUIUtility.PingObject`，物体已销毁就什么都不做。
+- **约束**：
+  - `GetInstanceID()` 只能在主线程调（2022.3 与 6000.3 都会检查），所以 DLL 不取 ID，由主线程的 `Pump` 取；后台线程打的日志不能抛异常，单击也要能高亮。
+  - `EditorUtility.InstanceIDToObject(int)` 在 6000.3 已标过时（改用 `EntityIdToObject`），用到时按版本分开写；`EditorGUIUtility.PingObject(int)` 与 `GetInstanceID()` 在两个版本都没有过时。
+  - 游戏内 Console 不做：`PingObject` 只有编辑器里有。
+  - 普通 `Debug.Log(msg, obj)` 的物体拿不到（日志回调不带 context），不在范围内。
+- **文件**：`Debugx.cs`、`DebugxRawLog.cs`（DLL）；`DebugxLogCollector.cs`、`DebugxLogEntry.cs`；`DebugxConsoleWindow.cs`、`.Persistence.cs`；`DebugxLoggerCodeGenerator.cs`。
+- **测试**：自动测重载选择、`showTime` 不受影响、后台线程带 context 不抛异常且能换到 ID、生成的代码；手动测单击高亮、物体销毁后单击、域重载后单击。
+- **已定**（用户，2026-12-23）：`DebugxRawLog` 带物体引用，不带 instanceID；后台线程的日志因此也能高亮。
 
 ## 实际做法
 
@@ -133,6 +146,8 @@ Unity 6 没有开界面看，用带图形设备的批处理向窗口发同样的
 2. 用方向键经过这一行，不应高亮。
 3. 停止 Play 后再单击，仍应高亮。
 4. 关掉“替代原生 Console”，在原生 Console 单击同一条，应高亮。
+
+**验收**：[P2 验收清单](../P2-验收清单.md)第 1 步通过，由 AI 用真的鼠标键盘操作；用户 2026-12-23 确认通过。
 
 ## 完成审查
 

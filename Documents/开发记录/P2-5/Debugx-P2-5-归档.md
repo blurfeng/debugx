@@ -4,12 +4,15 @@
 - 需求单号：无
 - 档位：〔Medium〕
 - 分支 / 提交：`dev`；“【Editor】 P2-5 生成成员 Key 常量 DebugxLogger.Keys”
-- 完成日期：待用户验收
+- 完成日期：2026-12-23
 - 上线状态：未发布，记在 CHANGELOG 的 `## [Unreleased]`；未改 DLL
 
 ## 计划（原文）
 
-待用户验收后移入
+- **改法**：生成器多输出一个嵌套静态类，可以写 `Debugx.SetMemberEnable(DebugxLogger.Keys.Blur, false)`，不用再写魔法数字。常量名沿用该成员去重后的方法后缀，两边一致。
+- **约束**：常量名没有 `Log` 前缀，会遇到方法名没有的问题：签名是 C# 关键字（如 `class`）时要加 `@`；签名是 `Keys` 时会与外层类同名，编译不过，要改名。
+- **文件**：`DebugxLoggerCodeGenerator.cs`。与 P2-4 改同一个文件，排在它后面做。
+- **测试**：`LoggerCodeGeneratorTests` 补正常、关键字、`Keys`、重名四种签名；在临时工程里确认生成的文件能编译。
 
 ## 实际做法
 
@@ -66,6 +69,8 @@ Unity 6000.3.28f1  （工程：F:\dbxv\6000.3.28f1）
 - `AssetDatabase.Refresh()` 后新生成器已编译进去，但等了约 40 秒生成文件仍没有变化（编辑器在后台，推测加载时的 `delayCall` 没有执行，未查实），于是直接调用了 `GenerateDebugxLoggerClass()`。`git diff` 只新增 `Keys` 类。
 - 之后强制重载一次脚本域，再手动调 `GenerateOnEditorLoad()`，文件修改时间不变；Console 里没有错误和警告。
 - 没有改任何设置，没有在这个编辑器里跑测试。
+
+**验收**：[P2 验收清单](../P2-验收清单.md)第 9 步：常量能编译，打出的日志归属正确；IDE 的提示没有看。用户 2026-12-23 确认通过。
 
 ## 完成审查
 

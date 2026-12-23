@@ -4,12 +4,19 @@
 - 需求单号：无
 - 档位：〔High〕
 - 分支 / 提交：`dev`；“【Console】 P3-2 游戏内 Console 运行中启用与可见性接口”
-- 完成日期：待用户验收
+- 完成日期：2026-12-23
 - 上线状态：未发布，记在 CHANGELOG 的 `## [Unreleased]`；未改 DLL
 
 ## 计划（原文）
 
-待用户验收后移入
+- **现状**：`RuntimeConsoleEnabled` 只在启动时读一次，打包版默认关闭，真机上运行中打开要重启才生效；Console 没创建时 `SetVisible` 什么都不做；游戏不知道面板开没开，没法屏蔽自己的输入。
+- **改法**：都加在 `DebugxRuntimeConsole` 上，是公开接口，发布后收不回。
+  - `SetVisible(true)`：还没有 Console 时先创建再显示。`RuntimeConsoleEnabled` 仍只决定启动时要不要自动创建。启用之前的日志没有采集，README 写明。
+  - `static bool IsVisible`：面板是否开着。
+  - `static event Action<bool> VisibilityChanged`：只在真的变化时触发；Console 被停用或销毁也算关上。订阅者抛异常不能影响 Console。
+- **约束**：`RuntimeConsoleEnabled` 在 `Debugx` 程序集里，引用不到 Console 的界面程序集，不能在它的 setter 里创建。关闭域重载时，静态事件与状态不能带进下一次运行。这个程序集只在 `DEBUG_X` 下编译，示例代码要包 `#if DEBUG_X`。
+- **文件**：`DebugxRuntimeConsole.cs`；三语 README。
+- **测试**：PlayMode 测运行中创建、事件次数与参数、停用与销毁、订阅者抛异常、找不到 PanelSettings。
 
 ## 实际做法
 
@@ -107,6 +114,8 @@ Unity 6000.3.28f1  （工程：F:\dbxv\6000.3.28f1）
 
 结果：全部通过（总用时 72 秒）
 ```
+
+**验收**：[P3 验收清单](../P3-验收清单.md)第 9 步通过，由 AI 用真的鼠标键盘操作；用户 2026-12-23 确认通过。真机的第 19 步留到 P4-R。
 
 ## 完成审查
 

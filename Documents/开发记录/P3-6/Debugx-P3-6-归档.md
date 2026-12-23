@@ -4,12 +4,24 @@
 - 需求单号：无
 - 档位：〔High〕
 - 分支 / 提交：`dev`；“【dll】【Console】 P3-6 成员最低日志级别”
-- 完成日期：待用户验收
+- 完成日期：2026-12-23
 - 上线状态：未发布，记在 CHANGELOG 的 `## [Unreleased]`；`DebugxLog.dll` 2.5.0.0
 
 ## 计划（原文）
 
-待用户验收后移入
+例如某个成员只打印警告及以上。
+
+- **公开接口**（DLL，发布后收不回）：
+  - `enum DebugxLogLevel { Log = 0, Warning = 1, Error = 2 }`，表示“打印这一级及以上”。不用 `LogType`：它的数值不按严重程度排，而且 0 是 Error，旧资源没有这个字段，读出来会变成只打印错误。
+  - `Debugx.SetMemberMinLevel(int key, DebugxLogLevel level)`（带 `[Conditional("DEBUG_X")]`）、`Debugx.MemberMinLevel(int key)`，与 `SetMemberEnable`、`MemberIsEnable` 对应；`DebugxMemberInfo.minLevelDefault`。
+- **在哪里设**：项目设置的成员详情（随项目提交）；Preferences 的成员列表（个人覆盖，只在编辑器里生效，与成员开关一样）；游戏内 Console 的 Settings 弹层（运行时）。不放进 Console 的 Members 菜单：那里是显示过滤，两者混在一起会分不清日志是没打还是被藏了。
+- **约束**：
+  - 现有的成员开关含义不变：开关关着就什么都不打，开着再看级别。`LogAdm` 与未注册成员不受影响。
+  - `ApplyTo` 在 Play 中重新应用设置时会保留运行时开关，级别也要一起保留。
+  - 级别与开关一样会被后台线程读，用同一把锁。
+  - 不含 Verbose 级（已定不做，见“决策记录”）。
+- **文件**：`Debugx.cs`、`DebugxMemberInfo.cs`（DLL，追加到 2.5.0.0 的更新日志；P2 若已先发布则升新版本）；`DebugxMemberInfoAsset.cs`、`DebugxProjectSettingsAsset.cs`、`DebugxStaticData.cs`；两个设置页；`DebugxRuntimeConsole.Source.cs`；三语 README。
+- **测试**：自动测各级别的打印与丢弃、旧资源读出来是全部打印、Play 中重新应用设置后保留、个人覆盖与重置；手动看两个设置页与弹层。
 
 ## 实际做法
 
@@ -139,6 +151,8 @@ Unity 6000.3.28f1  （工程：F:\dbxv\6000.3.28f1）
 下拉点开是系统菜单，脚本点不了，选中的结果是用 Unity 自己的菜单事件送进去的；Preferences 的下拉没有这样试，只看了显示。
 
 测完已还原：项目设置资源、`DebugxLogger.cs` 与原文件逐字节相同；个人级别的偏好已删除；没有清空 Console。留下的：Console 里多了 6 条 `P36 ...` 测试日志；清掉了设置资源的撤销记录，避免按重做时把测试值改回来。
+
+**验收**：[P3 验收清单](../P3-验收清单.md)第 6 ~ 8 步（2022.3）与第 11 步（Unity 6）通过，由 AI 用真的鼠标键盘操作；用户 2026-12-23 确认通过。
 
 ## 完成审查
 

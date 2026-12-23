@@ -4,12 +4,16 @@
 - 需求单号：无
 - 档位：〔High〕
 - 分支 / 提交：`dev`；“【Bugfix】【dll】 P2-2 写日志文件失败的报告能进 Debugx Console”
-- 完成日期：待用户验收
+- 完成日期：2026-12-23
 - 上线状态：未发布，记在 CHANGELOG 的 `## [Unreleased]`；`DebugxLog.dll` 2.5.0.0
 
 ## 计划（原文）
 
-待用户验收后移入
+- **现状**：P1-7 测试发现的原有问题（用户定挪到 P2，2026-12-12）。写入失败多半发生在日志回调里（如磁盘写满），回调里打的报告不会传给托管的订阅者，两个 Debugx Console 都看不到，只在原生 Console 与 Editor.log、Player.log 里。
+- **改法**：把报告推迟到回调之外再发。推荐在 `RecordStart`（主线程）记下 `SynchronizationContext.Current`，`LogCallBack` 里失败时用它 `Post` 报告，下一帧在主线程打出，**不用给 DLL 加公开入口**；拿不到时照旧直接报告。`Flush` 与 `RecordOver` 本来就在回调之外，不改。
+- **不可取**：“在回调里报告时不记为已报告”会让每次失败都再报一次，退回审查第 6 条修过的问题。
+- **文件**：`LogOutput.cs`（DLL）。DLL 版本在这一项升到 2.5.0.0，P2-3、P2-4 的 DLL 改动追加到同一版本的更新日志。
+- **测试**：`LogOutputTests` 补“回调里失败，下一帧能被 `logMessageReceivedThreaded` 订阅者收到，且只有一条”。推荐做法还没试过，先写这条测试；不成立再退回加公开入口。
 
 ## 实际做法
 
@@ -81,6 +85,8 @@ Unity 6000.3.28f1  （工程：F:\dbxv\6000.3.28f1）
 | 接着第二次 Play | 没有上一次的报告；再失败时两个 Debugx Console 各 1 条 |
 
 `BeforeSceneLoad` 时取到的是 `UnitySynchronizationContext`。测完已还原设置，删掉了产生的日志文件。
+
+**验收**：用户 2026-12-23 确认通过。这一项靠自动测试，[P2 验收清单](../P2-验收清单.md)里没有单独的步骤。
 
 ## 完成审查
 
