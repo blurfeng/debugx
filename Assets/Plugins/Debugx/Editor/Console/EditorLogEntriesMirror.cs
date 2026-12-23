@@ -64,12 +64,12 @@ namespace DebugxLog.Console.Editor
         private const int ScriptingMask =
             ModeScriptingError | ModeScriptingWarning | ModeScriptingLog | ModeScriptingException | ModeScriptingAssertion;
 
-        // Together with a scripting bit: a row Unity 6's editor wrote for a player that sends its logs in batches
-        // (PlayerConnectionLogReceiver.LogMessageMultiple); these never reach Application.logMessageReceived. Unity uses the
-        // same bit for ModeVisualScriptingError, whose rows have no scripting bit.
-        // 与脚本位同时出现时：Unity 6 的编辑器为成批发送日志的玩家程序写入的行（PlayerConnectionLogReceiver.LogMessageMultiple），
-        // 它们从不到达 Application.logMessageReceived。Unity 的 ModeVisualScriptingError 用的是同一位，但那些行没有脚本位。
-        private const int ModePlayerBatch = 1 << 22;
+        // LogMessageFlags.kDontExtractStacktrace and kStacktraceIsPostprocessed. The latter is on every exception logged in the
+        // editor; without a scripting bit, the same bit is ModeVisualScriptingError.
+        // LogMessageFlags.kDontExtractStacktrace 与 kStacktraceIsPostprocessed。编辑器里的每条异常都带有后者；没有脚本位时，
+        // 同一位表示 ModeVisualScriptingError。
+        private const int ModeDontExtractStack = 1 << 18;
+        private const int ModeStackProcessed = 1 << 22;
 
         // Matches Unity's C# compile message format: "...(line,col): error CS0103: ..." / "...: warning CS0414: ...".
         // Used by LooksLikeCompileMessage to spot a live-channel copy of a compile message so it can be reconciled
@@ -307,7 +307,7 @@ namespace DebugxLog.Console.Editor
                 for (int i = seen; collect && i < count; i++)
                 {
                     int mode = ModeAt(i, row);
-                    bool fromPlayer = IsPlayerBatch(mode);
+                    bool fromPlayer = IsPlayerBatchMode(mode) && ConsoleTextUtil.DevicePrefixLength(MessageOf(row(i))) > 0;
                     if (mode == 0 || (fromPlayer ? !loggedRows : (mode & skipMask) != 0)) continue;
 
                     object logEntry = row(i);
@@ -380,12 +380,21 @@ namespace DebugxLog.Console.Editor
             string msg = MessageOf(logEntry);
             int split = _fCallstackStart != null ? Convert.ToInt32(_fCallstackStart.GetValue(logEntry)) : -1;
             // Unity leaves the device prefix out of the count there. 那种行 Unity 给出的起点没有算上设备前缀。
-            if (split > 0 && IsPlayerBatch(Convert.ToInt32(_fMode.GetValue(logEntry)))) split += ConsoleTextUtil.DevicePrefixLength(msg);
+            if (split > 0 && IsPlayerBatchMode(Convert.ToInt32(_fMode.GetValue(logEntry)))) split += ConsoleTextUtil.DevicePrefixLength(msg);
             bool hasSplit = split > 0 && split < msg.Length;
             return (TrimLineEnd(hasSplit ? msg.Substring(0, split) : msg), hasSplit ? msg.Substring(split).Trim() : string.Empty);
         }
 
-        private static bool IsPlayerBatch(int mode) => (mode & ModePlayerBatch) != 0 && (mode & ScriptingMask) != 0;
+        // The mode of a row Unity 6's editor wrote for a player that sends its logs in batches
+        // (PlayerConnectionLogReceiver.LogMessageMultiple); these never reach Application.logMessageReceived. The editor's own
+        // rows have at most one of the two stack bits. Unity documents none of this, so ReadNativeEntries also asks for the device prefix.
+        // Unity 6 的编辑器为成批发送日志的玩家程序写入的行（PlayerConnectionLogReceiver.LogMessageMultiple）的 mode，这些行从不到达
+        // Application.logMessageReceived。编辑器自己的行至多带两个堆栈位之一。这些都没有文档，故 ReadNativeEntries 还要求有设备前缀。
+        private static bool IsPlayerBatchMode(int mode)
+        {
+            const int both = ModeDontExtractStack | ModeStackProcessed;
+            return (mode & both) == both && (mode & ScriptingMask) != 0;
+        }
 
         private static string TrimLineEnd(string s) => s.TrimEnd('\r', '\n');
 
@@ -502,7 +511,7 @@ namespace DebugxLog.Console.Editor
         // Same severity mapping as the native Console's row icon. 与原生 Console 行图标相同的严重级别映射。
         private static LogType NativeTypeOf(int mode)
         {
-            if (IsPlayerBatch(mode)) mode &= ~ModePlayerBatch;
+            if ((mode & ScriptingMask) != 0) mode &= ~ModeStackProcessed; // not a visual scripting error there. 在脚本行上不表示可视化脚本错误。
             if ((mode & ModeScriptingException) != 0) return LogType.Exception;
             if ((mode & (ModeAssert | ModeScriptingAssertion)) != 0) return LogType.Assert;
             if ((mode & (NativeErrorMask | ModeScriptingError)) != 0) return LogType.Error;

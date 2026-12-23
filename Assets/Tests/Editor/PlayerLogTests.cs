@@ -1,14 +1,19 @@
 #if DEBUG_X // Debugx.Log calls compile away without DEBUG_X. 没有 DEBUG_X 时 Debugx.Log 调用会被编译移除。
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using DebugxLog.Console;
 using DebugxLog.Console.Editor;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.TestTools;
+using Object = UnityEngine.Object;
 
 namespace DebugxLog.Tests
 {
@@ -213,9 +218,11 @@ namespace DebugxLog.Tests
         [Test]
         public void OpeningTheWindow_StartsReceivingPlayerLogs() => Assert.IsTrue((UnityEngine.Object)Receiver != null);
 
+        private DebugxLogStore Store => (DebugxLogStore)typeof(DebugxConsoleWindow).GetField("_store", Private).GetValue(_window);
+
         private List<DebugxLogEntry> Scan(string token)
         {
-            var store = (DebugxLogStore)typeof(DebugxConsoleWindow).GetField("_store", Private).GetValue(_window);
+            DebugxLogStore store = Store;
             store.Pump();
             MethodInfo scan = typeof(DebugxConsoleWindow).GetMethod("ScanNativeRows", Private);
             Assert.IsNotNull(scan, "DebugxConsoleWindow.ScanNativeRows not found; update this test after renaming it.");
@@ -227,7 +234,14 @@ namespace DebugxLog.Tests
             return found;
         }
 
-        private void AfterReload() => typeof(DebugxConsoleWindow).GetField("_nativeScanScriptRows", Private).SetValue(_window, true);
+        private void AfterReload() => Set("_nativeScanScriptRows", true);
+
+        private void Set(string field, object value)
+        {
+            FieldInfo f = typeof(DebugxConsoleWindow).GetField(field, Private);
+            Assert.IsNotNull(f, $"DebugxConsoleWindow.{field} not found; update this test after renaming it.");
+            f.SetValue(_window, value);
+        }
 
         // Normal is a preset member, so every project has it. Normal 是预设成员，每个工程都有。
         [Test]
@@ -244,6 +258,112 @@ namespace DebugxLog.Tests
                 Assert.AreEqual(2, found.Count, "scan " + scan);
                 Assert.IsTrue(found.All(e => e.MemberKey == DebugxProjectSettings.NormalInfoKey && e.PlainText == token));
             }
+        }
+
+        // Every way the editor itself logs. An exception's row carries one of the bits of a player's batched row.
+        // 编辑器自己打日志的各种方式。异常的行也带有玩家程序成批日志的其中一位。
+        private static readonly Dictionary<string, Action<string>> _localLogs = new Dictionary<string, Action<string>>
+        {
+            ["Log"] = t => Debug.Log(t),
+            ["LogWarning"] = t => Debug.LogWarning(t),
+            ["LogError"] = t => Debug.LogError(t),
+            ["LogAssertion"] = t => Debug.LogAssertion(t),
+            ["LogFormat"] = t => Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "{0}", t),
+            ["LogFormat warning"] = t => Debug.LogFormat(LogType.Warning, LogOption.NoStacktrace, null, "{0}", t),
+            ["LogFormat error"] = t => Debug.LogFormat(LogType.Error, LogOption.NoStacktrace, null, "{0}", t),
+            ["LogFormat assert"] = t => Debug.LogFormat(LogType.Assert, LogOption.NoStacktrace, null, "{0}", t),
+            ["LogFormat exception"] = t => Debug.LogFormat(LogType.Exception, LogOption.NoStacktrace, null, "{0}", t),
+            ["LogException"] = t => Debug.LogException(new Exception(t)),
+            ["LogException thrown"] = t => { try { Throw(t); } catch (Exception e) { Debug.LogException(e); } },
+            ["LogException context"] = t => Debug.LogException(new Exception(t), Texture2D.whiteTexture),
+            ["uncaught in a Unity message"] = t =>
+            {
+                Thrower.Message = t;
+                try { Object.DestroyImmediate(ScriptableObject.CreateInstance<Thrower>()); }
+                finally { Thrower.Message = null; }
+            },
+            ["uncaught in a coroutine"] = t =>
+            {
+                var go = new GameObject(t); // DebugxManager: any component outside an editor assembly. 任意一个不在编辑器程序集里的组件。
+                try { go.AddComponent<DebugxManager>().StartCoroutine(Coroutine(t)); }
+                finally { Object.DestroyImmediate(go); }
+            },
+            ["uncaught in an editor callback"] = t =>
+            {
+                void Once()
+                {
+                    EditorApplication.update -= Once;
+                    Throw(t);
+                }
+                EditorApplication.update += Once;
+            },
+            ["uncaught in async void"] = async t =>
+            {
+                await Task.Yield();
+                Throw(t);
+            },
+            ["uncaught on a thread"] = t =>
+            {
+                var thread = new Thread(() => Throw(t));
+                thread.Start();
+                thread.Join();
+            },
+        };
+
+        private static void Throw(string message) => throw new InvalidOperationException(message);
+
+        private static IEnumerator Coroutine(string message)
+        {
+            Throw(message);
+            yield break;
+        }
+
+        private class Thrower : ScriptableObject
+        {
+            public static string Message;
+            private void OnEnable() { if (Message != null) Throw(Message); }
+        }
+
+        // From the store: logged before the window subscribed, as during a domain reload. 只在存储里：窗口订阅之前打的，如域重载期间。
+        public enum Arrival { Callback, CallbackAfterReload, StoreOnly }
+
+        // All in one window, since opening one per log takes long. 全部在一个窗口里测，每种日志开一个窗口太慢。
+        [UnityTest]
+        public IEnumerator TheEditorsOwnLogs_ShowOnce_AsUnityReportedThem([Values] Arrival arrival)
+        {
+            LogAssert.ignoreFailingMessages = true;
+            string run = Guid.NewGuid().ToString("N");
+            var tokens = _localLogs.Keys.ToDictionary(kind => kind, kind => $"<{kind}> {run}");
+            var reported = new List<(LogType Type, string Text, string Stack)>();
+            void OnLog(string text, string stack, LogType type)
+            {
+                if (text.Contains(run)) lock (reported) reported.Add((type, text, stack));
+            }
+
+            Scan(run);
+            Set("_nextNativePoll", double.MaxValue); // only this test scans, not the window in the frames below. 只由本测试扫描，窗口不在下面几帧里自己扫。
+            if (arrival == Arrival.StoreOnly) Store.Stop();
+            Application.logMessageReceivedThreaded += OnLog;
+            try
+            {
+                foreach (string kind in _localLogs.Keys) _localLogs[kind](tokens[kind]);
+                for (int frame = 0; reported.Count < tokens.Count && frame < 100; frame++)
+                {
+                    EditorApplication.QueuePlayerLoopUpdate(); // it runs what async code posted. 由它执行 async 代码投递的内容。
+                    yield return null;
+                }
+            }
+            finally { Application.logMessageReceivedThreaded -= OnLog; }
+
+            if (arrival == Arrival.StoreOnly) Store.Start();
+            if (arrival != Arrival.Callback) AfterReload();
+            Assert.AreEqual(tokens.Count, reported.Count, "logged");
+            string Lines(IEnumerable<(LogType Type, string Text, string Stack)> logs) =>
+                string.Join("\n---\n", logs.Select(l => $"{l.Type} {l.Text}\n{l.Stack?.Trim()}").OrderBy(l => l, StringComparer.Ordinal));
+            // A row without a stack shows where Unity says it came from instead. 没有堆栈的行改为显示 Unity 给出的来源位置。
+            string StackOf(DebugxLogEntry e) => e.StackTrace.StartsWith("(at ", StringComparison.Ordinal) ? "" : e.StackTrace;
+            for (int scan = 0; scan < 3; scan++)
+                Assert.AreEqual(Lines(reported), Lines(Scan(run).Select(e => (e.LogType, e.RichText, StackOf(e)))), "scan " + scan);
         }
 
 #if UNITY_6000_3_OR_NEWER
@@ -282,19 +402,21 @@ namespace DebugxLog.Tests
                 (LogType.Log, "[Debugx][Sig: Normal] <color=#FFFFFF>" + token + "\n中文 2</color>", ""),
                 (LogType.Warning, "[Debugx]Server:  [10:00:00] [Sig: Normal] <color=#FFFFFF>" + token + "</color>", stack + "\n"),
                 (LogType.Error, "[Debugx][Sig: Normal] <color=#FFFFFF>" + token + "</color>", stack + "\n"),
-                (LogType.Log, "same " + token, ""), (LogType.Log, "same " + token, ""));
+                (LogType.Log, "same " + token, ""), (LogType.Log, "same " + token, ""),
+                (LogType.Assert, "assert " + token, stack + "\n"), (LogType.Exception, "Exception: " + token, stack + "\n"));
 
             for (int scan = 0; scan < 3; scan++)
             {
                 List<DebugxLogEntry> found = Scan(token);
-                Assert.AreEqual(5, found.Count, "scan " + scan);
-                CollectionAssert.AreEqual(new[] { LogType.Log, LogType.Warning, LogType.Error, LogType.Log, LogType.Log }, found.Select(e => e.LogType));
+                Assert.AreEqual(7, found.Count, "scan " + scan);
+                CollectionAssert.AreEqual(new[] { LogType.Log, LogType.Warning, LogType.Error, LogType.Log, LogType.Log, LogType.Assert, LogType.Exception },
+                    found.Select(e => e.LogType));
                 Assert.AreEqual(token + "\n中文 2", found[0].PlainText);
                 Assert.AreEqual(token, found[1].PlainText);
                 Assert.AreEqual(token, found[2].PlainText);
                 Assert.IsTrue(found.Take(3).All(e => e.MemberKey == DebugxProjectSettings.NormalInfoKey));
                 Assert.AreEqual(NetTag.Server, found[1].NetTag);
-                Assert.IsTrue(found.Skip(1).Take(2).All(e => e.StackTrace == stack), found[1].StackTrace);
+                Assert.IsTrue(found.Skip(1).Take(2).Concat(found.Skip(5)).All(e => e.StackTrace == stack), found[1].StackTrace);
                 Assert.IsTrue(found.Skip(3).All(e => e.Category == LogEntryCategory.Uncategorized));
                 Assert.AreEqual(1, Scan(foreign).Count, "the editor's own log");
             }
