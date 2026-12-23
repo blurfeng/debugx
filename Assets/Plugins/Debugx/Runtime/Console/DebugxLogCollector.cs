@@ -58,6 +58,7 @@ namespace DebugxLog.Console
         private int _incomingCount;   // approximate size of _incoming, for backpressure. 近似队列长度，用于背压。
         private long _droppedByBackpressure;
         private bool _started;
+        private int _mainThreadId; // Time.frameCount is only readable there. Time.frameCount 只能在主线程读取。
 
         /// <summary>
         /// Max number of unconsumed entries buffered between pumps. Beyond this, new entries are dropped (counted in
@@ -85,6 +86,7 @@ namespace DebugxLog.Console
         {
             if (_started) return;
             _started = true;
+            _mainThreadId = Thread.CurrentThread.ManagedThreadId;
             Debugx.OnRawLog += OnRawLog;
             Application.logMessageReceivedThreaded += OnUnityLog;
         }
@@ -176,6 +178,18 @@ namespace DebugxLog.Console
             return entry.SequenceId;
         }
 
+        // -1 when unknown. A connected player's log has nothing to do with the editor's frames.
+        // 未知时返回 -1。已连接的玩家程序的日志与编辑器的帧号无关。
+        private int FrameOf(string condition)
+        {
+            if (Thread.CurrentThread.ManagedThreadId != _mainThreadId || ConsoleTextUtil.DevicePrefixLength(condition) > 0)
+                return -1;
+            // Not readable inside a MonoBehaviour's constructor or field initializer, even on the main thread.
+            // 在 MonoBehaviour 的构造函数或字段初始化器里，即使是主线程也不能读取。
+            try { return Time.frameCount; }
+            catch (UnityException) { return -1; }
+        }
+
         // Channel A: Debugx structured event. Just stash the metadata for the immediately-following channel B.
         // 通道 A：Debugx 结构化事件。仅暂存元数据，交给紧随其后的通道 B。
         private void OnRawLog(DebugxRawLog raw)
@@ -228,7 +242,7 @@ namespace DebugxLog.Console
                     {
                         // Paired: Debugx log. Metadata from channel A; text (as Unity received it) and stack trace from channel B.
                         // 已配对：Debugx 日志。元数据取自通道 A；文本（Unity 实际收到的）与堆栈取自通道 B。
-                        entry = BuildDebugxEntry(q[match], condition, stackTrace);
+                        entry = BuildDebugxEntry(q[match], condition, stackTrace, FrameOf(condition));
                         context = q[match].Context;
                         q.RemoveAt(match);
                     }
@@ -243,7 +257,7 @@ namespace DebugxLog.Console
                     // 非 Debugx（或含 "[Debugx]" 但未匹配到任何待配对元数据）-> 未分类。
                     // 编译消息不在此丢弃：Editor Console 会保留它们，并在主线程按其 LogEntries 镜像对账去重
                     //（见 DebugxConsoleWindow.CompileMirror），故编译类日志绝不会因镜像时序问题而丢失。
-                    entry = BuildUncategorizedEntry(condition, stackTrace, type);
+                    entry = BuildUncategorizedEntry(condition, stackTrace, type, FrameOf(condition));
                 }
 
                 EnqueueIncoming(entry, context);
@@ -251,7 +265,7 @@ namespace DebugxLog.Console
             catch (Exception ex) { Debug.LogError("[Debugx] Console OnUnityLog capture threw: " + ex); }
         }
 
-        private DebugxLogEntry BuildDebugxEntry(DebugxRawLog raw, string condition, string stackTrace)
+        private DebugxLogEntry BuildDebugxEntry(DebugxRawLog raw, string condition, string stackTrace, int frameCount)
         {
             LogEntryCategory category;
             switch (raw.Category)
@@ -274,17 +288,17 @@ namespace DebugxLog.Console
                 raw.LogType, condition, plain, stackTrace,
                 raw.Key, raw.Signature, raw.ColorHex, raw.Header,
                 netTag, true, category,
-                raw.Timestamp, NextSequence());
+                raw.Timestamp, NextSequence(), 0, frameCount);
         }
 
-        private DebugxLogEntry BuildUncategorizedEntry(string condition, string stackTrace, LogType type)
+        private DebugxLogEntry BuildUncategorizedEntry(string condition, string stackTrace, LogType type, int frameCount)
         {
             string plain = ConsoleTextUtil.StripRichText(condition);
             return new DebugxLogEntry(
                 type, condition, plain, stackTrace,
                 DebugxLogEntry.UncategorizedKey, null, null, null,
                 NetTag.None, false, LogEntryCategory.Uncategorized,
-                DateTime.Now, NextSequence());
+                DateTime.Now, NextSequence(), 0, frameCount);
         }
 
         private void EnqueueIncoming(DebugxLogEntry entry, UnityEngine.Object context = null)

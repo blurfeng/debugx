@@ -261,6 +261,25 @@ namespace DebugxLog.Console.Editor
             });
             _editorPanel.Add(showTimestamp);
 
+            var showFrame = new Toggle(L("显示帧号", "Show Frame Count")) { name = "show-frame", value = _showFrame };
+            showFrame.tooltip = L("在时间后面显示打出日志时的帧号（Time.frameCount）；取不到时显示“-”。",
+                "Show the frame (Time.frameCount) the log was printed in, after the time; \"-\" when it isn't known.");
+            showFrame.RegisterValueChangedCallback(evt =>
+            {
+                _showFrame = evt.newValue;
+                SavePrefs();
+                _listView?.RefreshItems();
+            });
+            _editorPanel.Add(showFrame);
+
+            var rowLines = new SliderInt(L("每行行数", "Lines per Row"), 1, DebugxConsoleStyle.ListMaxLines)
+                { name = "row-lines", value = _rowLines, showInputField = true };
+            rowLines.tooltip = L("列表每行显示消息的前几行（按消息里的换行，不自动折行）。",
+                "How many lines of the message a list row shows (the message's own line breaks; no word wrap).");
+            rowLines.style.maxWidth = 300;
+            rowLines.RegisterValueChangedCallback(evt => SetRowLines(evt.newValue));
+            _editorPanel.Add(rowLines);
+
             // Stack: Script Only — the detail stack shows only script frames (hide engine / Debugx-internal frames).
             // 堆栈：仅脚本——详情堆栈仅显示脚本帧（隐藏引擎/Debugx 内部帧）。
             var stackScriptOnly = new Toggle(L("堆栈：仅脚本", "Stack: Script Only")) { value = _stackScriptOnly };

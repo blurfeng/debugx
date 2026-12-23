@@ -22,7 +22,7 @@ namespace DebugxLog.Tests
         {
             "ShowLog", "ShowWarning", "ShowError", "OnlyDebugx", "NetTagMode", "SearchRegex", "SearchMatchCase", "SearchStack",
             "ClearOnPlay", "ClearOnRecompile", "ClearOnBuild", "LangChinese", "ShowTimestamp", "StackScriptOnly", "Collapse",
-            "BufferCapacity",
+            "BufferCapacity", "ShowFrame", "RowLines",
         };
 
         private string _prefix, _userPrefix;

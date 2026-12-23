@@ -95,12 +95,9 @@ namespace DebugxLog.Console
                 }
                 if (!hit) continue;
 
-                return new DebugxLogEntry(
-                    entry.LogType, entry.RichText, entry.PlainText, entry.StackTrace,
-                    member.key, member.signature, string.IsNullOrEmpty(member.color) ? null : member.color,
-                    member.haveHeader ? member.header : null,
-                    entry.NetTag, entry.IsDebugx, LogEntryCategory.Member,
-                    entry.Timestamp, entry.SequenceId, entry.ContextId);
+                return entry.WithMember(
+                    entry.PlainText, member.key, member.signature, string.IsNullOrEmpty(member.color) ? null : member.color,
+                    member.haveHeader ? member.header : null, entry.NetTag, entry.IsDebugx, LogEntryCategory.Member);
             }
             return entry;
         }

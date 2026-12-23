@@ -115,6 +115,14 @@ namespace DebugxLog.Console
         /// </summary>
         public long ContextId { get; internal set; }
 
+        /// <summary>
+        /// Time.frameCount when the log was printed, -1 when unknown: a log from a background thread, from a MonoBehaviour's
+        /// constructor or field initializer, from a connected player, or one mirrored from the editor console.
+        /// 打出日志时的 Time.frameCount，未知时为 -1：后台线程、MonoBehaviour 的构造函数或字段初始化器、已连接的玩家程序、
+        /// 从编辑器控制台镜像来的日志。
+        /// </summary>
+        public int FrameCount { get; }
+
         // Result of the last search this entry was matched against; owned by LogFilter. 上一次搜索对本条目的匹配结果；由 LogFilter 读写。
         internal int SearchId;
         internal bool SearchHit;
@@ -141,6 +149,20 @@ namespace DebugxLog.Console
             int memberKey, string memberSignature, string colorHex, string header,
             NetTag netTag, bool isDebugx, LogEntryCategory category,
             DateTime timestamp, long sequenceId, long contextId)
+            : this(logType, richText, plainText, stackTrace, memberKey, memberSignature, colorHex, header,
+                netTag, isDebugx, category, timestamp, sequenceId, contextId, -1)
+        {
+        }
+
+        /// <summary>
+        /// The same, with the frame the log was printed in (<see cref="FrameCount"/>); -1 when unknown.
+        /// 同上，并带上打出日志时的帧号（<see cref="FrameCount"/>）；未知时传 -1。
+        /// </summary>
+        public DebugxLogEntry(
+            LogType logType, string richText, string plainText, string stackTrace,
+            int memberKey, string memberSignature, string colorHex, string header,
+            NetTag netTag, bool isDebugx, LogEntryCategory category,
+            DateTime timestamp, long sequenceId, long contextId, int frameCount)
         {
             LogType = logType;
             RichText = richText;
@@ -156,6 +178,13 @@ namespace DebugxLog.Console
             Timestamp = timestamp;
             SequenceId = sequenceId;
             ContextId = contextId;
+            FrameCount = frameCount;
         }
+
+        // The same log under a member. 同一条日志，归到某个成员名下。
+        internal DebugxLogEntry WithMember(string plainText, int memberKey, string memberSignature, string colorHex, string header,
+            NetTag netTag, bool isDebugx, LogEntryCategory category) =>
+            new DebugxLogEntry(LogType, RichText, plainText, StackTrace, memberKey, memberSignature, colorHex, header,
+                netTag, isDebugx, category, Timestamp, SequenceId, ContextId, FrameCount);
     }
 }

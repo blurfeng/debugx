@@ -405,7 +405,7 @@ namespace DebugxLog.Console.Editor
         {
             _listView = new ListView
             {
-                fixedItemHeight = DebugxConsoleStyle.ListItemHeight,
+                fixedItemHeight = RowHeight,
                 selectionType = SelectionType.Multiple, // multi-select so Ctrl+C can copy several rows. 多选，便于 Ctrl+C 复制多行。
                 makeItem = MakeRow,
                 bindItem = BindRow,
@@ -453,6 +453,8 @@ namespace DebugxLog.Console.Editor
             row.style.paddingRight = 4;
 
             var icon = new Image { name = "icon", scaleMode = ScaleMode.ScaleToFit };
+            icon.style.alignSelf = Align.FlexStart; // stays with the first line of a taller row. 行更高时仍与首行对齐。
+            icon.style.marginTop = (DebugxConsoleStyle.ListItemHeight - DebugxConsoleStyle.RowIconSize) / 2f;
             icon.style.width = DebugxConsoleStyle.RowIconSize;
             icon.style.height = DebugxConsoleStyle.RowIconSize;
             icon.style.marginRight = DebugxConsoleStyle.RowIconMarginRight;
@@ -509,11 +511,14 @@ namespace DebugxLog.Console.Editor
             var text = element.Q<IMGUIContainer>("text");
             var rt = (RowText)text.userData;
             rt.Time = _showTimestamp ? TimestampText(e) : null;
-            rt.Rich = ConsoleListUtil.RowText(e.RichText);
+            rt.Frame = _showFrame ? FrameText(e) : null;
+            rt.Lines = _rowLines;
+            rt.Rich = LineText(e.RichText, _rowLines);
             // Search matches get a blue background drawn behind them (list rows only; IMGUI can't render <mark>).
             // 搜索命中处在其后绘制蓝色底（仅列表行；IMGUI 不支持 <mark>）。
             rt.Visible = ConsoleListUtil.FindHits(rt.Rich, _store.Filter, rt.Hits, rt.HitLengths);
-            rt.HitWidths.Clear(); // new text / hits: measure again on the next repaint. 新文本/命中：下次重绘时重新测量。
+            SplitHits(rt.Visible, rt.Hits, rt.HitLengths, rt.Segments);
+            rt.Widths.Clear(); // new text / hits: measure again on the next repaint. 新文本/命中：下次重绘时重新测量。
             text.MarkDirtyRepaint(); // IMGUIContainer only redraws when marked dirty. IMGUIContainer 仅在标脏后重绘。
 
             var badge = element.Q<Label>("badge");
@@ -528,12 +533,16 @@ namespace DebugxLog.Console.Editor
             }
         }
 
-        /// <summary>Per-row text bound by BindRow and drawn by DrawRowText. 由 BindRow 绑定、DrawRowText 绘制的单行文本数据。</summary>
+        /// <summary>Per-row text bound by BindRow and drawn by DrawRowText. 由 BindRow 绑定、DrawRowText 绘制的行文本数据。</summary>
         private sealed class RowText
         {
             /// <summary>Timestamp text; null = column hidden. 时间戳文本；null = 隐藏该列。</summary>
             public string Time;
-            /// <summary>Single-line rich message. 单行富文本消息。</summary>
+            /// <summary>Frame number text; null = column hidden. 帧号文本；null = 隐藏该列。</summary>
+            public string Frame;
+            /// <summary>Lines a row shows. 每行显示的行数。</summary>
+            public int Lines;
+            /// <summary>Rich message, its line breaks kept when <see cref="Lines"/> is more than one. 富文本消息，<see cref="Lines"/> 大于 1 时保留换行。</summary>
             public string Rich;
             /// <summary>Tag-stripped message, set only when there are search hits. 去标签后的消息，仅在有搜索命中时设置。</summary>
             public string Visible;
@@ -541,24 +550,75 @@ namespace DebugxLog.Console.Editor
             public readonly List<int> Hits = new List<int>();
             /// <summary>Length of each hit. 每个命中的长度。</summary>
             public readonly List<int> HitLengths = new List<int>();
+            /// <summary>The hits cut at line breaks, in order; see <see cref="SplitHits"/>. 按换行切开的命中，按先后排列；见 <see cref="SplitHits"/>。</summary>
+            public readonly List<(int Line, int LineStart, int Start, int End)> Segments =
+                new List<(int, int, int, int)>();
             /// <summary>
-            /// Measured text widths before the start / end (x, y) of the hits drawn so far since the last bind; hits past the
-            /// right edge are not measured. They only depend on the text and the style, so repaints (every tick during a log
-            /// flood) don't re-measure.
-            /// 上次绑定后画到过的各命中起点/终点之前的文本宽度（x, y）；超出右边缘的命中不测量。它们只取决于文本与样式，故重绘（日志刷屏时
+            /// Measured text widths from the line start to the start / end (x, y) of each segment, negative until measured;
+            /// segments past the right edge are not measured. They only depend on the text and the style, so repaints (every
+            /// tick during a log flood) don't re-measure.
+            /// 各段起点/终点到所在行首的文本宽度（x, y），未测量时为负；超出右边缘的段不测量。它们只取决于文本与样式，故重绘（日志刷屏时
             /// 每帧都有）不再重复测量。
             /// </summary>
-            public readonly List<Vector2> HitWidths = new List<Vector2>();
-            /// <summary>The skin <see cref="HitWidths"/> was measured with. 测量 <see cref="HitWidths"/> 时的皮肤。</summary>
-            public bool HitWidthsProSkin;
+            public readonly List<Vector2> Widths = new List<Vector2>();
+            /// <summary>The skin <see cref="Widths"/> was measured with. 测量 <see cref="Widths"/> 时的皮肤。</summary>
+            public bool WidthsProSkin;
         }
 
-        private static GUIStyle s_rowStyle, s_rowMeasureStyle, s_rowTimeStyle;
+        // The text of a row that shows the message's first lines; one line is the shared single-line text. Each line gets the
+        // single row's character budget, so a long first line doesn't hide the next ones.
+        // 显示消息前几行的行文本；只有一行时用共享的单行文本。每行都有单行的字符额度，使很长的首行不会挤掉后面几行。
+        private static string LineText(string richText, int lines)
+        {
+            if (lines <= 1) return ConsoleListUtil.RowText(richText);
+            if (string.IsNullOrEmpty(richText)) return string.Empty;
+
+            int end = richText.Length;
+            while (end > 0 && (richText[end - 1] == '\n' || richText[end - 1] == '\r')) end--; // nothing to show there. 那里没有内容。
+            int max = Math.Min(end, ConsoleTextUtil.RowTextMaxLength * lines);
+            int cut = max;
+            for (int i = 0, breaks = 0; i < max; i++)
+                if (richText[i] == '\n' && ++breaks == lines) { cut = i; break; }
+
+            string s = cut < end ? ConsoleTextUtil.Truncate(richText, cut)
+                : end < richText.Length ? richText.Substring(0, end) : richText;
+            return s.Replace('\r', ' ');
+        }
+
+        // Cut each hit at the line breaks of the visible text: (line, where the line starts, part's start, part's end).
+        // 按可见文本的换行切开各处命中：（行号、该行起点、该段起点、该段终点）。
+        private static void SplitHits(string visible, List<int> hits, List<int> lengths,
+            List<(int Line, int LineStart, int Start, int End)> segments)
+        {
+            segments.Clear();
+            if (visible == null) return;
+            int line = 0, lineStart = 0, newline = visible.IndexOf('\n');
+            for (int i = 0; i < hits.Count; i++)
+            {
+                int start = hits[i], end = start + lengths[i];
+                while (start < end)
+                {
+                    while (newline >= 0 && newline < start)
+                    {
+                        line++;
+                        lineStart = newline + 1;
+                        newline = visible.IndexOf('\n', lineStart);
+                    }
+                    int stop = newline >= 0 && newline < end ? newline : end;
+                    if (stop > start) segments.Add((line, lineStart, start, stop));
+                    start = stop + 1;
+                }
+            }
+        }
+
+        private static GUIStyle s_rowStyle, s_rowLinesStyle, s_rowMeasureStyle, s_rowTimeStyle;
         private static bool s_rowStyleProSkin;
+        private static float s_rowLineHeight;
         private static Color s_rowHighlightColor;
 
-        // Draw one row's timestamp + message with IMGUI (native-Console-sharp text), search hits as blue boxes behind it.
-        // 用 IMGUI 绘制一行的时间戳 + 消息（与原生 Console 同样清晰），搜索命中在文字后绘制蓝色底块。
+        // Draw one row's timestamp, frame number and message with IMGUI (native-Console-sharp text), search hits as blue
+        // boxes behind it.
+        // 用 IMGUI 绘制一行的时间戳、帧号与消息（与原生 Console 同样清晰），搜索命中在文字后绘制蓝色底块。
         private static void DrawRowText(IMGUIContainer container, RowText rt)
         {
             if (Event.current.type != EventType.Repaint || rt.Rich == null) return;
@@ -571,52 +631,70 @@ namespace DebugxLog.Console.Editor
                     richText = true, wordWrap = false, clipping = TextClipping.Clip, alignment = TextAnchor.MiddleLeft,
                     padding = new RectOffset(2, 2, 0, 0), margin = new RectOffset(),
                 };
+                s_rowLinesStyle = new GUIStyle(s_rowStyle) { alignment = TextAnchor.UpperLeft };
                 s_rowMeasureStyle = new GUIStyle(s_rowStyle) { richText = false, padding = new RectOffset() };
                 s_rowTimeStyle = new GUIStyle(s_rowMeasureStyle) { padding = s_rowStyle.padding };
                 s_rowTimeStyle.normal.textColor = DebugxConsoleStyle.TimestampColor;
+                s_rowLineHeight = s_rowMeasureStyle.CalcHeight(new GUIContent("A\nA"), 100f)
+                    - s_rowMeasureStyle.CalcHeight(new GUIContent("A"), 100f);
                 ColorUtility.TryParseHtmlString("#" + ConsoleListUtil.SearchHighlightHex, out s_rowHighlightColor);
             }
 
             Rect r = container.contentRect;
-            if (rt.Time != null)
-            {
-                GUI.Label(new Rect(r.x, r.y, DebugxConsoleStyle.TimestampWidth, r.height), rt.Time, s_rowTimeStyle);
-                r.xMin += DebugxConsoleStyle.TimestampWidth;
-            }
+            // The columns stay level with the first line. 各列与首行对齐。
+            float firstLineHeight = rt.Lines > 1 ? DebugxConsoleStyle.ListItemHeight : r.height;
+            if (rt.Time != null) DrawColumn(ref r, rt.Time, DebugxConsoleStyle.TimestampWidth, firstLineHeight);
+            if (rt.Frame != null) DrawColumn(ref r, rt.Frame, DebugxConsoleStyle.FrameWidth, firstLineHeight);
+            float textTop = rt.Lines > 1
+                ? r.y + Mathf.Floor((DebugxConsoleStyle.ListItemHeight - s_rowLineHeight) / 2f) : r.y;
 
             if (rt.Visible != null)
             {
                 // Hit x-offsets are measured on the tag-stripped text: exact for <color>, ~1px off after <b>/<i>.
                 // 命中横向偏移在去标签文本上测量：<color> 下精确，<b>/<i> 之后约有 1px 偏差。
-                if (rt.HitWidthsProSkin != s_rowStyleProSkin)
+                if (rt.WidthsProSkin != s_rowStyleProSkin)
                 {
-                    rt.HitWidths.Clear();
-                    rt.HitWidthsProSkin = s_rowStyleProSkin;
+                    rt.Widths.Clear();
+                    rt.WidthsProSkin = s_rowStyleProSkin;
                 }
 
                 float textX = r.x + s_rowStyle.padding.left, textRight = r.xMax - s_rowStyle.padding.right;
-                for (int i = 0; i < rt.Hits.Count; i++)
+                int fullLine = -1; // its remaining hits are past the right edge. 该行余下的命中都在右边缘之外。
+                for (int i = 0; i < rt.Segments.Count; i++)
                 {
-                    if (i == rt.HitWidths.Count)
-                        rt.HitWidths.Add(new Vector2(MeasureRowText(rt.Visible, rt.Hits[i]),
-                            MeasureRowText(rt.Visible, rt.Hits[i] + rt.HitLengths[i])));
-                    Vector2 w = rt.HitWidths[i];
+                    if (i == rt.Widths.Count) rt.Widths.Add(new Vector2(-1f, -1f));
+                    (int line, int lineStart, int start, int end) = rt.Segments[i];
+                    if (line == fullLine) continue;
+                    Vector2 w = rt.Widths[i];
+                    if (w.x < 0f)
+                        rt.Widths[i] = w = new Vector2(MeasureRowText(rt.Visible, lineStart, start),
+                            MeasureRowText(rt.Visible, lineStart, end));
                     float x0 = textX + w.x;
-                    if (x0 >= textRight) break;
+                    if (x0 >= textRight) { fullLine = line; continue; }
                     float x1 = Mathf.Min(textX + w.y, textRight);
-                    EditorGUI.DrawRect(new Rect(x0, r.y + 2, x1 - x0, r.height - 4), s_rowHighlightColor);
+                    Rect box = rt.Lines > 1
+                        ? new Rect(x0, textTop + line * s_rowLineHeight, x1 - x0, s_rowLineHeight)
+                        : new Rect(x0, r.y + 2, x1 - x0, r.height - 4);
+                    EditorGUI.DrawRect(box, s_rowHighlightColor);
                 }
             }
 
-            GUI.Label(r, rt.Rich, s_rowStyle);
+            if (rt.Lines > 1) GUI.Label(new Rect(r.x, textTop, r.width, r.yMax - textTop), rt.Rich, s_rowLinesStyle);
+            else GUI.Label(r, rt.Rich, s_rowStyle);
+        }
+
+        private static void DrawColumn(ref Rect r, string text, float width, float height)
+        {
+            GUI.Label(new Rect(r.x, r.y, width, height), text, s_rowTimeStyle);
+            r.xMin += width;
         }
 
         private static readonly GUIContent s_measureContent = new GUIContent();
 
-        private static float MeasureRowText(string text, int length)
+        private static float MeasureRowText(string text, int start, int end)
         {
-            if (length <= 0) return 0f;
-            s_measureContent.text = text.Substring(0, length);
+            if (end <= start) return 0f;
+            s_measureContent.text = text.Substring(start, end - start);
             return s_rowMeasureStyle.CalcSize(s_measureContent).x;
         }
 
@@ -1041,6 +1119,15 @@ namespace DebugxLog.Console.Editor
         // 不会再次触发本回调——无反馈环。
         private void OnListContentGeometryChanged(GeometryChangedEvent evt)
         {
+            // The row height changed while scrolled up: put the same row back at the top. 上翻时改了行高：把原来的首个可见行放回顶部。
+            if (_pendingTopRow >= 0f)
+            {
+                _listScroll.scrollOffset = new Vector2(_listScroll.scrollOffset.x, _pendingTopRow * _listView.fixedItemHeight);
+                _pendingTopRow = -1f;
+                _stickToBottom = false; // a shorter list may have clamped the old offset to its bottom. 列表变矮时旧偏移可能被钳到底部。
+                return;
+            }
+
             // A list that fits is at its bottom: follow new rows again once it overflows, or a filter that left a few rows
             // after scrolling up would leave the list stuck at the top.
             // 放得下的列表就算在底部：之后行数超出一屏时要继续追新，否则上翻后过滤到只剩几行，列表会停在顶部。
@@ -1576,6 +1663,8 @@ namespace DebugxLog.Console.Editor
             // 默认取字段初始值（在 ViewOptions partial 里设定），改字段即改首次运行默认值。
             _showTimestamp = EditorPrefs.GetBool(PrefPrefix + "ShowTimestamp", _showTimestamp);
             _stackScriptOnly = EditorPrefs.GetBool(PrefPrefix + "StackScriptOnly", _stackScriptOnly);
+            _showFrame = EditorPrefs.GetBool(PrefPrefix + "ShowFrame", false);
+            _rowLines = Mathf.Clamp(EditorPrefs.GetInt(PrefPrefix + "RowLines", 1), 1, DebugxConsoleStyle.ListMaxLines);
             _store.CollapseMode = CollapseFromPrefs() ? LogCollapser.Mode.ByMemberAndMessage : LogCollapser.Mode.Off;
         }
 
@@ -1595,6 +1684,8 @@ namespace DebugxLog.Console.Editor
             EditorPrefs.SetBool(PrefPrefix + "LangChinese", _chineseUi);
             EditorPrefs.SetBool(PrefPrefix + "ShowTimestamp", _showTimestamp);
             EditorPrefs.SetBool(PrefPrefix + "StackScriptOnly", _stackScriptOnly);
+            EditorPrefs.SetBool(PrefPrefix + "ShowFrame", _showFrame);
+            EditorPrefs.SetInt(PrefPrefix + "RowLines", _rowLines);
             if (_store != null)
                 EditorPrefs.SetBool(PrefPrefix + "Collapse", _store.CollapseMode != LogCollapser.Mode.Off);
         }

@@ -68,12 +68,18 @@ namespace DebugxLog.Console.Editor
 
         // ---- List row ----
         public static readonly float ListItemHeight = 20f;
+        /// <summary>Height each further line adds to a row when rows show more than one (View > Lines per Row). Not less than the row font's line height. 每行显示多行时（视图 > 每行行数），每多一行增加的行高。不小于行字体的行高。</summary>
+        public static readonly float ListExtraLineHeight = 12f;
+        /// <summary>Most lines a row can show. 每行最多显示的行数。</summary>
+        public static readonly int ListMaxLines = 5;
         /// <summary>The list keeps at least this height, whatever height the detail pane was dragged to. 无论详情面板拖到多高，列表至少保留的高度。</summary>
         public static readonly float ListMinHeight = 60f;
         public static readonly float RowIconSize = 16f;
         public static readonly float RowIconMarginRight = 4f;
         /// <summary>Width of the optional timestamp column. 可选时间戳列的宽度。</summary>
         public static readonly float TimestampWidth = 58f;
+        /// <summary>Width of the optional frame number column. 可选帧号列的宽度。</summary>
+        public static readonly float FrameWidth = 52f;
         /// <summary>Muted color for the timestamp column. 时间戳列的柔和颜色。</summary>
         public static Color TimestampColor = new Color(0.5f, 0.5f, 0.5f);
 

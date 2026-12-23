@@ -65,12 +65,10 @@ namespace DebugxLog.Console
             NetTag netTag = !tags.Groups[1].Success ? NetTag.None : tags.Groups[1].Value == "Server" ? NetTag.Server : NetTag.Client;
             LogEntryCategory category = member == null ? LogEntryCategory.Unregistered
                 : member.key == 0 ? LogEntryCategory.Admin : LogEntryCategory.Member;
-            return new DebugxLogEntry(
-                entry.LogType, text, plain, entry.StackTrace,
-                member?.key ?? DebugxRawLog.UnregisteredKey, member?.signature,
+            return entry.WithMember(
+                plain, member?.key ?? DebugxRawLog.UnregisteredKey, member?.signature,
                 string.IsNullOrEmpty(member?.color) ? null : member.color, hasHeader ? member.header : null,
-                netTag, true, category,
-                entry.Timestamp, entry.SequenceId, entry.ContextId);
+                netTag, true, category);
         }
 
         // The longest signature wins, since a signature may contain "] " itself. 取最长的签名，因为签名本身可能含有 "] "。
