@@ -54,6 +54,7 @@ namespace DebugxLog.Console.Runtime
             header.style.paddingRight = 4;
             header.style.paddingTop = 2;
             header.style.paddingBottom = 2;
+            header.style.flexShrink = 0; // the list gives way in a short popup. 弹层矮时由列表让出高度。
 
             var titleLabel = new Label("Runtime Settings");
             titleLabel.style.color = DebugxRuntimeConsoleStyle.TextColor;

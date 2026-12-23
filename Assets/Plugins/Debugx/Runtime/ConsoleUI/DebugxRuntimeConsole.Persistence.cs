@@ -7,19 +7,20 @@ namespace DebugxLog.Console.Runtime
     /// scratch every launch, so (unlike the Editor Console, which persists via EditorPrefs) its toolbar state would
     /// otherwise reset each run. This partial mirrors the Editor Console's LoadPrefs/SavePrefs through DebugxStaticData's
     /// prefs (EditorPrefs in the editor, PlayerPrefs in builds), keeping the same scope: severity filters, Debugx-Only, the search options, the timestamp column, collapse, plus
-    /// the runtime-only net-tag filter. Search text and the member filter are deliberately NOT persisted, matching the
+    /// the runtime-only net-tag filter and maximized state (saved by its button, see ToggleMaximized). Search text and the member filter are deliberately NOT persisted, matching the
     /// Editor Console. Loaded in OnEnable (before the toolbar is built) and saved on teardown (OnDisable) and when the app
     /// is paused (OnApplicationPause, so a backgrounded-then-killed mobile app still keeps changes).
     /// Debugx 运行时 Console —— 视图选项持久化。运行时 Console 挂在仅 Play 的 GameObject 上、每次启动从零重建，故（不同于用
     /// EditorPrefs 持久化的 Editor 版）其工具栏状态本会每次运行重置。本 partial 经 DebugxStaticData 的偏好存储（编辑器中为 EditorPrefs，打包后为 PlayerPrefs）对齐 Editor 版的
-    /// LoadPrefs/SavePrefs，范围一致：严重级别过滤、仅 Debugx、搜索选项、时间戳列、折叠，以及运行时特有的网络标签过滤。搜索文本与成员
+    /// LoadPrefs/SavePrefs，范围一致：严重级别过滤、仅 Debugx、搜索选项、时间戳列、折叠，以及运行时特有的网络标签过滤与最大化状态
+    /// （由按钮自己保存，见 ToggleMaximized）。搜索文本与成员
     /// 过滤刻意不持久化，与 Editor 版一致。于 OnEnable 加载（早于工具栏构建），于拆卸（OnDisable）及应用暂停（OnApplicationPause，
     /// 使移动端“后台被杀”也能保留改动）时保存。
     /// </summary>
     public partial class DebugxRuntimeConsole
     {
         // Key prefix; distinctive so it never collides with the game's own prefs. 键前缀；足够独特，避免与游戏自身偏好冲突。
-        private const string PrefPrefix = "Debugx.RuntimeConsole.";
+        private static string PrefPrefix = "Debugx.RuntimeConsole."; // not const: tests use their own. 非 const：测试换用自己的。
 
         // Stored through DebugxStaticData: EditorPrefs in the editor, where a game calling PlayerPrefs.DeleteAll() would
         // otherwise wipe them; PlayerPrefs in a build. Values older versions kept in the editor's PlayerPrefs (bools as 0/1)
@@ -44,6 +45,8 @@ namespace DebugxLog.Console.Runtime
             _criteria.Search.CaseSensitive = PrefGetBool(PrefPrefix + "SearchMatchCase", _criteria.Search.CaseSensitive);
             _criteria.Search.SearchStackTrace = PrefGetBool(PrefPrefix + "SearchStack", _criteria.Search.SearchStackTrace);
             _showTimestamp = PrefGetBool(PrefPrefix + "ShowTimestamp", _showTimestamp);
+            // Phones start maximized. Saved by the button itself (see ToggleMaximized). 手机默认最大化。由按钮自己保存（见 ToggleMaximized）。
+            _maximized = PrefGetBool(PrefPrefix + "Maximized", UnityEngine.Device.Application.isMobilePlatform);
             _criteria.NetTagMode = (NetTagFilterMode)DebugxStaticData.PrefsGetInt(PrefPrefix + "NetTagMode", (int)_criteria.NetTagMode);
 
             if (_store != null)

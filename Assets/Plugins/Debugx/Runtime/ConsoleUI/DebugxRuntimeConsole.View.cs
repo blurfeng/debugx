@@ -48,6 +48,7 @@ namespace DebugxLog.Console.Runtime
 
         private ScrollView _listScroll;
         private bool _stickToBottom = true; // auto-scroll to newest only while the list is at the bottom. 仅当列表贴底时自动滚到最新。
+        private float _lastScrollValue;
         private bool _showTimestamp = true;  // optional timestamp column (default ON), toggled by the "Time" toolbar toggle. 可选时间戳列（默认开启），由 “Time” 工具栏开关切换。
         private int _selectedIndex = -1;
 
@@ -71,11 +72,18 @@ namespace DebugxLog.Console.Runtime
             // 让点击穿透（空的）根节点到游戏；仅交互子元素捕获输入，故 Console 隐藏时游戏仍接收触摸/点击。父级 Ignore 不影响子元素可拾取。
             root.pickingMode = PickingMode.Ignore;
 
+            _extras.Clear();
+            _safeRoot = new VisualElement { pickingMode = PickingMode.Ignore };
+            _safeRoot.style.position = Position.Absolute;
+            _screenSize = default; // apply the safe area to this new element. 让安全区作用到这个新元素上。
+            root.Add(_safeRoot);
+            UpdateSafeArea();
+
             _openButton = BuildOpenButton();
-            root.Add(_openButton);
+            _safeRoot.Add(_openButton);
 
             _panelRoot = BuildPanel();
-            root.Add(_panelRoot);
+            _safeRoot.Add(_panelRoot);
         }
 
         private VisualElement BuildOpenButton()
@@ -109,19 +117,24 @@ namespace DebugxLog.Console.Runtime
             label.style.color = DebugxRuntimeConsoleStyle.TextColor;
             label.style.fontSize = DebugxRuntimeConsoleStyle.FontSizeSmall;
             btn.Add(label);
+
+            _openErrorLabel = new Label { name = "debugx-errors" };
+            _openErrorLabel.style.color = Color.white;
+            _openErrorLabel.style.fontSize = DebugxRuntimeConsoleStyle.FontSizeSmall;
+            _openErrorLabel.style.unityFontStyleAndWeight = FontStyle.Bold;
+            _openErrorLabel.style.marginLeft = 6;
+            Show(_openErrorLabel, false);
+            _shownErrors = 0;
+            btn.Add(_openErrorLabel);
             return btn;
         }
 
         private VisualElement BuildPanel()
         {
             var panel = new VisualElement();
-            panel.style.position = Position.Absolute;
-            panel.style.left = 8;
-            panel.style.top = 8;
-            panel.style.width = Length.Percent(66);
-            panel.style.height = Length.Percent(66);
-            // No fixed minimum width: at phone DPIs the screen can be under 320 logical px wide (the toolbar wraps instead).
-            // 不设固定最小宽度：在手机 DPI 下屏幕逻辑宽度可能不足 320（工具栏会换行）。
+            panel.style.position = Position.Absolute; // placed and sized by ApplyMaximized. 位置与大小由 ApplyMaximized 设置。
+            // No fixed minimum width: at phone DPIs the screen can be under 320 logical px wide (the toolbar folds instead).
+            // 不设固定最小宽度：在手机 DPI 下屏幕逻辑宽度可能不足 320（工具栏会收起一部分）。
             panel.style.backgroundColor = DebugxRuntimeConsoleStyle.PanelBg;
             panel.style.flexDirection = FlexDirection.Column;
             panel.style.overflow = Overflow.Hidden; // clip any stray child overflow so nothing spills past the panel/window. 裁剪子元素溢出，杜绝越出面板/窗口。
@@ -145,27 +158,53 @@ namespace DebugxLog.Console.Runtime
             divider.style.backgroundColor = DebugxRuntimeConsoleStyle.BorderColor;
 
             VisualElement detailPane = BuildDetailPane();
-            detailPane.style.flexGrow = 0;
-            detailPane.style.flexShrink = 0;
-            detailPane.style.height = Length.Percent(DebugxRuntimeConsoleStyle.DetailPaneHeightPercent);
+            var detailArea = new VisualElement { name = "debugx-detail" };
+            detailArea.style.flexGrow = 0;
+            detailArea.style.flexShrink = 0;
+            detailArea.style.height = Length.Percent(DebugxRuntimeConsoleStyle.DetailPaneHeightPercent);
+            detailArea.Add(detailPane);
+
+            Button closeDetail = BuildCloseButton(ClearListSelection);
+            closeDetail.style.position = Position.Absolute;
+            closeDetail.style.top = 2;
+            closeDetail.style.right = 24; // left of the scrollbar. 在滚动条左侧。
+            detailArea.Add(closeDetail);
+
+            _detailPane = detailArea;
+            _detailDivider = divider;
+            _detailClose = closeDetail;
+            _hasDetail = false;
 
             panel.Add(listPane);
             panel.Add(divider);
-            panel.Add(detailPane);
+            panel.Add(detailArea);
 
             // Filter / source popups overlay the panel (hidden until their toolbar buttons open them).
             // 过滤 / 源头弹层覆盖在面板上（隐藏，直到各自工具栏按钮打开）。
             panel.Add(BuildMemberPopup());
             panel.Add(BuildSourcePopup());
 
-            // Close (×) pinned to the panel's top-right corner, above everything.
-            // 关闭（×）钉在面板右上角，置于所有内容之上。
-            Button close = BuildCloseButton(() => SetPanelVisible(false));
-            close.style.position = Position.Absolute;
-            close.style.top = 2;
-            close.style.right = 2;
-            panel.Add(close);
+            // Maximize and close (×) pinned to the panel's top-right corner, above everything.
+            // 最大化与关闭（×）钉在面板右上角，置于所有内容之上。
+            var corner = new VisualElement();
+            corner.style.position = Position.Absolute;
+            corner.style.top = 2;
+            corner.style.right = 2;
+            corner.style.flexDirection = FlexDirection.Row;
+            corner.Add(BuildMaximizeButton());
+            corner.Add(BuildCloseButton(() => SetPanelVisible(false)));
+            panel.Add(corner);
+            // Their size follows the theme, so the toolbar leaves whatever room they actually take.
+            // 它们的尺寸随主题而定，工具栏按实际占用让出位置。
+            corner.RegisterCallback<GeometryChangedEvent>(evt =>
+            {
+                _cornerWidth = evt.newRect.width;
+                ApplyToolbarLayout();
+            });
 
+            _panelRoot = panel;
+            ApplyMaximized();
+            panel.RegisterCallback<GeometryChangedEvent>(OnPanelGeometryChanged);
             return panel;
         }
 
@@ -186,6 +225,7 @@ namespace DebugxLog.Console.Runtime
             title.style.unityFontStyleAndWeight = FontStyle.Bold;
             title.style.marginRight = 8;
             bar.Add(title);
+            _toolbarTitle = title;
 
             bar.Add(BuildClearButton());
 
@@ -196,17 +236,34 @@ namespace DebugxLog.Console.Runtime
             StyleToolbarButton(_copyButton);
             bar.Add(_copyButton);
 
+            // The counts wrap as one group; ApplyToolbarLayout moves it before "More" on a narrow panel.
+            // 计数作为一组换行；窄面板上 ApplyToolbarLayout 把它移到 “More” 之前。
+            _countGroup = new VisualElement();
+            _countGroup.style.flexDirection = FlexDirection.Row;
+            bar.Add(_countGroup);
+
+            _moreButton = new Button(ToggleMore) { name = "debugx-more", text = "More" };
+            StyleToolbarButton(_moreButton);
+            Show(_moreButton, false);
+            bar.Add(_moreButton);
+
+            void AddExtra(VisualElement element)
+            {
+                bar.Add(element);
+                _extras.Add(element);
+            }
+
             // Capture the toggle to sync its initial checkbox to the persisted/default state (see LoadViewPrefs); without
             // this, BuildCheckToggle starts unchecked regardless of _store.CollapseMode. 捕获 Toggle 以把初始勾选同步到
             // 持久化/默认状态（见 LoadViewPrefs）；否则 BuildCheckToggle 一律起始未勾，无视 _store.CollapseMode。
-            bar.Add(BuildCheckToggle("Collapse", out var collapseToggle, evt =>
+            AddExtra(BuildCheckToggle("Collapse", out var collapseToggle, evt =>
             {
                 _store.CollapseMode = evt.newValue ? LogCollapser.Mode.ByMemberAndMessage : LogCollapser.Mode.Off;
                 ForceRefresh();
             }));
             collapseToggle.SetValueWithoutNotify(_store.CollapseMode != LogCollapser.Mode.Off);
 
-            bar.Add(BuildCheckToggle("Debugx Only", out var debugxOnlyToggle, evt =>
+            AddExtra(BuildCheckToggle("Debugx Only", out var debugxOnlyToggle, evt =>
             {
                 _criteria.OnlyDebugx = evt.newValue;
                 OnCriteriaChanged();
@@ -214,10 +271,10 @@ namespace DebugxLog.Console.Runtime
             debugxOnlyToggle.SetValueWithoutNotify(_criteria.OnlyDebugx);
 
             // Member (Debugx category) filter — opens a custom popup (BuildMemberPopup, added to the panel). 成员（Debugx 分类）过滤——打开自建弹层（BuildMemberPopup，挂在面板上）。
-            bar.Add(BuildMemberButton());
+            AddExtra(BuildMemberButton());
 
             // Runtime SOURCE switches (B8) — a separate popup; these change actual printing, not just the view. 运行时源头开关（B8）——独立弹层；改的是真实打印，非视图过滤。
-            bar.Add(BuildSourceButton());
+            AddExtra(BuildSourceButton());
 
             // No flex spacer here: with flexWrap the toolbar items simply flow left-to-right and wrap; a growing spacer
             // would shove the right-hand group onto its own line with a large gap. 不放弹性占位：换行布局下让条目自左向右排并换行；撑开占位会把右侧组挤到独立一行、留大空隙。
@@ -226,7 +283,7 @@ namespace DebugxLog.Console.Runtime
             // 可选时间戳列（纯显示开关；重绑可见行，不改过滤）。
             // Initialize the checkbox to the field default (ON) without firing the callback, so the toggle state matches
             // the already-shown timestamp column. 用字段默认值（开启）初始化勾选框且不触发回调，使勾选状态与已显示的时间戳列一致。
-            bar.Add(BuildCheckToggle("Time", out var timeToggle, evt =>
+            AddExtra(BuildCheckToggle("Time", out var timeToggle, evt =>
             {
                 _showTimestamp = evt.newValue;
                 _listView.RefreshItems();
@@ -237,7 +294,7 @@ namespace DebugxLog.Console.Runtime
             _netButton = new Button(CycleNetTag) { text = "Net: All" };
             StyleToolbarButton(_netButton);
             UpdateNetButtonText(); // reflect the persisted/default net-tag mode. 反映持久化/默认的网络标签模式。
-            bar.Add(_netButton);
+            AddExtra(_netButton);
 
             _logButton = BuildCountButton(_iconLog, DebugxRuntimeConsoleStyle.LogColor, out _logCount, () =>
             {
@@ -257,13 +314,10 @@ namespace DebugxLog.Console.Runtime
                 UpdateCountButtonStates();
                 OnCriteriaChanged();
             });
-            bar.Add(_logButton);
-            bar.Add(_warnButton);
-            bar.Add(_errorButton);
-
-            // The panel's Close (×) is an absolute top-right overlay (see BuildPanel), not a toolbar item — reserve the
-            // corner so wrapped toolbar rows don't slide under it. 面板 Close（×）是右上角绝对定位覆盖层（见 BuildPanel），非工具栏条目——预留右上角，避免换行的工具栏挤到它下面。
-            bar.style.paddingRight = 24;
+            _countGroup.Add(_logButton);
+            _countGroup.Add(_warnButton);
+            _countGroup.Add(_errorButton);
+            _countGroup.BringToFront();
 
             return bar;
         }
@@ -302,9 +356,15 @@ namespace DebugxLog.Console.Runtime
 
             // Regex, match case, search stack traces; dimmed while off, like the count buttons.
             // 正则、区分大小写、搜索堆栈；关闭时变暗，与计数按钮一致。
-            container.Add(BuildSearchOption(".*", () => _criteria.Search.UseRegex, on => _criteria.Search.UseRegex = on));
-            container.Add(BuildSearchOption("Aa", () => _criteria.Search.CaseSensitive, on => _criteria.Search.CaseSensitive = on));
-            container.Add(BuildSearchOption("Stack", () => _criteria.Search.SearchStackTrace, on => _criteria.Search.SearchStackTrace = on));
+            void AddOption(Button option)
+            {
+                container.Add(option);
+                _extras.Add(option);
+            }
+
+            AddOption(BuildSearchOption(".*", () => _criteria.Search.UseRegex, on => _criteria.Search.UseRegex = on));
+            AddOption(BuildSearchOption("Aa", () => _criteria.Search.CaseSensitive, on => _criteria.Search.CaseSensitive = on));
+            AddOption(BuildSearchOption("Stack", () => _criteria.Search.SearchStackTrace, on => _criteria.Search.SearchStackTrace = on));
             return container;
         }
 
@@ -393,6 +453,7 @@ namespace DebugxLog.Console.Runtime
             _noResultsLabel.style.fontSize = ConsoleListUtil.NoResultsFontSize;
             _noResultsLabel.style.display = DisplayStyle.None;
             wrapper.Add(_noResultsLabel);
+            wrapper.Add(BuildNewBelowButton());
 
             return wrapper;
         }
@@ -561,6 +622,8 @@ namespace DebugxLog.Console.Runtime
         {
             if (_stackContainer == null) return;
             _stackContainer.Clear();
+            _hasDetail = e != null;
+            ApplyDetailVisibility();
             if (e == null)
             {
                 _detailMessage.text = string.Empty;
@@ -625,6 +688,9 @@ namespace DebugxLog.Console.Runtime
             // 在绑定行之前：绑定时也可能放弃正则，留给下一次 Update 显示并重新过滤。
             bool regexGivenUp = _store.Filter.SearchError != _shownSearchError;
             if (regexGivenUp) UpdateSearchState();
+
+            if (!_stickToBottom) RecountNewBelow(); // the filter may have changed. 过滤条件可能变了。
+            else if (_store.Buffer.Count > 0) _seenSequence = _store.Buffer[_store.Buffer.Count - 1].SequenceId;
 
             _rows.Clear();
             IReadOnlyList<CollapsedRow> src = _store.Rows;
@@ -753,7 +819,22 @@ namespace DebugxLog.Console.Runtime
         {
             if (_listScroll == null) return;
             Scroller s = _listScroll.verticalScroller;
-            _stickToBottom = value >= s.highValue - 1f;
+            bool wasAtBottom = _stickToBottom;
+            // Only scrolling up leaves the bottom. A shorter list (rotation, maximize, "More") moves the end away without the
+            // user doing anything; FollowNewest catches up then.
+            // 只有向上滚才算离开底部。列表变矮（旋转、最大化、“More”）时用户什么都没做、底部却跑远了，由 FollowNewest 追上。
+            if (value >= s.highValue - 1f) _stickToBottom = true;
+            else if (value < _lastScrollValue) _stickToBottom = false;
+            _lastScrollValue = value;
+            if (wasAtBottom && !_stickToBottom) RecountNewBelow(); // some may have arrived since the last refresh. 上次刷新后可能又来了几条。
+        }
+
+        // Once a frame: bring a following list back to the end after a resize. 每帧一次：尺寸变化后让追新中的列表回到末尾。
+        private void FollowNewest()
+        {
+            if (!_stickToBottom || !ListCanScroll()) return;
+            Scroller s = _listScroll.verticalScroller;
+            if (s.value < s.highValue - 1f) s.value = s.highValue;
         }
 
         // Whether the rows overflow the view, i.e. there is a scroll position to keep. When they all fit (e.g. a filter shrank
@@ -781,10 +862,19 @@ namespace DebugxLog.Console.Runtime
         private void OnSelectionChanged(IEnumerable<object> _)
         {
             _selectedIndex = _listView.selectedIndex;
+            bool detailOpens = _compact && !_hasDetail;
             if (_selectedIndex >= 0 && _selectedIndex < _rows.Count)
                 UpdateDetail(_rows[_selectedIndex].Entry);
             else
                 UpdateDetail(null);
+
+            // The detail pane takes its height from the list, which may push the tapped row out of view.
+            // 详情占走列表的一部分高度，点中的行可能被挤出视图。
+            if (detailOpens && _selectedIndex >= 0)
+                _listView.schedule.Execute(() =>
+                {
+                    if (_selectedIndex >= 0 && _selectedIndex < _rows.Count) _listView.ScrollToItem(_selectedIndex);
+                }).ExecuteLater(30);
         }
 
         // Clear is a *hold-to-clear* button: a quick tap does nothing (clicking was too easy to mis-trigger); holding for
@@ -1068,15 +1158,23 @@ namespace DebugxLog.Console.Runtime
             if (float.IsNaN(btn.x) || float.IsNaN(panel.x) || panel.width <= 0f) return; // layout not resolved yet. 布局尚未解析。
 
             float left = btn.x - panel.x;
-            float top = btn.yMax - panel.y;
+            // On a small panel the popup narrows to fit, and moves up over its button when little is left below it.
+            // 小面板上弹层收窄到放得下；按钮下方所剩无几时上移、盖住按钮。
+            float fitted = Mathf.Min(width, panel.width - 8f);
+            float top = Mathf.Min(btn.yMax - panel.y, Mathf.Max(4f, panel.height - MinPopupHeight - 4f));
+            float share = popup == _sourcePopup ? 0.75f : 0.7f;
 
-            float maxLeft = panel.width - width - 4f;
+            float maxLeft = panel.width - fitted - 4f;
             if (left > maxLeft) left = maxLeft;
             if (left < 4f) left = 4f;
 
             popup.style.left = left;
             popup.style.top = top;
+            popup.style.width = fitted;
+            popup.style.maxHeight = Mathf.Min(Mathf.Max(panel.height * share, MinPopupHeight), panel.height - top - 4f);
         }
+
+        private const float MinPopupHeight = 200f;
 
         private static void StyleToolbarButton(VisualElement b)
         {
@@ -1131,6 +1229,12 @@ namespace DebugxLog.Console.Runtime
             b.style.paddingLeft = 0;
             b.style.paddingRight = 0;
             b.style.unityTextAlign = TextAnchor.MiddleCenter;
+            MakeSquare(b);
+            return b;
+        }
+
+        private static void MakeSquare(Button b)
+        {
             b.RegisterCallback<GeometryChangedEvent>(_ =>
             {
                 float h = b.resolvedStyle.height;
@@ -1141,7 +1245,6 @@ namespace DebugxLog.Console.Runtime
                     b.style.maxWidth = h;
                 }
             });
-            return b;
         }
         
         // Scratch for the highlighting (UI thread only). 高亮用的临时表（仅 UI 线程）。

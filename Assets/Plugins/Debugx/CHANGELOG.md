@@ -18,8 +18,12 @@
 - **Editor Console**: once logs have been dropped since the last Clear (the buffer is full, or logs arrive faster than they are read), a line above the list shows how many.
 - **Editor Console**: the height of the detail pane is kept across domain reloads and reopening the window. The list always keeps a few rows, however short the window is.
 - `DebugxManager.EditorLogDirectory` (Editor only): the folder of the log files in the editor, which has a value before entering Play Mode.
+- **Runtime Console**: a maximize / restore button next to Close. Maximized fills the safe area, restored takes 66% of it, as before. Phones start maximized, and the choice is kept between sessions.
+- **Runtime Console**: while the panel is closed, the floating button counts the errors (Error, Exception, Assert) that arrive, including those logged during startup, and turns red. Opening the panel resets the count.
+- **Runtime Console**: when the list is scrolled up, a **+N** button at its bottom shows how many logs that pass the current filter have arrived since it left the bottom. Tapping it goes back to the bottom.
 
 ### Changed
+- **Runtime Console**: usable on phones. On a panel narrower than 640 the toolbar keeps Clear, Copy, the three counts and **More**, which shows the rest. On a narrow or short panel the detail pane shows only while a log is selected, with a button that closes it. Popups shrink to fit the panel.
 - **Debugx Console** (Editor and runtime): a list refresh matches only the new logs against the search; each log keeps its result until the search changes. The Editor list no longer measures search matches past the right edge of the window, which made repaints slow for a search with many matches per row.
 - **`Debugx.Log(key, message, obj)` and `DebugxLogger.LogXxx(message, obj)`** with a Unity object as the last argument compiled before too, but C# converted the object to `bool` and passed it as `showTime`. They now pass the object as the context (see above), so logs from such calls no longer show a timestamp; pass `showTime` as well to keep it. A `bool` written after the object used to be `showNetTag` and is now `showTime`: write `showNetTag: false` by name. (`DebugxLog.dll` 2.5.0.0)
 
@@ -30,6 +34,9 @@
 - **Log file output**: a log printed from a `MonoBehaviour`'s constructor or field initializer now reaches the file, with `-` as its frame number. Unity doesn't allow reading the frame number there, so the log was lost, part of it ended up in front of the next line, and log subscribers after the file output didn't get it either. (`DebugxLog.dll` 2.5.0.0)
 - **DebugxManager**: without `DEBUG_X`, a `DebugxManager` (or subclass) placed in a scene no longer starts a log file. A build with file output on wrote one even though the macro was removed. On a child GameObject, Unity's own `DontDestroyOnLoad` warning no longer shows either.
 - **Debugx Console** (runtime): text with backslashes, such as `C:\new\temp`, shows as it is on Unity 2022.3. The `\n` and `\t` in it showed as a line break and a tab, in the list, the detail pane and "No results for …" (that text in the Editor Console too).
+- **Runtime Console**: the floating button and the panel stay inside the screen's safe area (notches, rounded corners), also after a rotation.
+- **Runtime Console**: a list that was following new logs keeps following them after it gets shorter, such as on a rotation.
+- **Runtime Console**: toolbar controls could slide under the close button.
 - **Debugx Console** (Editor and runtime): with several rows selected, adding one more after the list refreshed no longer switches the detail pane to the topmost selected row. It stays on the row selected first.
 - **Editor Console**: with a log selected, a domain reload no longer leaves part of its text in the detail pane while no row is selected.
 

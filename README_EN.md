@@ -300,6 +300,16 @@ Once the conditions are met, the overlay auto-creates after the first scene load
 
 The overlay's features are largely the same as the editor version (adapted for touch): `Clear`, `Copy`, `Collapse`, `Debugx Only`, `Members` member filtering, `Time` timestamps, `Net` network tag (cycles All / Server / Client), `Log / Warning / Error` type filtering with counts, and search (matches highlighted; `.*`, `Aa` and `Stack` next to the search box switch regex, match case and searching stack traces). On desktop, `Ctrl+Click` toggles a row, `Shift+Click` selects a range, `Ctrl/Cmd+C` copies the selection with stack traces (add `Shift` for messages only), and clicking an empty area clears the selection; on touch, a tap selects a single row. With nothing selected, `Copy` copies the newest 200 rows; when there are more, the button briefly shows how many it copied. `Clear` has to be held for one second (guards against accidental clears). In addition, the **Settings** popup provides runtime switches (`EnableLog` / `EnableLogMember` / `Only Key` plus per-member switches, directly rewriting real print behavior) and the buffer capacity. Selecting a log shows its message and stack text below (source navigation is not supported at runtime).  
 ![](Documents/console_ingame_1.png)
+
+**Phones and small screens**
+
+- Left of the close button in the top right is **maximize / restore**. Maximized fills the safe area, restored takes 66% of it. Phones start maximized and desktops don't; your choice is saved.
+- The floating button and the panel stay inside the **safe area** (clear of notches and rounded corners) and adjust after a rotation or resolution change.
+- On a narrow panel (less than 640 logical units wide, such as a phone) the toolbar keeps only `Clear`, `Copy`, the three counts and `More`; `More` shows the rest, including the search row's `.*`, `Aa` and `Stack`.
+- On a narrow or short panel (a phone, portrait or landscape) the detail pane shows only while a log is selected; the `X` in its top right closes it.
+- While the panel is closed, the floating button shows how many errors (Error / Exception / Assert, startup ones included) have arrived and turns red; opening the panel resets it.
+- When the list is scrolled up, `+N` at its bottom counts the logs that arrived since it left the bottom and pass the current filter; tap it to go back to the bottom.
+
 <!-- Screenshot placeholder: the in-game runtime overlay on device / in Play mode (toolbar + log list + detail) -->
 
 > [!TIP]

@@ -206,6 +206,9 @@ namespace DebugxLog.Console.Runtime
             if (_store == null) _store = _earlyStore ?? new DebugxLogStore(DebugxStaticData.RuntimeConsoleBufferCapacity);
             _earlyStore = null;
             _store.Start();
+            // Before the first Pump, so logs from before the panel existed are counted too.
+            // 在第一次 Pump 之前订阅，面板建好之前的日志也能数到。
+            _store.Collector.EntryProduced += CountNewEntry;
 
             // Load persisted toolbar state here — before the toolbar is built — so each control syncs its initial value
             // and the filter applies from the first frame. 在此加载持久化的工具栏状态——早于工具栏构建——使各控件同步初始值、
@@ -219,6 +222,9 @@ namespace DebugxLog.Console.Runtime
 
             SaveViewPrefs(); // persist toolbar state on teardown (play exit / GameObject destroy). 拆卸时（退出 Play/销毁）持久化工具栏状态。
             _store?.Stop();
+            _store.Collector.EntryProduced -= CountNewEntry;
+            _moreOpen = false;
+            _lastScrollValue = 0f;
 
             // UIDocument drops its root when disabled and creates a fresh, empty one when enabled again, so the panel must
             // be rebuilt on that new root (and its scroll view hooked again) — otherwise the overlay stays invisible.
@@ -251,6 +257,12 @@ namespace DebugxLog.Console.Runtime
             if (!_uiBuilt) TryBuildUI();
 
             HandleToggleInput();
+            if (_uiBuilt)
+            {
+                UpdateSafeArea();
+                if (_visible) FollowNewest();
+                UpdateBadges();
+            }
 
             // Not while the list is scrolled up: once the buffer is full every new log evicts the oldest and shifts every
             // row, so the history being read would keep sliding away. It catches up when scrolled back to the bottom;
@@ -374,6 +386,7 @@ namespace DebugxLog.Console.Runtime
         private void SetPanelVisible(bool visible)
         {
             _visible = visible;
+            if (visible) _newErrors = 0; // seen now. 已经看到了。
             ApplyVisible();
             if (visible && _uiBuilt)
             {

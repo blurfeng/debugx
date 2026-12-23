@@ -21,6 +21,7 @@ namespace DebugxLog.Console.Runtime
         // centered message over the dark panel. 提示文字（如 “No results” 覆盖提示）的柔和色，比时间戳灰更亮，作为深色面板上的居中提示更清晰。
         public static readonly Color HintColor = new Color(0.6f, 0.6f, 0.62f);
         public static readonly Color OpenButtonBg = new Color(0.15f, 0.15f, 0.16f, 0.80f);
+        public static readonly Color OpenButtonErrorBg = new Color(0.75f, 0.16f, 0.13f, 0.90f); // errors not seen yet. 有未看过的错误。
         // Explicit dark button background — the default runtime theme paints buttons light gray, which hides our light
         // text. 显式深色按钮底——默认运行时主题按钮是浅灰底，会盖掉我们的浅色文字。
         public static readonly Color ButtonBg = new Color(0.27f, 0.27f, 0.29f, 1f);
@@ -54,6 +55,15 @@ namespace DebugxLog.Console.Runtime
         // high-DPI phone (logical height can be under 200 px in landscape) the list keeps room.
         // 底部详情/堆栈面板占面板高度的百分比。用比例而非固定像素，使高 DPI 手机上（横屏逻辑高度可能不足 200）列表仍有空间。
         public const float DetailPaneHeightPercent = 35f;
+        public const float ShortDetailPaneHeightPercent = 30f; // a phone in landscape still shows three rows. 手机横屏时列表仍有三行。
+        // Narrower than this, the full toolbar would take three rows or more, so the less used controls fold into "More";
+        // narrower than CountsOwnRowWidth the counts get a row of their own. On a narrow panel, or one shorter than
+        // ShortPanelHeight, the detail pane only shows while a log is selected.
+        // 窄于此值时完整工具栏要占三行以上，不常用的控件收进 “More”；窄于 CountsOwnRowWidth 时计数单独一行。
+        // 窄面板或矮于 ShortPanelHeight 的面板上，详情只在选中日志时显示。
+        public const float NarrowPanelWidth = 640f;
+        public const float CountsOwnRowWidth = 420f;
+        public const float ShortPanelHeight = 320f;
         public const float SeverityBarWidth = 4f;
         public const float TimestampWidth = 56f;
 
