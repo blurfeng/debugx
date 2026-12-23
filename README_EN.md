@@ -106,7 +106,7 @@ When shipping, remove the `DEBUG_X` macro to quickly disable all Debugx features
 ![](Documents/qs_macro_1.png)
 
 ### 3.Configure Debug Members
-Click `Configure Members…` in the Debugx Console (in the middle of the list while there are no logs, and in the gear menu), or open `Editor -> Project Settings -> Debugx`, and configure members under **Members**. To just try it out, skip this step: the preset member `Normal` is always there.  
+Click `Configure Members…` in the Debugx Console (in the middle of the list while there are no logs, and in the gear menu), or open `Editor -> Project Settings -> Debugx`, press `Add Member` next to **Members** and type a name. To just try it out, skip this step: the preset member `Normal` is always there.  
 Each member has a unique `Key`, `Signature` (name), color, switch and other properties. **The most important one is the member's `Key`**, which is used when printing logs — each member only needs to remember their own `Key`.  
 After saving, Debugx **auto-generates** a dedicated print method for each member (see [4.Print Logs in Code](#4print-logs-in-code)).  
 ![](Documents/qs_member_1.png)
@@ -149,17 +149,20 @@ Hovering over a field shows a Tooltip, which helps you get familiar with Debugx.
 Open `Editor -> Project Settings -> Debugx`. Project settings affect the entire project — configure here when you need to add debug members or adjust global default behavior.  
 ![](Documents/cfg_projectsettings_1.png)
 
-#### Switches at Startup
-Default values for the various global switches. The master switches are shown here, and each debug member can also set its own switch in the member info. Main options:
-- **Print logs** (`enableLogDefault`): default value of the master log switch. When off, no member logs are printed.
-- **Print member logs** (`enableLogMemberDefault`): default value of the member-log master switch.
-- **Allow unregistered members** (`allowUnregisteredMember`): whether members that aren't registered (no matching Key / signature) may print.
-- **Print only one member** (`logThisKeyMemberOnlyDefault`): print logs only for a specific Key member; `0` disables this filter.
+The title bar stays at the top of the page:
+- **Auto save**: writes every change to the settings asset and regenerates `DebugxLogger`. With it off, "Unsaved changes" shows until you press `Save`; leaving the page saves too.
+- **Reset**: `Reset Switches and Log Files…` (also resets each member's Print, Lowest level and Write name in logs), `Reset Member Switches Only…` and `Restore Preset Members…` (`Normal` and `Master` only). Each asks first and can be undone.
 
-![](Documents/cfg_toggle_1.png)
+If version control keeps the settings asset read-only, it is asked to check the file out. If that fails, nothing is written: the page says why and keeps your changes until you check the file out and press `Save`. The path of the asset is at the bottom of the page; clicking it finds the asset in the Project window.
 
 #### Member Settings
-Member settings configure the debug members. There are some **preset members** (see [Preset Members & Keys](#preset-members--keys)) that cannot be deleted and can only be edited in a limited way. You can add your own configs under **custom members**, distinguished per project user.  
+The members are a table with one row each: color, name, Key, Print and Lowest level. The color, Print and Lowest level can be changed right there. **Click a row to edit the rest below the table**, or to delete the member.
+- The **preset members** come first (see [Preset Members & Keys](#preset-members--keys)). They can't be deleted, and their name and Key can't be changed. The others are the ones your project added.
+- Drag the handle on the left to reorder. From 8 members on there is a search box next to the heading, for names and Keys; dragging is off while you search.
+- A name or Key takes effect on Enter or when you click elsewhere. When a Key changes, the [Member Rules](#member-rules) of that member follow.
+- When two names give the same method name (such as `Net Work` and `Net-Work`), the first gets `LogNetWork` and the next `LogNetWork_2`. If a move would swap them, it asks first.
+- The **More** menu: `Reassign Colors…`, `Adapt Colors to Editor Skin…` (changes the project settings everyone shares) and `Regenerate DebugxLogger`.
+
 Main properties per member:
 - `Key`: the member's unique identifier, used when printing. **Each member only needs to remember their own Key.** Code that needs a Key can use the generated constant `DebugxLogger.Keys.Xxx` (`Xxx` is the Signature, e.g. `DebugxLogger.Keys.Blur`) instead of the number.
 - **Name** (`Signature`): also used to generate the `DebugxLogger` method name (e.g. `Blur` -> `LogBlur`).
@@ -180,16 +183,25 @@ Put **logs not printed by Debugx** (third-party plugins, the engine, plain `Debu
 | `Assembly` | The assembly of the code that logged, without `.dll` | `Vendor.Lib.Runtime` |
 
 - **The first matching rule from the top wins**; drag the handle on the left to reorder. Matching is case-sensitive.
-- **Namespace** and **Assembly** rely on the log's stack trace, so **only **Text starts with** works for logs without one**: builds with stack traces off, Mono release builds (not Development Builds), and most logs from a connected device. An exception belongs to the code that threw it.
+- **Namespace** and **Assembly** rely on the log's stack trace, so only **Text starts with** works for logs without one: builds with stack traces off, Mono release builds (not Development Builds), and most logs from a connected device. An exception belongs to the code that threw it.
 - In IL2CPP builds, the assembly can't be told for logs from coroutines, `async` methods and lambdas; use **Namespace** there. A method that ends with the log call, or that was inlined, is optimized out of the stack trace, and the log then belongs to the code that called the method; use **Text starts with** for those.
-- A rule shown in red has no effect: its text is empty, or its member was deleted.
+- A rule shown in red has no effect: its member was deleted, or its text is only spaces. A rule without text has no effect either, but is not marked.
 - Changes only affect later logs. The log's text stays as it is, and compile messages are left alone.
 - **This only affects display and filtering in the Debugx Console**: the members' switches, their minimum levels and the log file don't apply to these logs.
+
+#### Switches at Startup
+Default values for the various global switches. The master switches are shown here, and each debug member can also set its own switch in the member info. Main options:
+- **Print logs** (`enableLogDefault`): default value of the master log switch. When off, no member logs are printed.
+- **Print member logs** (`enableLogMemberDefault`): default value of the member-log master switch.
+- **Allow unregistered members** (`allowUnregisteredMember`): whether members that aren't registered (no matching Key / signature) may print.
+- **Print only one member** (`logThisKeyMemberOnlyDefault`): print only the member you pick; `Off` for all (the code stores the Key, `0` for off). A picked member that was deleted later shows as `deleted (7)` and counts as off.
+
+![](Documents/cfg_toggle_1.png)
 
 #### Log Files
 Log output starts recording when the project starts running, and stops and writes to a local file when the project stops. Main options:
 - **Write log files** (`logOutput`): whether to output logs to a local file.
-- **Stack traces: Logs / Warnings / Errors** (`enableLogStackTrace` / `enableWarningStackTrace` / `enableErrorStackTrace`): whether the log file records stack traces for each of the three types.
+- **Include stack traces for** Logs, Warnings, Errors (`enableLogStackTrace` / `enableWarningStackTrace` / `enableErrorStackTrace`): whether the log file records stack traces for each of the three types.
 - **Also write non-Debugx logs** (`recordAllNonDebugxLogs`): whether to record all logs not printed by Debugx. When off (the default), only their errors, exceptions and asserts are recorded.
 
 Where log files are written:
@@ -207,8 +219,12 @@ Each file starts with the app version, Unity version, device model, OS, memory a
 
 ### Preferences
 Open `Editor -> Preferences -> Debugx`.  
-User preferences affect **only your local project environment** — they never affect other developers or Release builds. They're mainly for different developers to configure locally to taste; typically each person only enables their own debug member switches, or raises the minimum level of the others (the dropdown in the member list), to avoid being disturbed by others' output.  
+User preferences affect **only your local project environment** — they never affect other developers or Release builds. They're mainly for different developers to configure locally to taste; typically each person only enables their own debug member switches, or raises the minimum level of the others (the dropdown in the member table), to avoid being disturbed by others' output. The options have the same names as in Project Settings.  
 ![](Documents/cfg_preferences_1.png)
+
+**What differs from the project is marked**: a blue bar on the left, a bold name, the project's value, and a `Revert` button. The title bar says how many differ, and `Revert All` takes them all back. There is a small difference between the two kinds:
+- **Switches and log files** are set to the project's value. They don't follow later changes of the project, but are marked again.
+- **Print and Lowest level of a member**: your own are removed, and from then on they follow the project.
 
 > [!NOTE]
 > When running in the editor, the effective config is your local `Preferences`; in Release builds, the effective config is the project config committed in `ProjectSettings`.

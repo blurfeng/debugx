@@ -396,6 +396,8 @@ namespace DebugxLog
             set => PlayerPrefsSetBool("DebugxStaticData.RecordAllNonDebugxLogs", value);
         }
 
+        // The settings pages no longer fold or look at these three; they stay because they were public.
+        // 设置页不再折叠，也不再看这三个；只因公开过而保留。
         public static bool FaMemberEnableSettingOpen
         {
             get => PlayerPrefsGetBool("DebugxStaticData.FAMemberEnableSettingOpen", true);

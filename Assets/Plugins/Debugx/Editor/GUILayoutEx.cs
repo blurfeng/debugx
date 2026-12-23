@@ -34,13 +34,116 @@ namespace DebugxLog.Editor
             if (add) DebugxDefine.AskToAdd();
         }
 
-        /// <summary>The buttons of a settings page that open the other page and the Console. 设置页上打开另一个设置页与 Console 的按钮。</summary>
-        internal static void OpenButtons(string otherPage, Action openOtherPage)
+        /// <summary>
+        /// The top of a settings page: what it is for, and the buttons that open the other page and the Console.
+        /// 设置页的开头：这一页管什么，以及打开另一个设置页与 Console 的按钮。
+        /// </summary>
+        internal static void PageNote(string note, bool narrow, string otherPage, Action openOtherPage)
         {
+            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
             EditorGUILayout.BeginHorizontal();
+            GUILayout.Label(note, EditorStyles.wordWrappedLabel);
+            if (narrow)
+            {
+                EditorGUILayout.EndHorizontal();
+                EditorGUILayout.BeginHorizontal();
+            }
             if (GUILayout.Button(otherPage, GUILayout.ExpandWidth(false))) openOtherPage();
             if (GUILayout.Button(EditorText.OpenConsole, GUILayout.ExpandWidth(false))) DebugxConsoleWindow.Open();
             EditorGUILayout.EndHorizontal();
+            EditorGUILayout.EndVertical();
+        }
+
+        /// <summary>
+        /// Run once this event is over. Not EditorApplication.delayCall, which can stay out until the editor has the focus.
+        /// 等这次事件结束后执行。不用 EditorApplication.delayCall：编辑器没有焦点时它可能一直不来。
+        /// </summary>
+        internal static void NextTick(Action action)
+        {
+            void Run()
+            {
+                EditorApplication.update -= Run;
+                action();
+            }
+            EditorApplication.update += Run;
+        }
+
+        internal static void Heading(string text)
+        {
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField(text, GUIStyleEx.TitleStyle2);
+        }
+
+        /// <summary>
+        /// A page's width. IMGUI only knows it while repainting, and the layout may only follow it on the next pass.
+        /// 页面的宽度。IMGUI 只在重绘时才知道它，布局要到下一遍才能跟着变。
+        /// </summary>
+        internal struct PageWidth
+        {
+            private float _measured;
+            internal float Value { get; private set; }
+
+            /// <summary>Call first on the page. 在页面最开头调用。</summary>
+            internal void Measure(SettingsProvider page)
+            {
+                Rect line = GUILayoutUtility.GetRect(0f, 0f, GUILayout.ExpandWidth(true));
+                if (Event.current.type == EventType.Layout) Value = _measured > 0f ? _measured : 700f;
+                if (Event.current.type != EventType.Repaint || Mathf.Approximately(line.width, _measured)) return;
+                _measured = line.width;
+                page.Repaint();
+            }
+        }
+
+        /// <summary>The columns of a row in the member tables of both settings pages. 两个设置页的成员表里一行的各列。</summary>
+        internal readonly struct MemberColumns
+        {
+            internal const float RowHeight = 20f;
+            private const float KeyWidth = 46f, PrintWidth = 54f, LevelWidth = 138f, LevelMinWidth = 50f, NameMinWidth = 60f, Gap = 6f;
+
+            internal readonly Rect Color, Name, Key, Print, Level, Revert;
+
+            // The name gives way first, then the level; narrower than that is cut off on the right.
+            // 先缩名称列，再缩级别列；再窄就从右边截掉。
+            internal MemberColumns(Rect row, float colorWidth, float revertWidth)
+            {
+                float free = row.width - colorWidth - KeyWidth - PrintWidth - revertWidth - Gap * 2f;
+                float level = Mathf.Clamp(free - NameMinWidth, LevelMinWidth, LevelWidth);
+                float x = row.x;
+                Rect Next(float width)
+                {
+                    var column = new Rect(x, row.y, width, row.height);
+                    x += width;
+                    return column;
+                }
+
+                Color = Next(colorWidth);
+                x += Gap;
+                Name = Next(Mathf.Max(NameMinWidth, free - level) - Gap); // a long name stops before the key. 长名称不会贴着 Key。
+                x += Gap;
+                Key = Next(KeyWidth);
+                Print = Next(PrintWidth);
+                Level = Next(level);
+                x += Gap;
+                Revert = Next(revertWidth);
+            }
+
+            internal static Rect Middle(Rect cell, float height)
+            {
+                cell.y += Mathf.Floor((cell.height - height) / 2f);
+                cell.height = height;
+                return cell;
+            }
+
+            internal static bool Toggle(Rect cell, bool on)
+            {
+                const float size = 16f;
+                cell.x += Mathf.Floor((cell.width - size) / 2f);
+                cell.width = size;
+                return EditorGUI.Toggle(cell, on);
+            }
+
+            internal static DebugxLogLevel LevelPopup(Rect cell, DebugxLogLevel level) => (DebugxLogLevel)EditorGUI.IntPopup(
+                Middle(cell, EditorGUIUtility.singleLineHeight), (int)level, DebugxStaticDataEditor.LevelNames, DebugxStaticDataEditor.LevelValues);
         }
 
         #region Button

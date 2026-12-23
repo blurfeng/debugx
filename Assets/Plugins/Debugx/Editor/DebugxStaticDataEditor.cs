@@ -22,6 +22,7 @@ namespace DebugxLog.Editor
         // Stored per project through DebugxStaticData (these EditorPrefs keys used to be machine-wide, so toggling them in
         // one project changed every project); the old machine-wide value is the default until it is set here.
         // 经 DebugxStaticData 按项目存储（这些 EditorPrefs 键以前是全机共享的，在一个项目里切换会改到所有项目）；在此设置之前以旧的全机值为默认。
+        // No longer used: the members are a table now. 不再使用：成员改成表格了。
         public static bool FaMemberConfigSettingOpen
         {
             get => DebugxStaticData.PlayerPrefsGetBool("DebugxStaticData.FAMemberConfigSettingOpen",

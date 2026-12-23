@@ -13,6 +13,11 @@
 # "game" is the in-game Console, taken while playing in the throwaway project; it has one look, so its files are named
 # <version>-game-<screen>-<state>.
 # “game” 是游戏内 Console，在临时工程里进 Play 截；它只有一种外观，文件名是 版本-game-屏幕-状态。
+#
+# "-Only settings-input -Version <one>" checks real clicks, drags and typing in the member table instead; leave the editor in
+# front while it runs. It fails with what went wrong.
+# “-Only settings-input -Version <一个版本>”检查在成员表里真的点击、拖动、打字，跑的时候让那个编辑器留在前台；出错时写明哪里不对。
+#
 # Files are named <version>-<view>-<skin>-<language>-<width>x<height>.png. Screens scaled above 100% are not supported:
 # the editor's scale is a preference every Unity on the machine shares.
 # 文件名是 版本-画面-皮肤-语言-宽x高.png。不支持缩放大于 100%：编辑器的缩放是本机所有 Unity 共用的偏好。

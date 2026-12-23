@@ -106,7 +106,7 @@ https://github.com/BlurFeng/Debugx.git?path=Assets/Plugins/Debugx
 ![](Documents/qs_macro_1.png)
 
 ### 3.デバッグメンバーの設定
-Debugx Console の `Configure Members…`（ログがまだないときはリストの中央、歯車メニューにもあります）をクリックするか、`Editor -> Project Settings -> Debugx` を開き、**Members** でメンバーを設定します。まず試すだけなら、この手順は省略できます。プリセットメンバー `Normal` はいつでも使えます。  
+Debugx Console の `Configure Members…`（ログがまだないときはリストの中央、歯車メニューにもあります）をクリックするか、`Editor -> Project Settings -> Debugx` を開き、**Members** の右にある `Add Member` を押して名前を入力します。まず試すだけなら、この手順は省略できます。プリセットメンバー `Normal` はいつでも使えます。  
 各メンバーは一意の `Key`、`Signature`（署名 / 名前）、色、スイッチなどの属性を持ちます。**最も重要なのはメンバーの `Key`** で、ログ出力時に使用します。各メンバーは自分の `Key` だけ覚えておけば十分です。  
 保存すると、Debugx は各メンバーの専用出力メソッドを**自動生成**します（[4.コードでログを出力](#4コードでログを出力) を参照）。  
 ![](Documents/qs_member_1.png)
@@ -149,17 +149,20 @@ Debugx の設定は 2 か所に分かれています：`ProjectSettings`（プ�
 `Editor -> Project Settings -> Debugx` を開きます。プロジェクト設定はプロジェクト全体に影響します。デバッグメンバーを追加したり、グローバルな既定動作を調整したりする際はここで設定します。  
 ![](Documents/cfg_projectsettings_1.png)
 
-#### Switches at Startup 起動時のスイッチ
-各種グローバルスイッチの既定値です。メインスイッチはここに表示され、各デバッグメンバーもメンバー情報で個別にスイッチを設定できます。主なオプション：
-- **Print logs**（`enableLogDefault`）：ログのメインスイッチの既定値。オフにするとメンバーログを一切出力しません。
-- **Print member logs**（`enableLogMemberDefault`）：メンバーログのメインスイッチの既定値。
-- **Allow unregistered members**（`allowUnregisteredMember`）：未登録（対応する Key / 署名が見つからない）のメンバーによる出力を許可するか。
-- **Print only one member**（`logThisKeyMemberOnlyDefault`）：特定の Key のメンバーのログのみ出力。`0` でこのフィルタを無効化。
+タイトルバーはページの上部に固定されています：
+- **Auto save**：変更のたびに設定アセットへ書き込み、`DebugxLogger` を再生成します。オフのときは「Unsaved changes」と表示され、`Save` を押すと書き込まれます。ページを離れるときにも保存されます。
+- **Reset**：`Reset Switches and Log Files…`（各メンバーの Print、Lowest level、Write name in logs もリセット）、`Reset Member Switches Only…`、`Restore Preset Members…`（`Normal` と `Master` のみ）。どれも先に確認があり、元に戻せます。
 
-![](Documents/cfg_toggle_1.png)
+バージョン管理によって設定アセットが読み取り専用になっている場合は、まずチェックアウトを依頼します。できなければファイルには書き込まず、ページに理由を表示して変更を保持します。チェックアウトしてから `Save` を押してください。ページの一番下にアセットのパスがあり、クリックすると Project ウィンドウで表示されます。
 
 #### Member デバッグメンバー設定
-メンバー設定でデバッグメンバーを構成します。ここにはいくつかの**プリセットメンバー**（[プリセットメンバーと Key](#プリセットメンバーと-key) を参照）があり、削除できず、編集も限定的です。**カスタムメンバー**では、プロジェクト利用者ごとに専用の設定を追加できます。  
+メンバーは 1 行に 1 人の表で、色、名前、Key、Print、Lowest level が並びます。色、Print、Lowest level はその場で変更できます。**行をクリックすると、残りの項目を表の下で編集でき**、削除もできます。
+- 先頭は**プリセットメンバー**（[プリセットメンバーと Key](#プリセットメンバーと-key) を参照）です。削除できず、名前と Key も変更できません。それ以外はプロジェクトが追加したメンバーです。
+- 左側のハンドルをドラッグして並べ替えます。メンバーが 8 人以上になると、見出しの横に検索欄が表示され、名前または Key で探せます。検索中は並べ替えできません。
+- 名前と Key は、Enter を押すか別の場所をクリックすると確定します。Key を変えると、そのメンバーの[メンバールール](#member-rules-メンバールール)も追従します。
+- 2 つの名前が同じメソッド名になる場合（`Net Work` と `Net-Work` など）、先のメンバーが `LogNetWork`、後のメンバーが `LogNetWork_2` になります。並べ替えで入れ替わるときは、先に確認があります。
+- **More** メニュー：`Reassign Colors…`、`Adapt Colors to Editor Skin…`（全員が共有するプロジェクト設定を変更します）、`Regenerate DebugxLogger`。
+
 メンバーごとに設定できる主な属性：
 - `Key`：メンバーの一意識別子。出力時に使用します。**各メンバーは自分の Key だけ覚えておけば十分です。** Key が必要なコードでは、数値の代わりに生成された定数 `DebugxLogger.Keys.Xxx`（`Xxx` は署名。例：`DebugxLogger.Keys.Blur`）を使えます。
 - **Name**（`Signature`、署名）：`DebugxLogger` のメソッド名の生成にも使われます（例：`Blur` -> `LogBlur`）。
@@ -180,16 +183,25 @@ Debugx の設定は 2 か所に分かれています：`ProjectSettings`（プ�
 | `Assembly` | ログを出力したコードのアセンブリ。`.dll` は付けない | `Vendor.Lib.Runtime` |
 
 - 上から順に見て、**最初に一致したルールが適用されます**。左側のハンドルをドラッグして並べ替えます。大文字と小文字を区別します。
-- **Namespace** と **Assembly** はログのスタックトレースで判定するため、**スタックのないログには **Text starts with** だけが有効です**：スタックトレースを無効にしたビルド、Mono のリリースビルド（Development Build 以外）、ほとんどの実機ログが該当します。例外は、それをスローしたコードで判定します。
+- **Namespace** と **Assembly** はログのスタックトレースで判定するため、スタックのないログには **Text starts with** だけが有効です：スタックトレースを無効にしたビルド、Mono のリリースビルド（Development Build 以外）、ほとんどの実機ログが該当します。例外は、それをスローしたコードで判定します。
 - IL2CPP ビルドでは、コルーチン、`async` メソッド、ラムダ式から出力されたログのアセンブリを判別できません。**Namespace** を使ってください。ログ出力で終わるメソッドやインライン化されたメソッドは最適化でスタックトレースから消え、そのログは呼び出し元のコードのものとして扱われます。その場合は **Text starts with** を使ってください。
-- 赤く表示されたルールは無効です：一致させる文字列が空か、メンバーが削除されています。
+- 赤く表示されたルールは無効です：メンバーが削除されているか、文字列が空白だけです。文字列が未入力のルールも無効ですが、赤くはなりません。
 - ルールの変更は以後のログにだけ適用されます。ログの文字列は変わらず、コンパイルメッセージは対象外です。
 - **Debugx Console での表示とフィルターにだけ影響します**：メンバーのスイッチ、最低レベル、ログファイルの設定は、これらのログには適用されません。
+
+#### Switches at Startup 起動時のスイッチ
+各種グローバルスイッチの既定値です。メインスイッチはここに表示され、各デバッグメンバーもメンバー情報で個別にスイッチを設定できます。主なオプション：
+- **Print logs**（`enableLogDefault`）：ログのメインスイッチの既定値。オフにするとメンバーログを一切出力しません。
+- **Print member logs**（`enableLogMemberDefault`）：メンバーログのメインスイッチの既定値。
+- **Allow unregistered members**（`allowUnregisteredMember`）：未登録（対応する Key / 署名が見つからない）のメンバーによる出力を許可するか。
+- **Print only one member**（`logThisKeyMemberOnlyDefault`）：選んだメンバーだけを出力。`Off` で制限なし（コードには Key が保存され、`0` が制限なし）。選んだメンバーが後で削除されると `deleted (7)` と表示され、制限なしと同じになります。
+
+![](Documents/cfg_toggle_1.png)
 
 #### Log Files ログファイル
 ログ出力は、プロジェクトの実行開始時に記録を開始し、実行停止時に記録を終了してローカルファイルへ出力します。主なオプション：
 - **Write log files**（`logOutput`）：ログをローカルファイルへ出力するか。
-- **Stack traces: Logs / Warnings / Errors**（`enableLogStackTrace` / `enableWarningStackTrace` / `enableErrorStackTrace`）：ログファイルに各タイプのスタックトレースを記録するか。
+- **Include stack traces for**：Logs、Warnings、Errors（`enableLogStackTrace` / `enableWarningStackTrace` / `enableErrorStackTrace`）：ログファイルに各タイプのスタックトレースを記録するか。
 - **Also write non-Debugx logs**（`recordAllNonDebugxLogs`）：Debugx 以外が出力したすべてのログを記録するか。オフ（既定）の場合は、そのうち Error・Exception・Assert だけを記録します。
 
 ログファイルの出力先：
@@ -207,8 +219,12 @@ Debugx の設定は 2 か所に分かれています：`ProjectSettings`（プ�
 
 ### Preferences ユーザー設定
 `Editor -> Preferences -> Debugx` を開きます。  
-ユーザー設定は**自分のローカルプロジェクト環境のみ**に影響し、他の開発者やリリースビルドには影響しません。主に、各開発者がローカルで好みに合わせて設定するためのものです。通常は各自が自分のデバッグメンバーのスイッチだけを有効にするか、他のメンバーの最低レベルを上げて（メンバーリストのドロップダウン）、他人の出力に邪魔されないようにします。  
+ユーザー設定は**自分のローカルプロジェクト環境のみ**に影響し、他の開発者やリリースビルドには影響しません。主に、各開発者がローカルで好みに合わせて設定するためのものです。通常は各自が自分のデバッグメンバーのスイッチだけを有効にするか、他のメンバーの最低レベルを上げて（メンバー表のドロップダウン）、他人の出力に邪魔されないようにします。項目名はプロジェクト設定と同じです。  
 ![](Documents/cfg_preferences_1.png)
+
+**プロジェクトと異なる項目には印が付きます**：左に青い線、太字の名前、プロジェクトの値、`Revert` ボタンが表示されます。タイトルバーには異なる項目の数が表示され、`Revert All` でまとめて戻せます。戻し方は 2 種類あります：
+- **起動時のスイッチとログファイル**：プロジェクトと同じ値にします。その後のプロジェクトの変更には追従しませんが、再び印が付きます。
+- **メンバーの Print と Lowest level**：自分の設定を削除し、以後はプロジェクトに従います。
 
 > [!NOTE]
 > エディターで実行しているときに有効なのはローカルの `Preferences` 設定です。リリースビルドでは、`ProjectSettings` にコミットされたプロジェクト設定が有効になります。

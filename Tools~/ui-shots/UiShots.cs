@@ -34,11 +34,14 @@ public static class UiShots
         ("console-widths", () => Widths()),
         ("console-notices", () => Notices()),
         ("console-popups", () => Popups()),
-        ("projectsettings", () => Settings(() => SettingsService.OpenProjectSettings("Project/Debugx"), "projectsettings",
-            "DebugxProjectSettingsProvider")),
-        ("preferences", () => Settings(() => SettingsService.OpenUserPreferences("Preferences/Debugx"), "preferences",
-            "DebugxPreferencesProvider")),
+        ("projectsettings", () => ProjectSettings()),
+        ("preferences", () => Preferences()),
+        (InputCheck, () => CheckInput(DebugxProjectSettingsAsset.Instance)),
     };
+
+    // Only when named with -Only, and one Unity version at a time: typing needs the editor in front.
+    // 只有用 -Only 点名才跑，而且一次只跑一个 Unity 版本：打字要求编辑器在前台。
+    private const string InputCheck = "settings-input";
 
     // A pass takes one skin. Between them the scripts are reloaded, so progress is kept in the SessionState.
     // 一遍截一种皮肤；两遍之间重载脚本，进度存在 SessionState 里。
@@ -118,7 +121,7 @@ public static class UiShots
             _tag += "-nodefine";
 #endif
             foreach (var view in Views)
-                if (only == "" || only.Split(',').Contains(view.Name))
+                if (only == "" ? view.Name != InputCheck : only.Split(',').Contains(view.Name))
                     yield return view.Take();
         }
     }
@@ -327,18 +330,23 @@ public static class UiShots
             else content = (VisualElement)method.Invoke(_console, null);
             content.Query("print-only-list").ForEach(list => list.style.display = DisplayStyle.Flex);
 
-            var frame = ScriptableObject.CreateInstance<EditorWindow>();
-            frame.ShowPopup();
-            frame.position = new Rect(60, 60, popupWidth, 600);
-            content.style.flexShrink = 0;
-            frame.rootVisualElement.Add(content);
-            yield return 0.5;
-            frame.position = new Rect(60, 60, popupWidth, Mathf.Ceil(content.layout.height) + 2);
-            yield return 0.5;
-            Save(frame, name);
-            frame.Close();
+            yield return InWindow(content, popupWidth, name);
             yield return Shut();
         }
+    }
+
+    private static IEnumerable InWindow(VisualElement content, int width, string name)
+    {
+        var frame = ScriptableObject.CreateInstance<EditorWindow>();
+        frame.ShowPopup();
+        frame.position = new Rect(60, 60, width, 600);
+        content.style.flexShrink = 0;
+        frame.rootVisualElement.Add(content);
+        yield return 0.5;
+        frame.position = new Rect(60, 60, width, Mathf.Ceil(content.layout.height) + 2);
+        yield return 0.5;
+        Save(frame, name);
+        frame.Close();
     }
 
 #if DEBUG_X
@@ -431,14 +439,190 @@ public static class UiShots
     }
 #endif
 
-    private static IEnumerable Settings(Func<EditorWindow> open, string name, string provider)
+    private static Type Page(string name) => EditorType("DebugxLog.Editor.Debugx" + name + "Provider");
+    private static object CallPage(string page, string method, params object[] args) =>
+        Page(page).GetMethod(method, Any).Invoke(null, args);
+
+    private static IEnumerable ProjectSettings()
     {
-        // The pages keep the fold area's background of the skin they were first drawn in. 设置页保留首次绘制时皮肤的折叠框底色。
-        SetStatic(EditorType("DebugxLog.Editor." + provider), "_isInitGUI", false);
-        EditorWindow window = open();
-        window.position = new Rect(40, 40, 1000, 1700); // the whole page in one picture; off-screen parts draw too. 整页一张图，超出屏幕的部分照样画。
-        yield return 1.5; // the fold animations. 折叠动画。
+        DebugxProjectSettingsAsset asset = DebugxProjectSettingsAsset.Instance;
+        yield return Settings("projectsettings", 1000, 860, () => CallPage("ProjectSettings", "Select", 2));
+        yield return Settings("projectsettings-narrow", 560, 1100, () => CallPage("ProjectSettings", "Select", 2));
+
+        // Many members, a key used twice, rules of every kind, DEBUG_X missing, unsaved. The arrays are put back below.
+        // 成员很多、Key 重复、各种规则、缺 DEBUG_X、没保存。下面会把数组放回去。
+        (DebugxMemberInfoAsset[] members, DebugxMemberRuleAsset[] rules) = (asset.customMemberAssets, asset.memberRules);
+        FieldInfo compiled = EditorType("DebugxLog.Editor.DebugxDefine").GetField("_compiled", Any);
+        FieldInfo dirty = Page("ProjectSettings").GetField("_assetIsDirty", Any);
+        string[] names = { "Blur", "Network", "Audio", "AI", "Pathfinding.NavMesh.Builder", "UI", "Save", "Loader", "Shop", "Quest" };
+        asset.customMemberAssets = names.Select((name, i) => new DebugxMemberInfoAsset(i + 1)
+        {
+            signature = name, color = Color.HSVToRGB(i / 10f, 0.15f, 0.95f), key = i == 1 ? 1 : i + 1,
+            minLevelDefault = (DebugxLogLevel)(i % 3), enableDefault = i != 4,
+        }).ToArray();
+        asset.memberRules = new[]
+        {
+            new DebugxMemberRuleAsset { type = DebugxMemberRuleType.Namespace, match = "Vendor.Lib", memberKey = 3 },
+            new DebugxMemberRuleAsset { type = DebugxMemberRuleType.Assembly, match = "Vendor.Sdk", memberKey = 70 },
+            new DebugxMemberRuleAsset { type = DebugxMemberRuleType.TextStart, match = "", memberKey = 3 },
+            new DebugxMemberRuleAsset { type = DebugxMemberRuleType.Namespace, match = "", memberKey = 3 },
+        };
+        asset.logThisKeyMemberOnlyDefault = 70;
+        foreach ((string name, int width, int selected) in new[]
+                     { ("projectsettings-many", 1000, 5), ("projectsettings-many-none", 1000, -1), ("projectsettings-many-narrow", 560, 6) })
+            yield return Settings(name, width, 1150, () =>
+            {
+                compiled.SetValue(null, false);
+                dirty.SetValue(null, true);
+                CallPage("ProjectSettings", "Select", selected);
+            }, () =>
+            {
+                dirty.SetValue(null, false); // or closing the page saves. 否则关页面时会保存。
+                compiled.SetValue(null, true);
+            });
+        CallPage("ProjectSettings", "Select", -1);
+        (asset.customMemberAssets, asset.memberRules, asset.logThisKeyMemberOnlyDefault) = (members, rules, 0);
+
+        foreach ((string items, string name) in new[] { ("ResetItems", "menu-reset"), ("MoreItems", "menu-more") })
+        {
+            var menu = (VisualElement)EditorType("DebugxLog.Editor.DebugxSettingsMenu").GetMethod("Build", Any)
+                .Invoke(null, new[] { CallPage("ProjectSettings", items), null });
+            yield return InWindow(menu, 340, name);
+        }
+    }
+
+    // Clicks, drags and typing in the member table, which the tests can't do without a graphics device.
+    // 在成员表里点击、拖动、打字。测试没有图形设备，做不了。
+    private static IEnumerable CheckInput(DebugxProjectSettingsAsset asset)
+    {
+        DebugxMemberInfoAsset[] members = asset.customMemberAssets;
+        Type page = Page("ProjectSettings");
+        PropertyInfo autoSave = EditorType("DebugxLog.Editor.DebugxStaticDataEditor").GetProperty("AutoSave", Any);
+        autoSave.SetValue(null, false); // saving would write new code to compile. 保存会写出要编译的新代码。
+        asset.customMemberAssets = new[] { "Ann", "Bob", "Cid" }.Select((name, i) => new DebugxMemberInfoAsset(i + 1) { signature = name }).ToArray();
+        CallPage("ProjectSettings", "Select", 2);
+        EditorWindow window = SettingsService.OpenProjectSettings("Project/Debugx");
+        window.position = new Rect(40, 40, 1000, 800);
+        yield return 0.6;
+
+        // Where the page's own coordinates start in the window. 页面自己的坐标在窗口里从哪开始。
+        var provider = (SettingsProvider)page.GetField("_settingsProvider", Any).GetValue(null);
+        Action<string> draw = provider.guiHandler;
+        object host = typeof(EditorWindow).GetField("m_Parent", Any).GetValue(window);
+        Vector2 origin = Vector2.zero;
+        provider.guiHandler = search =>
+        {
+            draw(search);
+            if (Event.current.type == EventType.Repaint)
+                origin = GUIUtility.GUIToScreenPoint(Vector2.zero) - ((Rect)host.GetType().GetProperty("screenPosition", Any).GetValue(host)).position;
+        };
+        window.Repaint();
+        yield return 0.3;
+        // Ask before clicking: after a click that was used, the page only has placeholder rects until its next pass.
+        // 点击之前就要取：点击被用掉后，页面要到下一遍才有真正的位置。
+        Vector2 At(float x, int row)
+        {
+            var header = (Rect)page.GetField("_tableRow", Any).GetValue(null);
+            return origin + new Vector2(header.x + x, header.y + 20f * (row + 1) + 10f);
+        }
+        void Mouse(EventType type, Vector2 at) =>
+            window.SendEvent(new Event { type = type, mousePosition = at, button = 0, clickCount = 1 });
+        void Click(Vector2 at)
+        {
+            Mouse(EventType.MouseDown, at);
+            Mouse(EventType.MouseUp, at);
+        }
+        string Names() => string.Join(",", asset.customMemberAssets.Select(m => m.signature));
+        int Selected() => (int)page.GetField("_selected", Any).GetValue(null);
+        void Expect(string what, object expected, object actual)
+        {
+            Debug.Log($"UISHOTS-INPUT {what}: {actual}");
+            if (!Equals(expected, actual)) throw new Exception($"{what}: expected {expected}, got {actual}");
+        }
+
+        // The name field, below the last row; the first click into it selects the text. 最后一行下面的名称框；第一次点进去会选中全部文字。
+        Click(At(200f, 4) + new Vector2(0f, 31f));
+        yield return 0.3; // Unity 6 takes no keys before it has painted the field. Unity 6 画过输入框之后才收按键。
+        foreach (char c in "Zoe") window.SendEvent(new Event { type = EventType.KeyDown, character = c });
+        Expect("while typing", "Ann,Bob,Cid", Names());
+        Click(At(120f, 4));
+        yield return 0.3;
+        Expect("a click on another row commits the name to its own member", "Zoe,Bob,Cid", Names());
+        Expect("and selects that row", 4, Selected());
+
+        Vector2 from = At(8f, 2), to = At(8f, 4) + new Vector2(0f, 6f);
+        Mouse(EventType.MouseDown, from);
+        for (int i = 1; i <= 5; i++) { Mouse(EventType.MouseDrag, Vector2.Lerp(from, to, i / 5f)); yield return 0.05; }
+        Mouse(EventType.MouseUp, to);
+        yield return 0.3;
+        Expect("dragging the first row to the end", "Bob,Cid,Zoe", Names());
+        Expect("keeps it selected", 4, Selected());
+
+        // The Add button, above the right end of the table; then type a name straight away.
+        // 表格右端上方的“新增成员”，点完直接打名字。
+        float right = ((Rect)page.GetField("_tableRow", Any).GetValue(null)).width;
+        Click(At(right - 80f, -2) - new Vector2(0f, 5f));
+        yield return 0.5;
+        foreach (char c in "New") window.SendEvent(new Event { type = EventType.KeyDown, character = c });
+        window.SendEvent(new Event { type = EventType.KeyDown, keyCode = KeyCode.Return, character = '\n' });
+        yield return 0.3;
+        Expect("a new member takes the name typed next", "Bob,Cid,Zoe,New", Names());
+        Save(window, InputCheck);
+
+        // Save in the title bar, with a name still being typed. 名称还在输入时点标题栏的“保存”。
+        Click(At(200f, 5) + new Vector2(0f, 31f));
+        yield return 0.3;
+        window.SendEvent(new Event { type = EventType.KeyDown, character = 'X' });
+        Click(new Vector2(930f, 55f));
+        yield return 0.5;
+        Expect("Save takes the name being typed along", true, Names().Contains("X"));
+        Expect("and saves", false, page.GetProperty("HasUnsavedChanges", Any).GetValue(null));
+
+        // The Reset menu, at the right end of the title bar. 标题栏最右边的“重置”菜单。
+        try { Mouse(EventType.MouseDown, new Vector2(975f, 55f)); }
+        catch (ExitGUIException) { } // opening a popup ends the event that way. 打开弹窗时就是这样结束事件的。
+        yield return 0.05; // it closes by itself if the editor isn't in front. 编辑器不在前台时它会自己关掉。
+        var menu = Resources.FindObjectsOfTypeAll<EditorWindow>().FirstOrDefault(w => w.GetType().Name.Contains("PopupWindow"));
+        Expect("the Reset menu opens with its items", 3, menu == null ? 0 : menu.rootVisualElement.Query<Button>().ToList().Count);
+        menu.Close();
+
+        provider.guiHandler = draw;
+        page.GetField("_assetIsDirty", Any).SetValue(null, false);
+        EditorUtility.ClearDirty(asset);
+        window.Close();
+        asset.customMemberAssets = members;
+        CallPage("ProjectSettings", "Select", -1);
+        autoSave.SetValue(null, true);
+        page.GetField("_assetIsDirty", Any).SetValue(null, false);
+        EditorUtility.ClearDirty(asset);
+        yield return 0.2;
+    }
+
+    private static IEnumerable Preferences()
+    {
+        yield return Settings("preferences", 1000, 700);
+        CallPage("Preferences", "SetPrint", -2, false);
+        CallPage("Preferences", "SetPrint", 1, false);
+        CallPage("Preferences", "SetLevel", 1, DebugxLogLevel.Warning);
+        DebugxStaticData.EnableLogDefaultPrefs = false;
+        DebugxStaticData.LogThisKeyMemberOnlyDefaultPrefs = 7;
+        DebugxStaticData.LogOutputPrefs = true;
+        DebugxStaticData.EnableWarningStackTracePrefs = true;
+        yield return Settings("preferences-own", 1000, 700);
+        yield return Settings("preferences-own-narrow", 560, 1000);
+        CallPage("Preferences", "RevertAll");
+    }
+
+    private static IEnumerable Settings(string name, int width, int height, Action before = null, Action after = null)
+    {
+        EditorWindow window = name.StartsWith("projectsettings")
+            ? SettingsService.OpenProjectSettings("Project/Debugx")
+            : SettingsService.OpenUserPreferences("Preferences/Debugx");
+        window.position = new Rect(40, 40, width, height); // off-screen parts draw too. 超出屏幕的部分照样画。
+        before?.Invoke();
+        yield return 0.6;
         Save(window, name);
+        after?.Invoke();
         window.Close();
         yield return 0.2;
     }

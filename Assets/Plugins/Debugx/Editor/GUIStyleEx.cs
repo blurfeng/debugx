@@ -1,4 +1,5 @@
-﻿using UnityEditor;
+﻿using DebugxLog.Console.Editor;
+using UnityEditor;
 using UnityEngine;
 
 namespace DebugxLog.Editor
@@ -53,6 +54,15 @@ namespace DebugxLog.Editor
         public static GUIStyle LabelStyleFadeAreaHeader => Instance._labelStyleFadeAreaHeader;
         private readonly GUIStyle _labelStyleFadeAreaHeader;
 
+        // Table rows and secondary text of the settings pages. 设置页的表格行与次要文字。
+        internal static GUIStyle RowText => Instance._rowText;
+        internal static GUIStyle RowTextBold => Instance._rowTextBold;
+        internal static GUIStyle RowTextSelected => Instance._rowTextSelected;
+        internal static GUIStyle RowTextSecondary => Instance._rowTextSecondary;
+        internal static GUIStyle Hint => Instance._hint;
+        internal static GUIStyle ErrorText => Instance._errorText;
+        private readonly GUIStyle _rowText, _rowTextBold, _rowTextSelected, _rowTextSecondary, _hint, _errorText;
+
         // Background texture of AreaStyle1. AreaStyle1 的背景纹理。
         private readonly Texture2D _backgroundTex;
 
@@ -96,7 +106,7 @@ namespace DebugxLog.Editor
             // 二级标题风格。
             _titleStyle2 = new GUIStyle
             {
-                fontSize = 14,
+                fontSize = 13,
                 alignment = TextAnchor.MiddleLeft,
                 fontStyle = FontStyle.Bold,
                 normal = new GUIStyleState
@@ -117,6 +127,15 @@ namespace DebugxLog.Editor
                 }
             };
 
+            _rowText = new GUIStyle(EditorStyles.label) { alignment = TextAnchor.MiddleLeft };
+            _rowTextBold = new GUIStyle(_rowText) { fontStyle = FontStyle.Bold };
+            _rowTextSelected = Colored(_rowText, Color.white);
+            _rowTextSecondary = Colored(_rowText, DebugxConsoleStyle.SecondaryText);
+            // Overflow: 2022.3 cuts the bottom of the last line off. Overflow：否则 2022.3 会裁掉末行的底部。
+            var wrapped = new GUIStyle(EditorStyles.wordWrappedLabel) { clipping = TextClipping.Overflow };
+            _hint = Colored(wrapped, DebugxConsoleStyle.SecondaryText);
+            _errorText = Colored(wrapped, DebugxConsoleStyle.ErrorText);
+
             _labelStyleFadeAreaHeader = new GUIStyle(GUI.skin.label)
             {
                 fontStyle = FontStyle.Bold
@@ -129,6 +148,13 @@ namespace DebugxLog.Editor
                     background = _backgroundTex
                 }
             };
+        }
+
+        private static GUIStyle Colored(GUIStyle style, Color color)
+        {
+            var colored = new GUIStyle(style);
+            colored.normal.textColor = colored.hover.textColor = colored.focused.textColor = color;
+            return colored;
         }
     }
 }

@@ -4,6 +4,7 @@ using UnityEngine;
 
 namespace DebugxLog.Editor
 {
+    // The fold states of the old member cards: no longer used, kept because it was public. 旧的成员卡片的折叠状态：不再使用，只因公开过而保留。
     public static class DebugxMemberInfoAssetEditor
     {
         private static readonly Dictionary<int, bool> _fadeAreaOpenCached = new Dictionary<int, bool>();

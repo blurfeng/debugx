@@ -1,3 +1,6 @@
+using System.Collections.Generic;
+using System.Linq;
+
 namespace DebugxLog.Editor
 {
     /// <summary>
@@ -26,6 +29,11 @@ namespace DebugxLog.Editor
     /// </summary>
     internal static class EditorText
     {
+        // What the search box of a settings window finds: both languages, and the names in code (a tooltip's first line).
+        // 设置窗口的搜索框能找到的词：两种语言，以及代码里的名字（tooltip 的首行）。
+        internal static IEnumerable<string> Keywords(params UiText[] texts) =>
+            texts.SelectMany(t => new[] { t.Cn.Split('\n')[0], t.En.Split('\n')[0] }).Distinct();
+
         // ---------- Common 通用 ----------
         public static readonly UiText Ok = new UiText("确定", "OK");
         public static readonly UiText Cancel = new UiText("取消", "Cancel");
@@ -204,11 +212,11 @@ namespace DebugxLog.Editor
 
         // ---------- Settings pages 设置页 ----------
         public static readonly UiText ProjectSettingsNote = new UiText(
-            "此处为项目设置，随项目提交、所有人共享：成员配置对所有人生效。\n下方的日志开关与日志文件选项是打包版本使用的值；在编辑器中，每个人以自己的 Preferences/Debugx 用户设置为准。",
-            "Project settings are committed with the project and shared by everyone: the member configuration applies to all.\nThe log switches and log file options below are the values builds use; in the editor, each person's own Preferences/Debugx user settings take effect.");
+            "项目设置，随项目提交，所有人共用。开关与日志文件的值用于打包；在编辑器里，每个人以自己的 Preferences 为准。",
+            "Committed with the project and shared by everyone. The switches and log file options apply to builds; in the editor each person uses their own Preferences.");
         public static readonly UiText PreferencesNote = new UiText(
-            "此处为用户设置，在 UNITY_EDITOR 编辑器时，一些参数会优先使用 Preferences 用户设置。用户设置不会影响项目的其他人。",
-            "This section is for user settings. When in the UNITY_EDITOR, some parameters will prioritize using the Preferences user settings. User settings do not affect other people in the project.");
+            "只影响你自己在编辑器里看到的，不提交，也不影响打包。",
+            "Only affects you, in the editor. Not committed, and not used by builds.");
         public static readonly UiText InspectorNote = new UiText(
             "禁止直接修改配置资源文件，请通过 Edit > Project Settings > Debugx 界面修改。",
             "Do not modify the configuration asset directly. Please use the Edit > Project Settings > Debugx page to make changes.");
@@ -217,12 +225,46 @@ namespace DebugxLog.Editor
         public static readonly UiText AutoSaveTooltip = new UiText(
             "自动保存配置资源，自动保存时在修改内容时会有卡顿。",
             "Automatically save the configuration asset. There may be a lag while content is being modified.");
+        public static readonly UiText Unsaved = new UiText("有改动没保存", "Unsaved changes");
         public static readonly UiText Save = new UiText("保存", "Save");
+        public static readonly UiText AssetReadOnly = new UiText(
+            "{0} 是只读的，改动还没有保存，也没有重新生成 DebugxLogger。把它签出（或去掉只读），再点“保存”。",
+            "{0} is read-only, so the changes are not saved and DebugxLogger is not regenerated yet. Check the file out (or make it writable), then press Save.");
+        public static readonly UiText StoredIn = new UiText("设置保存在", "Stored in");
+
+        public static readonly UiText Reset = new UiText("重置", "Reset");
         public static readonly UiText ResetSwitches = new UiText("重置开关与日志文件…", "Reset Switches and Log Files…");
+        public static readonly UiText ResetSwitchesNote = new UiText(
+            "也会重置每个成员的打印、最低级别、写上名称", "Also resets each member's Print, Lowest level and Write name");
         public static readonly UiText ResetSwitchesConfirm = new UiText(
             "确认要重置开关与日志文件选项吗？\n成员不会被删除，但每个成员的打印、最低级别和“日志里写上名称”也会重置。",
             "Reset the switches and log file options?\nNo member is removed, but each member's Print, Lowest level and Write name in logs are reset too.");
-        public static readonly UiText ConfigAsset = new UiText("配置资源", "Settings asset");
+        public static readonly UiText ResetMemberSwitches = new UiText("只重置成员的开关…", "Reset Member Switches Only…");
+        public static readonly UiText ResetMemberSwitchesNote = new UiText(
+            "打印、最低级别、写上名称；名称、Key、颜色不动", "Print, Lowest level and Write name; names, keys and colors stay");
+        public static readonly UiText ResetMemberSwitchesConfirm = new UiText(
+            "确认要重置所有成员的开关吗？", "Reset the switches of all members?");
+        public static readonly UiText RestorePresets = new UiText("还原预设成员…", "Restore Preset Members…");
+        public static readonly UiText RestorePresetsNote = new UiText(
+            "只动 Normal 与 Master，全部字段", "Normal and Master only, every field");
+        public static readonly UiText RestorePresetsConfirm = new UiText(
+            "确认要还原所有预设成员吗？", "Restore all preset members?");
+
+        public static readonly UiText More = new UiText("更多", "More");
+        public static readonly UiText ReassignColors = new UiText("重新分配颜色…", "Reassign Colors…");
+        public static readonly UiText ReassignColorsNote = new UiText(
+            "自定义成员按数量平均分开色相", "Spreads the custom members evenly over the hues");
+        public static readonly UiText ReassignColorsConfirm = new UiText(
+            "确认要重分配所有自定义成员的颜色吗？", "Reassign the colors of all custom members?");
+        public static readonly UiText AdaptColors = new UiText("颜色配合当前皮肤…", "Adapt Colors to Editor Skin…");
+        public static readonly UiText AdaptColorsNote = new UiText(
+            "所有成员；改的是项目设置，会影响其他人", "All members; changes the project settings, so everyone gets them");
+        public static readonly UiText AdaptColorsConfirm = new UiText(
+            "确认要按当前编辑器皮肤调整所有成员的颜色吗？", "Adapt the colors of all members to the current editor skin?");
+        public static readonly UiText RegenerateLogger = new UiText("重新生成 DebugxLogger", "Regenerate DebugxLogger");
+        public static readonly UiText RegenerateLoggerNote = new UiText(
+            "保存时会自动生成，成员和代码对不上时才用", "Done on every save; only for when members and code don't match");
+
         public static readonly UiText SwitchesAtStartup = new UiText("启动时的开关", "Switches at Startup");
         public static readonly UiText TipEnableLog = new UiText(
             "enableLogDefault\n启动时是否打印日志。", "enableLogDefault\nWhether logs are printed when the game starts.");
@@ -232,49 +274,35 @@ namespace DebugxLog.Editor
         public static readonly UiText TipAllowUnregistered = new UiText(
             "allowUnregisteredMember\n用没登记过的 Key 打印时是否照样打印。",
             "allowUnregisteredMember\nWhether a log with a key no member has is still printed.");
-        public static readonly UiText PrintOnlyOneMember = new UiText("只打印一个成员（Key，0 为不限）", "Print only one member (Key, 0 = off)");
+        public static readonly UiText PrintOnlyOneMember = new UiText("只打印一个成员", "Print only one member");
         public static readonly UiText TipPrintOnlyOneMember = new UiText(
-            "logThisKeyMemberOnlyDefault\n启动时只打印这个 Key 的成员，0 为不限。",
-            "logThisKeyMemberOnlyDefault\nPrint only the member with this key when the game starts; 0 = off.");
+            "logThisKeyMemberOnlyDefault\n启动时只打印这个成员。选中的成员已被删除时等于不限。",
+            "logThisKeyMemberOnlyDefault\nPrint only this member when the game starts. A deleted member counts as off.");
 
-        public static readonly UiText MemberList = new UiText("成员列表", "Member list");
         public static readonly UiText DuplicateKeys = new UiText(
-            "成员 Key 重复：{0}。共用 Key 的成员会显示成同一个成员、一起开关。请为每个成员设置不同的 Key（修好之前不会重新生成 DebugxLogger）。",
-            "Duplicate member keys: {0}. Members sharing a key print as the same member and are toggled together. Give each member its own key (DebugxLogger is not regenerated until then).");
-        public static readonly UiText RegenerateLogger = new UiText("重新生成 DebugxLogger", "Regenerate DebugxLogger");
-        public static readonly UiText RegenerateLoggerTooltip = new UiText(
-            "根据当前成员配置生成 DebugxLogger 类，会覆盖原有代码文件。保存时也会自动生成，只有当成员和代码不匹配时才需要手动生成。",
-            "Generate the DebugxLogger class from the current member configuration, overwriting the existing file.\nSaving also generates it; do it by hand only when members and code don't match.");
-        public static readonly UiText ResetMemberSwitches = new UiText("只重置成员的开关…", "Reset Member Switches Only…");
-        public static readonly UiText ResetMemberSwitchesTooltip = new UiText(
-            "把每个成员的打印、最低级别、日志里写上名称与折叠状态恢复默认值。",
-            "Reset each member's Print, Lowest level, Write name in logs and fold state to the defaults.");
-        public static readonly UiText ResetMemberSwitchesConfirm = new UiText(
-            "确认要重置所有成员的开关吗？", "Reset the switches of all members?");
-        public static readonly UiText AdaptColors = new UiText("颜色配合当前皮肤…", "Adapt Colors to Editor Skin…");
-        public static readonly UiText AdaptColorsTooltip = new UiText(
-            "按当前编辑器皮肤调整所有成员的颜色：Dark 皮肤时变亮，Light 皮肤时变暗。",
-            "Re-tint every member's color for the current editor skin: brighter in Dark mode, darker in Light mode.");
-        public static readonly UiText AdaptColorsConfirm = new UiText(
-            "确认要按当前编辑器皮肤调整所有成员的颜色吗？", "Adapt the colors of all members to the current editor skin?");
-        public static readonly UiText ReassignColors = new UiText("重新分配颜色…", "Reassign Colors…");
-        public static readonly UiText ReassignColorsTooltip = new UiText(
-            "重新分配所有自定义成员的颜色，颜色按成员数量平均分开。",
-            "Reassign the colors of all custom members, spread evenly by the number of members.");
-        public static readonly UiText ReassignColorsConfirm = new UiText(
-            "确认要重分配所有自定义成员的颜色吗？", "Reassign the colors of all custom members?");
-        public static readonly UiText PresetMembers = new UiText("预设成员", "Preset members");
-        public static readonly UiText RestorePresets = new UiText("还原预设成员…", "Restore Preset Members…");
-        public static readonly UiText RestorePresetsTooltip = new UiText(
-            "把预设成员的全部数据恢复默认值。", "Reset all data of the preset members.");
-        public static readonly UiText RestorePresetsConfirm = new UiText(
-            "确认要还原所有预设成员吗？", "Restore all preset members?");
-        public static readonly UiText CustomMembers = new UiText("自定义成员", "Custom members");
+            "Key 重复：{0}。共用 Key 的成员会显示成同一个成员、一起开关。改成不同的 Key 之前，不会重新生成 DebugxLogger。",
+            "Duplicate keys: {0}. Members sharing a key print as the same member and are switched together. DebugxLogger is not regenerated until each member has its own key.");
         public static readonly UiText AddMember = new UiText("新增成员", "Add Member");
-        public static readonly UiText DeleteMember = new UiText("删除成员", "Delete Member");
+        public static readonly UiText FindMember = new UiText("找成员", "Find member");
+        public static readonly UiText NoMemberFound = new UiText("没有符合的成员", "No matching member");
+        public static readonly UiText NoCustomMembers = new UiText("还没有自定义成员", "No custom members yet");
+        public static readonly UiText Preset = new UiText("预设", "preset");
+        public static readonly UiText SelectAMember = new UiText(
+            "点一行，在这里改名称、Key、前缀文字等。", "Click a row to edit its name, key, header text and more here.");
+        public static readonly UiText PresetLocked = new UiText("预设成员，名称与 Key 不能改", "Preset: its name and key can't be changed");
+        public static readonly UiText NoMethods = new UiText("这个名称生成不了方法", "No methods can be made from this name");
+        public static readonly UiText RulesFollowKey = new UiText("改了以后，成员规则会跟着改", "Member rules follow a change");
+        public static readonly UiText WriteNameHint = new UiText(
+            "关掉后，真机日志认不出成员", "If off, a device's logs can't be assigned to the member");
+        public static readonly UiText DeleteMember = new UiText("删除成员…", "Delete Member…");
         public static readonly UiText DeleteMemberConfirm = new UiText(
             "确认要删除成员 {0} 吗？它在 DebugxLogger 中的方法会被删除，调用这些方法的代码将无法编译。",
             "Delete member {0}? Its DebugxLogger methods are removed, so code that calls them will no longer compile.");
+        public static readonly UiText MoveMember = new UiText("调整成员顺序？", "Move the member?");
+        public static readonly UiText MoveMemberConfirm = new UiText(
+            "这些成员的名称转成方法名后相同，靠顺序加 _2 区分。调整后，它们在 DebugxLogger 里的方法会变：\n\n{0}\n\n调用这些方法的代码会打到另一个成员名下，或者编译不过。",
+            "The names of these members give the same method name, and their order decides which one gets _2. Moving changes their DebugxLogger methods:\n\n{0}\n\nCode that calls them prints as the other member, or no longer compiles.");
+        public static readonly UiText MoveAnyway = new UiText("仍然调整", "Move Anyway");
 
         public static readonly UiText Print = new UiText("打印", "Print");
         public static readonly UiText TipPrint = new UiText(
@@ -285,9 +313,11 @@ namespace DebugxLog.Editor
         public static readonly UiText LevelWarnings = new UiText("警告和错误", "Warnings + errors");
         public static readonly UiText LevelErrors = new UiText("只有错误", "Errors only");
         public static readonly UiText MinLevelNote = new UiText(
-            "最低级别：低于它的日志不打印，日志文件里也不会有，与 Debugx Console 里的显示过滤是两回事。“打印”关着的成员什么都不打印。",
-            "Lowest level: logs below it are not printed and are not in the log file either, unlike the display filters of the Debugx Console. A member with Print off prints nothing.");
-        public static readonly UiText TipLowestLevel = new UiText("minLevelDefault", "minLevelDefault");
+            "低于最低级别的日志不打印，日志文件里也没有。“打印”关着的成员什么都不打印。",
+            "Logs below the lowest level are not printed, nor written to the log file. A member with Print off prints nothing.");
+        public static readonly UiText TipLowestLevel = new UiText(
+            "minLevelDefault\n与 Debugx Console 里的显示过滤是两回事。",
+            "minLevelDefault\nNot the same as the display filters of the Debugx Console.");
         public static readonly UiText Name = new UiText("名称", "Name");
         public static readonly UiText TipName = new UiText("signature\n成员的名称。", "signature\nThe member's name.");
         public static readonly UiText WriteName = new UiText("日志里写上名称", "Write name in logs");
@@ -308,36 +338,39 @@ namespace DebugxLog.Editor
 
         public static readonly UiText MemberRules = new UiText("成员规则", "Member Rules");
         public static readonly UiText MemberRulesNote = new UiText(
-            "把不是 Debugx 打印的日志（第三方插件、引擎、Debug.Log）在 Debugx Console 里归入成员，从上往下取第一条匹配的。区分大小写，修改只影响之后的日志。\n"
-            + "文字开头：日志文本的开头。命名空间：打印日志的代码的命名空间，含子命名空间。程序集：所在的程序集，不带 .dll。后两种需要日志有堆栈。\n"
-            + "只影响 Debugx Console 的显示与过滤，成员的打印开关、最低级别和日志文件管不到这些日志。",
-            "Put logs not printed by Debugx (third-party plugins, the engine, Debug.Log) under a member in the Debugx Console; the first match from the top wins. Case-sensitive. Changes only affect later logs.\n"
-            + "Text starts with: the start of the log's text. Namespace: the namespace of the code that logged, child namespaces included. Assembly: its assembly, without .dll. The last two need the log to have a stack trace.\n"
-            + "This only affects display and filtering in the Debugx Console: the members' switches, their lowest levels and the log file don't apply to these logs.");
+            "把插件、引擎和 Debug.Log 的日志归到某个成员，从上往下取第一条匹配的。只影响 Debugx Console 里的显示与过滤，而且只影响之后的日志。",
+            "Puts logs from plugins, the engine and Debug.Log under a member; the first match from the top wins. Only affects display and filtering in the Debugx Console, and only later logs.");
+        public static readonly UiText TipRules = new UiText(
+            "memberRules\n文字开头：日志文本的开头。命名空间：打印日志的代码的命名空间，含子命名空间。程序集：它所在的程序集，不带 .dll。后两种需要日志有堆栈。",
+            "memberRules\nText starts with: the start of the log's text. Namespace: that of the code that logged, child namespaces included. Assembly: its assembly, without .dll. The last two need the log to have a stack trace.");
         public static readonly UiText RuleType = new UiText("类型", "Type");
-        public static readonly UiText RuleMatch = new UiText("匹配内容", "Match");
-        public static readonly UiText RuleMember = new UiText("成员", "Member");
+        public static readonly UiText RuleMatch = new UiText("匹配什么（区分大小写）", "Match (case-sensitive)");
+        public static readonly UiText RuleMember = new UiText("归到", "Member");
         public static readonly UiText RuleTextStart = new UiText("文字开头", "Text starts with");
         public static readonly UiText RuleNamespace = new UiText("命名空间", "Namespace");
         public static readonly UiText RuleAssembly = new UiText("程序集", "Assembly");
-        public static readonly UiText RuleDeletedMember = new UiText("[{0}] 已删除", "[{0}] deleted");
+        public static readonly UiText RuleTextStartHint = new UiText(
+            "填日志开头的几个字，例如 [UI]", "The first characters of the log, e.g. [UI]");
+        public static readonly UiText RuleNamespaceHint = new UiText("填命名空间，例如 Vendor.Lib", "A namespace, e.g. Vendor.Lib");
+        public static readonly UiText RuleAssemblyHint = new UiText(
+            "填程序集，例如 Vendor.Lib.Runtime", "An assembly, e.g. Vendor.Lib.Runtime");
+        public static readonly UiText DeletedMember = new UiText("已删除 ({0})", "deleted ({0})");
         public static readonly UiText RulesWithoutEffect = new UiText(
-            "标红的规则不生效：匹配内容为空，或成员已被删除。", "The rules in red have no effect: the text is empty, or the member was deleted.");
+            "标红的规则不生效：成员已被删除，或内容只有空格。",
+            "The rules in red have no effect: the member was deleted, or the text is only spaces.");
 
         public static readonly UiText LogFiles = new UiText("日志文件", "Log Files");
         public static readonly UiText WriteLogFiles = new UiText("写日志文件", "Write log files");
         public static readonly UiText TipWriteLogFiles = new UiText(
             "logOutput\n把日志写到本地文件（启动前设置，运行中改无效）。编辑器中写到项目的 Logs 文件夹，真机上的目录随平台。",
             "logOutput\nWrite logs to local files (set before the game starts). In the editor they go to the project's Logs folder; on a device the folder depends on the platform.");
-        public static readonly UiText StackTraceLogs = new UiText("堆栈：普通", "Stack traces: Logs");
-        public static readonly UiText TipStackTraceLogs = new UiText(
-            "enableLogStackTrace\n日志文件里普通日志带上堆栈。", "enableLogStackTrace\nInclude stack traces for Logs in the log file.");
-        public static readonly UiText StackTraceWarnings = new UiText("堆栈：警告", "Stack traces: Warnings");
-        public static readonly UiText TipStackTraceWarnings = new UiText(
-            "enableWarningStackTrace\n日志文件里警告带上堆栈。", "enableWarningStackTrace\nInclude stack traces for Warnings in the log file.");
-        public static readonly UiText StackTraceErrors = new UiText("堆栈：错误", "Stack traces: Errors");
-        public static readonly UiText TipStackTraceErrors = new UiText(
-            "enableErrorStackTrace\n日志文件里错误带上堆栈。", "enableErrorStackTrace\nInclude stack traces for Errors in the log file.");
+        public static readonly UiText StackTraces = new UiText("哪些日志带上堆栈", "Include stack traces for");
+        public static readonly UiText TipStackTraces = new UiText(
+            "enableLogStackTrace, enableWarningStackTrace, enableErrorStackTrace\n日志文件里，哪几种日志带上堆栈。",
+            "enableLogStackTrace, enableWarningStackTrace, enableErrorStackTrace\nWhich logs have their stack trace in the log file.");
+        public static readonly UiText StackTraceLogs = new UiText("普通", "Logs");
+        public static readonly UiText StackTraceWarnings = new UiText("警告", "Warnings");
+        public static readonly UiText StackTraceErrors = new UiText("错误", "Errors");
         public static readonly UiText RecordNonDebugx = new UiText("也写入不是 Debugx 打的日志", "Also write non-Debugx logs");
         public static readonly UiText TipRecordNonDebugx = new UiText(
             "recordAllNonDebugxLogs\n关闭时也会写入非 Debugx 的 Error、Exception 和 Assert。",
@@ -345,21 +378,30 @@ namespace DebugxLog.Editor
 
         // ---------- Preferences ----------
         public static readonly UiText Interface = new UiText("界面", "Interface");
-        public static readonly UiText ResetToDefault = new UiText("重置到默认值", "Reset to Default");
-        public static readonly UiText ResetToDefaultConfirm = new UiText(
-            "确认要重置到默认设置吗？", "Are you sure you want to reset to the default settings?");
         public static readonly UiText WhichMembersPrint = new UiText("打印哪些成员", "Which Members Print");
-        public static readonly UiText EnableAll = new UiText("全开", "Enable All");
-        public static readonly UiText DisableAll = new UiText("全关", "Disable All");
+        public static readonly UiText EnableAll = new UiText("全开", "All On");
+        public static readonly UiText DisableAll = new UiText("全关", "All Off");
         public static readonly UiText NoMembers = new UiText("没有配置任何成员。", "No members have been configured.");
-        public static readonly UiText MemberColumn = new UiText("成员", "Member");
-        public static readonly UiText MemberColumnTooltip = new UiText(
-            "此处仅能配置成员的默认开关与最低级别，详细成员配置在 Project Settings 中设置。",
-            "Only members' default switches and lowest levels are set here; the rest is in Project Settings.");
-        public static readonly UiText ResetMembers = new UiText("重置", "Reset");
-        public static readonly UiText ResetMembersTooltip = new UiText(
-            "重置到和目前项目设置中每个成员的“打印”与“最低级别”一致。",
-            "Reset to match each member's Print and Lowest level in Project Settings.");
+        public static readonly UiText DifferentFromProject = new UiText("{0} 项与项目不同", "{0} differ from project");
+        public static readonly UiText DifferentShort = new UiText("{0} 项不同", "{0} differ");
+        public static readonly UiText SameAsProject = new UiText("与项目一致", "Same as project");
+        public static readonly UiText ProjectValue = new UiText("项目：{0}", "Project: {0}");
+        public static readonly UiText ValueOn = new UiText("开", "on");
+        public static readonly UiText ValueOff = new UiText("关", "off");
+        public static readonly UiText ValueNone = new UiText("都不带", "none");
+        public static readonly UiText Prints = new UiText("打印", "prints");
+        public static readonly UiText PrintsNot = new UiText("不打印", "doesn't print");
+        public static readonly UiText Revert = new UiText("还原", "Revert");
+        public static readonly UiText RevertSwitchTooltip = new UiText(
+            "改成与项目相同的值。项目以后再改，这里不会跟着变。",
+            "Sets it to the project's value. It doesn't follow later changes of the project.");
+        public static readonly UiText RevertMemberTooltip = new UiText(
+            "删掉你给这个成员单独设的打印与最低级别，以后跟着项目走。",
+            "Removes your own Print and Lowest level for this member; from then on it follows the project.");
+        public static readonly UiText RevertAll = new UiText("全部还原", "Revert All");
+        public static readonly UiText RevertAllConfirm = new UiText(
+            "把你的设置还原成和项目一样？\n\n开关与日志文件：改成与项目相同的值，项目以后再改，不会跟着变。\n成员的打印与最低级别：删掉你自己的记录，以后跟着项目走。\n\n界面语言不变。",
+            "Make your settings the same as the project's?\n\nSwitches and log files: set to the project's values; they don't follow later changes of the project.\nPrint and Lowest level of the members: your own are removed; from then on they follow the project.\n\nThe language stays.");
 
         // ---------- Tools menu dialog 菜单对话框 ----------
         public static readonly UiText CreateAssetTitle = new UiText("创建 Debugx 项目配置资源", "Create DebugxProjectSettings Asset");
