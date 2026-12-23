@@ -32,6 +32,7 @@ public class SmokeTest : MonoBehaviour
         {
             if (type != LogType.Log && type != LogType.Warning && !message.Contains("SMOKE-"))
                 Problem("unexpected " + type + ": " + message);
+            if (message.Contains("SMOKE-below-level")) Problem("a log below its member's minimum level was printed");
         };
 #if DEBUG_X
         DebugxStaticData.RuntimeConsoleEnabled = true;
@@ -43,7 +44,9 @@ public class SmokeTest : MonoBehaviour
     {
         Debugx.Log(-1, "SMOKE-awake");
         Debugx.Log(-1, "SMOKE-log");
+        Debugx.Log(-2, "SMOKE-below-level"); // -2 starts at Warning, see SmokeBuilder. -2 的初始级别是 Warning，见 SmokeBuilder。
         Debugx.LogWarning(-2, "SMOKE-warning");
+        Debugx.SetMemberMinLevel(-2, DebugxLogLevel.Log); // for SMOKE-thread. 供 SMOKE-thread 使用。
         Debugx.LogError(-1, "SMOKE-error");
         Debugx.Log(-1, "SMOKE-context", this);
         var thread = new Thread(() => { Debugx.Log(-2, "SMOKE-thread"); });

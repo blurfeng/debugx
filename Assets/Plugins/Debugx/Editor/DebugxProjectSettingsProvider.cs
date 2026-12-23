@@ -216,8 +216,8 @@ namespace DebugxLog.Editor
                 if (GUILayout.Button(new GUIContent(
                         "Reset Members Part Config",
                         DebugxStaticData.IsChineseSimplified
-                            ? "重置成员设置，仅会重置部分成员的配置到默认值。（重置内容：EnableDefault,LogSignature,fadeAreaOpen）"
-                            : "Reset member settings; only some member configurations will be reset to default values.\n(Reset contents: EnableDefault, LogSignature, fadeAreaOpen)"),
+                            ? "重置成员设置，仅会重置部分成员的配置到默认值。（重置内容：EnableDefault,MinLevelDefault,LogSignature,fadeAreaOpen）"
+                            : "Reset member settings; only some member configurations will be reset to default values.\n(Reset contents: EnableDefault, MinLevelDefault, LogSignature, fadeAreaOpen)"),
                         GUILayout.Width(ButtonWidth3)))
                 {
                     if (ConfirmDialog(
@@ -249,6 +249,7 @@ namespace DebugxLog.Editor
                 }
 
                 EditorGUILayout.EndHorizontal();
+                EditorGUILayout.HelpBox(DebugxStaticDataEditor.MinLevelNote, MessageType.None);
 
                 // Default members.
                 // 默认成员。
@@ -430,10 +431,10 @@ namespace DebugxLog.Editor
                 DebugxStaticData.IsChineseSimplified
                     ? "把不是 Debugx 打印的日志（第三方插件、引擎、Debug.Log）在 Debugx Console 里归入成员，从上往下取第一条匹配的。区分大小写，修改只影响之后的日志。\n"
                       + "Text Start：日志文本的开头。Namespace：打印日志的代码的命名空间，含子命名空间。Assembly：所在的程序集，不带 .dll。后两种需要日志有堆栈。\n"
-                      + "只影响 Debugx Console 的显示与过滤，成员的打印开关和日志文件管不到这些日志。"
+                      + "只影响 Debugx Console 的显示与过滤，成员的打印开关、最低级别和日志文件管不到这些日志。"
                     : "Put logs not printed by Debugx (third-party plugins, the engine, Debug.Log) under a member in the Debugx Console; the first match from the top wins. Case-sensitive. Changes only affect later logs.\n"
                       + "Text Start: the start of the log's text. Namespace: the namespace of the code that logged, child namespaces included. Assembly: its assembly, without .dll. The last two need the log to have a stack trace.\n"
-                      + "This only affects display and filtering in the Debugx Console: the members' switches and the log file don't apply to these logs.",
+                      + "This only affects display and filtering in the Debugx Console: the members' switches, their minimum levels and the log file don't apply to these logs.",
                 MessageType.Info);
 
             if (_memberRules == null || _memberRules.serializedProperty.serializedObject.targetObject != SettingsAsset)
@@ -557,6 +558,14 @@ namespace DebugxLog.Editor
                     ? "是否开启，在运行时也可通过DebugxConsole动态改变开关。"
                     : "Whether to enable; the switch can also be dynamically changed via DebugxConsole at runtime.",
                 mInfo.enableDefault);
+
+            var minLevelNew = (DebugxLogLevel)EditorGUILayout.EnumPopup(
+                new GUIContent("Min Level Default", DebugxStaticDataEditor.MinLevelNote), mInfo.minLevelDefault);
+            if (minLevelNew != mInfo.minLevelDefault)
+            {
+                Undo.RecordObject(SettingsAsset, "DebugxSettingsProvider Min Level Set");
+                mInfo.minLevelDefault = minLevelNew;
+            }
 
             //signature. //签名。
             EditorGUI.BeginDisabledGroup(lockSignature);

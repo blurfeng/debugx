@@ -5,6 +5,11 @@ namespace DebugxLog.Editor
 {
     public static class DebugxStaticDataEditor
     {
+        // Shown on both settings pages. 两个设置页都显示。
+        internal static string MinLevelNote => DebugxStaticData.IsChineseSimplified
+            ? "最低级别：低于它的日志不打印，日志文件里也不会有，与 Debugx Console 里的显示过滤是两回事。Log 为全部打印，Warning 为只打印警告和错误，Error 为只打印错误。成员开关关闭时什么都不打印。"
+            : "Minimum level: logs below it are not printed and are not in the log file either, unlike the display filters of the Debugx Console. Log prints everything, Warning only warnings and errors, Error only errors. A member that is switched off prints nothing.";
+
         #region ProjectSettings
         // Stored per project through DebugxStaticData (these EditorPrefs keys used to be machine-wide, so toggling them in
         // one project changed every project); the old machine-wide value is the default until it is set here.

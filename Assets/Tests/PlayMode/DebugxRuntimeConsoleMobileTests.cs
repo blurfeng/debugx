@@ -320,6 +320,53 @@ namespace DebugxLog.Tests
             Assert.AreEqual(DisplayStyle.None, Get<VisualElement>("_sourcePopup").resolvedStyle.display, "its button is gone");
         }
 
+        // P3-6: the minimum level button of each member, on the narrowest panel. P3-6：最窄的面板上，每个成员的最低级别按钮。
+        [UnityTest]
+        public IEnumerator Portrait_SettingsPopup_FitsNameAndLevel_AndPressingChangesTheLevel()
+        {
+            const int longKey = 987662;
+            DebugxProjectSettings settings = DebugxProjectSettings.Instance;
+            DebugxMemberInfo[] members = settings.members;
+            settings.members = new[] { new DebugxMemberInfo(-1, "Normal"), new DebugxMemberInfo(longKey, "A member with a very long name indeed") };
+            Debugx.OnAwake();
+            try
+            {
+                yield return Open(247, 549, maximized: true);
+                Call("ToggleMore");
+                Call("SetSourcePopup", true);
+                yield return Settle();
+
+                VisualElement view = Get<VisualElement>("_sourcePopup").Q<ScrollView>().contentViewport;
+                foreach (int key in new[] { -1, longKey })
+                {
+                    var button = view.Q<Button>("min-level-" + key);
+                    Rect name = button.parent[1].worldBound, level = button.worldBound;
+                    Assert.LessOrEqual(level.xMax, view.worldBound.xMax + 0.5f, "the button must fit the popup");
+                    Assert.LessOrEqual(name.xMax, level.xMin + 0.5f, "the name must not run under the button");
+                    Assert.GreaterOrEqual(name.width, 100f, "enough of the name must stay");
+                    Vector2 widest = button.MeasureTextSize("Warn+", 0, VisualElement.MeasureMode.Undefined, 0, VisualElement.MeasureMode.Undefined);
+                    Assert.LessOrEqual(widest.x, button.contentRect.width + 0.5f, "the level must not be cut off");
+                }
+
+                var longButton = view.Q<Button>("min-level-" + longKey);
+                foreach (var expected in new[] { (DebugxLogLevel.Warning, "Warn+"), (DebugxLogLevel.Error, "Error"), (DebugxLogLevel.Log, "Log+") })
+                {
+                    using (var submit = NavigationSubmitEvent.GetPooled())
+                    {
+                        submit.target = longButton;
+                        longButton.SendEvent(submit);
+                    }
+                    Assert.AreEqual(expected, (Debugx.MemberMinLevel(longKey), longButton.text));
+                }
+                Assert.AreEqual(DebugxLogLevel.Log, Debugx.MemberMinLevel(-1));
+            }
+            finally
+            {
+                settings.members = members;
+                Debugx.OnAwake();
+            }
+        }
+
         [UnityTest]
         public IEnumerator Landscape_ShowsTheDetailOnlyForASelection()
         {

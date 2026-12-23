@@ -141,6 +141,25 @@
             <param name="key">The key of the member. 成员的Key。</param>
             <returns>True if enabled, otherwise false. 是否启用。</returns>
         </member>
+        <member name="M:DebugxLog.Debugx.SetMemberMinLevel(System.Int32,DebugxLog.DebugxLogLevel)">
+            <summary>
+            Set a member's minimum log level during game runtime: its logs below this level are not printed, so they are not in
+            the log file either. It only matters while the member is enabled. LogAdm and unregistered members are not affected.
+            在游戏运行时设置成员的最低日志级别：低于此级别的日志不打印，日志文件里也不会有。成员开关打开时才有意义。
+            LogAdm 与未注册成员不受影响。
+            </summary>
+            <param name="key">The key of the member to set. 成员的Key。</param>
+            <param name="level">The lowest level to print. A value outside the enum counts as the nearest one, so errors always
+            print. 要打印的最低级别。超出枚举范围的值按最近的一级算，因此错误总会打印。</param>
+        </member>
+        <member name="M:DebugxLog.Debugx.MemberMinLevel(System.Int32)">
+            <summary>
+            Get a member's minimum log level; see <see cref="M:DebugxLog.Debugx.SetMemberMinLevel(System.Int32,DebugxLog.DebugxLogLevel)"/>.
+            获取成员的最低日志级别，见 <see cref="M:DebugxLog.Debugx.SetMemberMinLevel(System.Int32,DebugxLog.DebugxLogLevel)"/>。
+            </summary>
+            <param name="key">The key of the member. 成员的Key。</param>
+            <returns>The minimum level; Log when there is no such member. 最低级别；没有这个成员时为 Log。</returns>
+        </member>
         <member name="M:DebugxLog.Debugx.SetServerCheck(System.Func{System.Boolean})">
             <summary>
             Sets the method to determine whether the current context is a server.
@@ -457,6 +476,32 @@
             显示网络标记，Server或者Client。此功能依赖项目，需要项目通过SetServerCheck方法来设置。
             </param>
         </member>
+        <member name="T:DebugxLog.DebugxLogLevel">
+            <summary>
+            A member's minimum log level: logs of this level and above are printed. The values rise with severity, which those
+            of UnityEngine.LogType don't, and 0 prints everything, which is what settings saved before this existed read as.
+            成员的最低日志级别：打印这一级及以上的日志。数值按严重程度递增（UnityEngine.LogType 不是），且 0 为全部打印：
+            没有这个字段的旧设置读出来就是 0。
+            </summary>
+        </member>
+        <member name="F:DebugxLog.DebugxLogLevel.Log">
+            <summary>
+            Print everything.
+            全部打印。
+            </summary>
+        </member>
+        <member name="F:DebugxLog.DebugxLogLevel.Warning">
+            <summary>
+            Print warnings and errors.
+            只打印警告和错误。
+            </summary>
+        </member>
+        <member name="F:DebugxLog.DebugxLogLevel.Error">
+            <summary>
+            Print errors only.
+            只打印错误。
+            </summary>
+        </member>
         <member name="T:DebugxLog.DebugxMemberInfo">
             <summary>
             Runtime member information.
@@ -467,6 +512,12 @@
             <summary>
             Whether enabled.
             是否开启。
+            </summary>
+        </member>
+        <member name="F:DebugxLog.DebugxMemberInfo.minLevelDefault">
+            <summary>
+            Minimum level at the start of a run; see <see cref="M:DebugxLog.Debugx.SetMemberMinLevel(System.Int32,DebugxLog.DebugxLogLevel)"/>.
+            运行开始时的最低级别，见 <see cref="M:DebugxLog.Debugx.SetMemberMinLevel(System.Int32,DebugxLog.DebugxLogLevel)"/>。
             </summary>
         </member>
         <member name="F:DebugxLog.DebugxMemberInfo.key">

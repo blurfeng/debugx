@@ -7,13 +7,13 @@ namespace DebugxLog.Console.Runtime
     /// <summary>
     /// Runtime Console — the runtime SOURCE switches (B8). Unlike the display filters (type / member / Debugx-only /
     /// search), these change the DLL's live logging state (<c>Debugx.enableLog</c> / <c>enableLogMember</c> /
-    /// <c>logThisKeyMemberOnly</c> / per-member <c>SetMemberEnable</c>) — i.e. whether logs are ACTUALLY produced and
+    /// <c>logThisKeyMemberOnly</c> / per-member <c>SetMemberEnable</c> and <c>SetMemberMinLevel</c>) — i.e. whether logs are ACTUALLY produced and
     /// written to file, not merely what the viewer shows. Kept in a separate popup with its own title so users don't
     /// confuse "filtered out of the view" with "not printed at all" (§6-B8). Members are listed from the configured
     /// member set (all of them), not just the ones seen in the buffer. Always usable — the runtime Console is always
     /// in Play, so there is no "edit mode disabled" state like the Editor Console has.
     /// 运行时 Console —— 运行时源头开关（B8）。不同于显示过滤（类型/成员/仅Debugx/搜索），这些改的是 DLL 的实时日志状态
-    /// （<c>Debugx.enableLog</c> / <c>enableLogMember</c> / <c>logThisKeyMemberOnly</c> / 逐成员 <c>SetMemberEnable</c>）——
+    /// （<c>Debugx.enableLog</c> / <c>enableLogMember</c> / <c>logThisKeyMemberOnly</c> / 逐成员 <c>SetMemberEnable</c> 与 <c>SetMemberMinLevel</c>）——
     /// 即日志是否“真的产生并写文件”，而非查看器显示什么。放在带独立标题的单独弹层里，避免用户混淆“被过滤出视图”与“根本没打印”
     /// （§6-B8）。成员来自配置成员全集（全部），而非仅缓冲里出现过的。始终可用——运行时 Console 永远在 Play，故没有 Editor 版
     /// 那种“编辑期置灰”的状态。
@@ -68,7 +68,7 @@ namespace DebugxLog.Console.Runtime
             // Make the semantic distinction explicit (§6-B8): the switches below change real printing, not the view filter
             // (the sections at the bottom are the exception: Buffer is a view/storage setting, Log Files only shows a path).
             // 明示语义区分（§6-B8）：下面的开关改的是真实打印，不是视图过滤（底部两项例外：Buffer 是视图/存储设置，Log Files 只显示路径）。
-            var note = new Label("Switches below change real printing, not the view.");
+            var note = new Label("Switches and levels below change real printing, not the view: what they drop isn't in the log file either.");
             note.style.color = DebugxRuntimeConsoleStyle.TimestampColor;
             note.style.fontSize = DebugxRuntimeConsoleStyle.FontSizeSmall;
             note.style.whiteSpace = WhiteSpace.Normal;
@@ -153,8 +153,10 @@ namespace DebugxLog.Console.Runtime
                     if (m == null) continue;
                     int key = m.key;
                     string sig = string.IsNullOrEmpty(m.signature) ? "Member" : m.signature;
-                    _sourceListContainer.Add(BuildSourceToggle($"[{key}] {sig}", Debugx.MemberIsEnable(key),
-                        v => Debugx.SetMemberEnable(key, v)));
+                    VisualElement row = BuildSourceToggle($"[{key}] {sig}", Debugx.MemberIsEnable(key),
+                        v => Debugx.SetMemberEnable(key, v));
+                    AddMinLevelButton(row, key);
+                    _sourceListContainer.Add(row);
                 }
             }
 
@@ -201,6 +203,35 @@ namespace DebugxLog.Console.Runtime
 
             AddLogFilesSection();
         }
+
+        // The member's minimum level at the right end of its row; a press goes to the next one. A long name is cut off rather
+        // than pushing the button out of a narrow popup.
+        // 成员行右端的最低级别，点一下换到下一级。名字太长时截断名字，不把按钮挤出窄弹层。
+        private static void AddMinLevelButton(VisualElement row, int key)
+        {
+            row[0].style.flexShrink = 0; // the checkbox. 勾选框。
+            VisualElement label = row[1];
+            label.style.flexGrow = 1;
+            label.style.flexShrink = 1;
+            label.style.overflow = Overflow.Hidden;
+            label.style.textOverflow = TextOverflow.Ellipsis;
+            label.style.whiteSpace = WhiteSpace.NoWrap;
+
+            var button = new Button { name = "min-level-" + key, text = MinLevelText(Debugx.MemberMinLevel(key)) };
+            button.clicked += () =>
+            {
+                Debugx.SetMemberMinLevel(key, (DebugxLogLevel)(((int)Debugx.MemberMinLevel(key) + 1) % 3));
+                button.text = MinLevelText(Debugx.MemberMinLevel(key));
+            };
+            StyleToolbarButton(button);
+            button.style.width = 54;
+            button.style.flexShrink = 0;
+            row.Add(button);
+        }
+
+        // "+" = and above. "+" 表示及以上。
+        private static string MinLevelText(DebugxLogLevel level) =>
+            level == DebugxLogLevel.Log ? "Log+" : level == DebugxLogLevel.Warning ? "Warn+" : "Error";
 
         // Where the log files are, with a button that copies the path. The path is shown only while a file is being written:
         // LogOutput.DirectoryPath has a value even when file output is off.

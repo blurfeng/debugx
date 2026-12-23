@@ -41,6 +41,39 @@ namespace DebugxLog.Tests
 #endif
         }
 
+        // P3-6: an edit on a settings page during Play re-applies the settings; levels set at runtime stay, like the switches.
+        // P3-6：Play 中在设置页改动会重新应用设置；运行时设过的级别与开关一样保留。
+        [Test]
+        public void ReapplyingSettings_KeepsRuntimeLevels()
+        {
+            const int kept = 987660, added = 987661;
+            DebugxProjectSettings settings = DebugxProjectSettings.Instance;
+            var asset = ScriptableObject.CreateInstance<DebugxProjectSettingsAsset>();
+            try
+            {
+                asset.customMemberAssets = new[] { new DebugxMemberInfoAsset(kept) };
+                asset.ApplyTo(settings);
+                Assert.AreEqual(DebugxLogLevel.Log, Debugx.MemberMinLevel(kept));
+                Debugx.SetMemberMinLevel(kept, DebugxLogLevel.Warning);
+                Debugx.SetMemberEnable(kept, false);
+
+                asset.customMemberAssets = new[]
+                {
+                    new DebugxMemberInfoAsset(kept) { minLevelDefault = DebugxLogLevel.Error },
+                    new DebugxMemberInfoAsset(added) { minLevelDefault = DebugxLogLevel.Error },
+                };
+                asset.ApplyTo(settings);
+                Assert.AreEqual(DebugxLogLevel.Warning, Debugx.MemberMinLevel(kept));
+                Assert.IsFalse(Debugx.MemberIsEnable(kept));
+                Assert.AreEqual(DebugxLogLevel.Error, Debugx.MemberMinLevel(added), "a new member starts from its default");
+            }
+            finally
+            {
+                Object.DestroyImmediate(asset);
+                DebugxProjectSettingsAsset.Instance.ApplyTo(settings);
+            }
+        }
+
         [UnityTest]
         public IEnumerator SubclassInScene_GetsCreateCalled()
         {

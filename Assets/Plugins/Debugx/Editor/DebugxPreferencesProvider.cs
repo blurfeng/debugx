@@ -12,6 +12,7 @@ namespace DebugxLog.Editor
         private static DebugxProjectSettings Settings => DebugxProjectSettings.Instance;
         private static DebugxProjectSettingsAsset SettingsAsset => DebugxProjectSettingsAsset.Instance;
         private static Dictionary<int, bool> MemberEnableDefaultDic => DebugxStaticData.MemberEnableDefaultDicPrefs;
+        private static Dictionary<int, DebugxLogLevel> MemberMinLevelDefaultDic => DebugxStaticData.MemberMinLevelDefaultDicPrefs;
         private static FadeArea _faMemberEnableSetting;
         private static bool _isInitGUI;
         private static ReorderableList _membersList;
@@ -121,7 +122,7 @@ namespace DebugxLog.Editor
                     if (GUILayout.Button("Disable All")) SetMemberEnableDefaultDicAll(false);
                     EditorGUILayout.EndHorizontal();
 
-                    EditorGUILayout.Space();
+                    EditorGUILayout.HelpBox(DebugxStaticDataEditor.MinLevelNote, MessageType.None);
 
                     _membersList.DoLayoutList();
                 }
@@ -184,14 +185,14 @@ namespace DebugxLog.Editor
             GUI.Label(titleRect, new GUIContent(
                 "Members Enable",
                 DebugxStaticData.IsChineseSimplified
-                    ? "此处仅能配置成员的默认开关，详细成员配置在 Project Settings 中设置。在重置到默认状态时，成员开关将恢复到成员配置中的 Enable Default 的值。"
-                    : "Only the default switches for members can be configured here; detailed member configurations are set in Project Settings. When resetting to default, member switches will revert to the \"Enable Default\" values in the member configurations."));
+                    ? "此处仅能配置成员的默认开关与最低级别，详细成员配置在 Project Settings 中设置。在重置到默认状态时，将恢复到成员配置中的 Enable Default 与 Min Level Default 的值。"
+                    : "Only the default switches and minimum levels of members can be configured here; detailed member configurations are set in Project Settings. When resetting to default, they will revert to the \"Enable Default\" and \"Min Level Default\" values in the member configurations."));
 
             EditorGUI.BeginDisabledGroup(!DebugxStaticData.CanResetPreferencesMembers);
             if (GUI.Button(buttonRect, new GUIContent("Reset",
                     DebugxStaticData.IsChineseSimplified
-                        ? "重置到和目前成员配置中的 Enable Default 值一致。"
-                        : "Reset to match the current member configurations' Enable Default values.")))
+                        ? "重置到和目前成员配置中的 Enable Default 与 Min Level Default 值一致。"
+                        : "Reset to match the current member configurations' Enable Default and Min Level Default values.")))
             {
                 // Remove focus. 移除焦点。
                 GUI.FocusControl("");
@@ -208,6 +209,7 @@ namespace DebugxLog.Editor
             if (index >= Settings.members.Length) return;
 
             const float idWidth = 90f;
+            const float levelWidth = 80f;
             const float enableWidth = 30f;
             const float interval = 5f;
 
@@ -225,11 +227,27 @@ namespace DebugxLog.Editor
 
             Rect signatureRect = rect;
             signatureRect.x += idWidth + interval;
-            signatureRect.width = rect.width - idWidth - interval - enableWidth - interval;
+            signatureRect.width = rect.width - idWidth - interval - levelWidth - interval - enableWidth - interval;
             GUI.Label(signatureRect, $"{(string.IsNullOrEmpty(info.signature) ? "Member" : info.signature)}");
 
+            Rect levelRect = rect;
+            levelRect.x = signatureRect.xMax + interval;
+            levelRect.y += 2f; // popups are drawn at the top of their rect, labels and toggles in the middle. 下拉框画在区域顶部，文字与勾选框居中。
+            levelRect.width = levelWidth;
+
+            DebugxLogLevel level = MemberMinLevelDefaultDic.TryGetValue(info.key, out DebugxLogLevel own) ? own : info.minLevelDefault;
+            var newLevel = (DebugxLogLevel)EditorGUI.EnumPopup(levelRect, level);
+            if (newLevel != level)
+            {
+                MemberMinLevelDefaultDic[info.key] = newLevel;
+
+                DebugxStaticData.SaveMemberMinLevelDefaultDicPrefs();
+                DebugxStaticData.CanResetPreferencesMembers = true;
+                Apply();
+            }
+
             Rect enableRect = rect;
-            enableRect.x = signatureRect.x + signatureRect.width + interval;
+            enableRect.x = levelRect.xMax + interval;
             enableRect.width = enableWidth;
 
             bool newEnable = EditorGUI.Toggle(enableRect, enable);

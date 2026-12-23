@@ -19,6 +19,12 @@ public static class SmokeBuilder
         bool il2cpp = string.Equals(Arg("-smokeBackend"), "IL2CPP", StringComparison.OrdinalIgnoreCase);
         PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, il2cpp ? ScriptingImplementation.IL2CPP : ScriptingImplementation.Mono2x);
 
+        // SmokeTest checks that the player uses this level of Master (-2). SmokeTest 检查包里用的是 Master（-2）的这个级别。
+        var settings = DebugxLog.DebugxProjectSettingsAsset.Instance;
+        settings.defaultMemberAssets[Array.FindIndex(settings.defaultMemberAssets, m => m.key == -2)].minLevelDefault = DebugxLog.DebugxLogLevel.Warning;
+        EditorUtility.SetDirty(settings);
+        AssetDatabase.SaveAssets();
+
         var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene);
         new GameObject("Smoke").AddComponent<SmokeTest>();
 #if !DEBUG_X

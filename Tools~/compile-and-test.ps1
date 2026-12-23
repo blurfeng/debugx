@@ -247,6 +247,7 @@ function Test-Player($run, $result, $lines) {
     foreach ($mark in 'awake', 'log', 'warning', 'error', 'context', 'thread') {
         if ($text -notmatch "SMOKE-$mark\b") { $result.Problems += "日志文件里缺少 SMOKE-$mark" }
     }
+    if ($text -match 'SMOKE-below-level') { $result.Problems += '低于最低级别的日志写进了日志文件' }
 }
 
 function Complete-Step($run, $timedOut) {

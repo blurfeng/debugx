@@ -13,6 +13,9 @@ namespace DebugxLog
         [Tooltip("是否开启")]
         public bool enableDefault;
 
+        [Tooltip("最低日志级别，低于它的日志不打印")]
+        public DebugxLogLevel minLevelDefault;
+
         [Tooltip("使用者签名")]
         public string signature;
 
@@ -31,6 +34,7 @@ namespace DebugxLog
         public DebugxMemberInfoAsset(int key)
         {
             enableDefault = true;
+            minLevelDefault = DebugxLogLevel.Log;
             signature = $"Member {key}";
             logSignature = true;
             this.key = key;
@@ -44,6 +48,7 @@ namespace DebugxLog
         public void ResetToDefaultPart()
         {
             enableDefault = true;
+            minLevelDefault = DebugxLogLevel.Log;
             logSignature = true;
         }
 
@@ -53,6 +58,7 @@ namespace DebugxLog
             {
                 key = key,
                 enableDefault = enableDefault,
+                minLevelDefault = minLevelDefault,
                 signature = signature,
                 logSignature = logSignature,
                 header = header,
@@ -66,6 +72,10 @@ namespace DebugxLog
             if (Application.isEditor && DebugxStaticData.MemberEnableDefaultDicPrefs.ContainsKey(key))
             {
                 info.enableDefault = DebugxStaticData.MemberEnableDefaultDicPrefs[key];
+            }
+            if (Application.isEditor && DebugxStaticData.MemberMinLevelDefaultDicPrefs.TryGetValue(key, out DebugxLogLevel level))
+            {
+                info.minLevelDefault = level;
             }
 
             return info;

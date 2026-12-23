@@ -135,6 +135,7 @@
 // 7.DebugxRawLog 新增 Context（该日志的 context 物体引用，没有时为 null）与带该参数的构造函数，原有两个构造函数保留。
 // 8.修复两个游戏实例共用日志目录时，后启动的实例追加写入同一个 DebugxLog.log，日志被先启动的实例覆盖。现在 DebugxLog.log 无法存档或新建时，另写一个带时间戳的文件，并打一条 Warning 写明文件名。几个实例同时启动或退出、抢同一个带时间戳的文件名时，换下一个名字，不再报错。
 // 9.修复在 MonoBehaviour 的构造函数或字段初始化器里打的日志进不了日志文件，还会在下一行前留下残缺文字、使之后的日志订阅者收不到这条：此时不能读取 Time.frameCount，帧号改写 "-"。
+// 10.新增成员的最低日志级别：枚举 DebugxLogLevel、DebugxMemberInfo.minLevelDefault、Debugx.SetMemberMinLevel 与 Debugx.MemberMinLevel。低于该级别的成员日志不打印；先看成员开关，再看级别。LogAdm 与未注册成员不受影响。
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 #endregion
@@ -171,11 +172,12 @@ namespace DebugxLog
         private static readonly object _logSbLocker = new object();
 
         private static readonly Dictionary<int, bool> _memberEnables = new Dictionary<int, bool>();
-        // Guards _memberEnables: logs can be produced (and MemberIsEnable read) on background threads while the main
-        // thread mutates the map via OnAwake / SetMemberEnable / ResetToDefault. Dictionary is not thread-safe, so a
-        // concurrent read during a resize/clear could throw or read a torn value.
-        // 保护 _memberEnables：后台线程可能在产生日志（读 MemberIsEnable）的同时，主线程经 OnAwake / SetMemberEnable /
-        // ResetToDefault 修改此表。Dictionary 非线程安全，并发读遇到扩容/清空可能抛异常或读到撕裂值。
+        private static readonly Dictionary<int, DebugxLogLevel> _memberMinLevels = new Dictionary<int, DebugxLogLevel>();
+        // Guards _memberEnables and _memberMinLevels: logs can be produced (and MemberIsEnable read) on background threads
+        // while the main thread mutates the maps via OnAwake / SetMemberEnable / ResetToDefault. Dictionary is not
+        // thread-safe, so a concurrent read during a resize/clear could throw or read a torn value.
+        // 保护 _memberEnables 与 _memberMinLevels：后台线程可能在产生日志（读 MemberIsEnable）的同时，主线程经 OnAwake /
+        // SetMemberEnable / ResetToDefault 修改这两张表。Dictionary 非线程安全，并发读遇到扩容/清空可能抛异常或读到撕裂值。
         private static readonly object _memberEnablesLocker = new object();
 
         // "Not found" warnings already printed this run. Each distinct message is reported once, so a missing member
@@ -267,6 +269,7 @@ namespace DebugxLog
 
                         // 配置数据异常出现重复 key 时，后值覆盖前值，避免抛出重复 key 异常。
                         _memberEnables[info.key] = info.enableDefault;
+                        _memberMinLevels[info.key] = info.minLevelDefault;
                     }
                 }
             }
@@ -302,6 +305,7 @@ namespace DebugxLog
             lock (_memberEnablesLocker)
             {
                 _memberEnables.Clear();
+                _memberMinLevels.Clear();
             }
         }
 
@@ -370,6 +374,72 @@ namespace DebugxLog
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// Set a member's minimum log level during game runtime: its logs below this level are not printed, so they are not in
+        /// the log file either. It only matters while the member is enabled. LogAdm and unregistered members are not affected.
+        /// 在游戏运行时设置成员的最低日志级别：低于此级别的日志不打印，日志文件里也不会有。成员开关打开时才有意义。
+        /// LogAdm 与未注册成员不受影响。
+        /// </summary>
+        /// <param name="key">The key of the member to set. 成员的Key。</param>
+        /// <param name="level">The lowest level to print. A value outside the enum counts as the nearest one, so errors always
+        /// print. 要打印的最低级别。超出枚举范围的值按最近的一级算，因此错误总会打印。</param>
+        [Conditional("DEBUG_X")]
+        public static void SetMemberMinLevel(int key, DebugxLogLevel level)
+        {
+            bool uninitialized;
+            lock (_memberEnablesLocker)
+            {
+                if (_memberMinLevels.ContainsKey(key))
+                {
+                    _memberMinLevels[key] = level;
+                    return;
+                }
+                uninitialized = _memberMinLevels.Count == 0;
+            }
+
+            // Outside the lock, as in SetMemberEnable. 与 SetMemberEnable 一样在锁外告警。
+            if (uninitialized)
+                LogAdmWarning("Debugx.SetMemberMinLevel: 运行时成员级别尚未初始化，设置被忽略。请在游戏运行时（OnAwake 之后）调用。 Member levels are not initialized yet; call at runtime after OnAwake.");
+            else
+                LogAdmWarning($"Debugx.SetMemberMinLevel: cant find memberInfo by key:{key}. 无法找到Key为{key}的成员信息。");
+        }
+
+        /// <summary>
+        /// Get a member's minimum log level; see <see cref="SetMemberMinLevel"/>.
+        /// 获取成员的最低日志级别，见 <see cref="SetMemberMinLevel"/>。
+        /// </summary>
+        /// <param name="key">The key of the member. 成员的Key。</param>
+        /// <returns>The minimum level; Log when there is no such member. 最低级别；没有这个成员时为 Log。</returns>
+        public static DebugxLogLevel MemberMinLevel(int key)
+        {
+            DebugxLogLevel level;
+            bool initialized;
+            lock (_memberEnablesLocker)
+            {
+                initialized = _memberMinLevels.Count > 0;
+                _memberMinLevels.TryGetValue(key, out level);
+            }
+
+            if (!initialized && GetMemberInfo(key, out DebugxMemberInfo info)) level = info.minLevelDefault;
+
+            // Any int can get in here, from a cast or a hand-edited settings asset. Clamped where it is read, once for all
+            // sources; unclamped, a value above Error would silently drop errors too.
+            // 强制转换或手改设置资源都可能带来任意整数。在读取处统一收进范围；不收的话，大于 Error 的值会把错误也悄悄丢掉。
+            if (level < DebugxLogLevel.Log) return DebugxLogLevel.Log;
+            return level > DebugxLogLevel.Error ? DebugxLogLevel.Error : level;
+        }
+
+        // The switch first, then the level. 先看开关，再看级别。
+        private static bool MemberPrints(int key, LogType type)
+        {
+            if (!MemberIsEnable(key)) return false;
+
+            DebugxLogLevel level = type == LogType.Log ? DebugxLogLevel.Log
+                : type == LogType.Warning ? DebugxLogLevel.Warning
+                : DebugxLogLevel.Error;
+            return level >= MemberMinLevel(key);
         }
 
         /// <summary>
@@ -767,9 +837,9 @@ namespace DebugxLog
         {
             if (GetMemberInfo(key, out DebugxMemberInfo memberInfo))
             {
-                // This member is not enabled.
-                // 此成员未开启。
-                if (!MemberIsEnable(key)) return;
+                // This member is not enabled, or the log is below its minimum level.
+                // 此成员未开启，或日志低于它的最低级别。
+                if (!MemberPrints(key, type)) return;
             }
             else
             {
@@ -791,9 +861,9 @@ namespace DebugxLog
             if (GetMemberInfo(signature, out DebugxMemberInfo memberInfo))
             {
                 key = memberInfo.key;
-                // This member is not enabled.
-                // 此成员未开启。
-                if (!MemberIsEnable(key)) return;
+                // This member is not enabled, or the log is below its minimum level.
+                // 此成员未开启，或日志低于它的最低级别。
+                if (!MemberPrints(key, type)) return;
             }
             else
             {

@@ -157,6 +157,7 @@ Debugx 的配置分为两处：`ProjectSettings`（影响整个项目）和 `Pre
 - `Color`：日志颜色，便于在控制台中快速区分。
 - `Header`：可选的日志前缀标签。
 - `EnableDefault`：该成员日志的默认开关。
+- `MinLevelDefault`：该成员的默认**最低日志级别**，低于它的日志不打印，日志文件里也不会有。`Log`（默认）为全部打印，`Warning` 为只打印警告和错误，`Error` 为只打印错误。先看成员开关：开关关闭时什么都不打印。它与 Debugx Console 里的 `Log / Warning / Error` 显示过滤是两回事，后者只是不显示。由[成员规则](#成员规则-member-rules)归入成员的日志不是 Debugx 打的，不受它影响。
 
 ![](Documents/cfg_member_1.png)
 
@@ -174,7 +175,7 @@ Debugx 的配置分为两处：`ProjectSettings`（影响整个项目）和 `Pre
 - IL2CPP 包里，协程、`async` 方法和 lambda 打印的日志查不出程序集，请用 `Namespace`。
 - 标红的规则不生效：匹配内容为空，或成员已被删除。
 - 修改规则只影响之后的日志。日志的文字不变，编译消息不参与归类。
-- **只影响 Debugx Console 里的显示与过滤**：成员的打印开关和日志文件管不到这些日志。
+- **只影响 Debugx Console 里的显示与过滤**：成员的打印开关、最低级别和日志文件管不到这些日志。
 
 #### 日志输出 LogOutput
 日志输出功能会在项目开始运行时启动记录，在项目停止运行时结束记录并输出到本地文件。主要选项：
@@ -197,7 +198,7 @@ Debugx 的配置分为两处：`ProjectSettings`（影响整个项目）和 `Pre
 
 ### Preferences 用户偏好设置
 通过 `Editor -> Preferences -> Debugx` 打开用户偏好设置界面。  
-用户偏好设置**仅影响你的本地项目环境**，不会影响其他开发者，也不会影响发布版本。它主要用于不同开发者在本地按个人需求配置——每个人通常只启用自己的调试成员开关，以避免被他人的调试输出干扰。  
+用户偏好设置**仅影响你的本地项目环境**，不会影响其他开发者，也不会影响发布版本。它主要用于不同开发者在本地按个人需求配置——每个人通常只启用自己的调试成员开关，或把别人的最低级别调高（成员列表里的下拉框），以避免被他人的调试输出干扰。  
 ![](Documents/cfg_preferences_1.png)
 
 > [!NOTE]
@@ -236,6 +237,7 @@ Debugx 内置了几个固定的预设成员，它们的 Key 已保留，请勿�
 ### 运行时开关
 运行时可以通过代码动态控制打印：
 - `Debugx.SetMemberEnable(int key, bool enable)`：开关某个成员的日志（也可通过 `DebugxManager.Instance.SetMemberEnable(...)`）。Key 可以用生成的常量，如 `Debugx.SetMemberEnable(DebugxLogger.Keys.Blur, false)`。
+- `Debugx.SetMemberMinLevel(int key, DebugxLogLevel level)`：设置某个成员的最低日志级别，如 `Debugx.SetMemberMinLevel(DebugxLogger.Keys.Blur, DebugxLogLevel.Warning)`；`Debugx.MemberMinLevel(int key)` 取当前级别。
 - `Debugx.enableLog` / `Debugx.enableLogMember`：日志总开关 / 成员日志总开关。
 - `Debugx.logThisKeyMemberOnly`：设为某个 Key 后，仅打印该 Key 成员的日志（`0` 表示关闭该过滤）。
 
@@ -297,7 +299,7 @@ Debugx 内置了几个固定的预设成员，它们的 Key 已保留，请勿�
 点击工具栏 **Editor（编辑器）** 展开。此面板把从工具栏收拢的视图选项与旧控制面板的运行时 / 测试开关集中到一处，便于在编辑器里边跑边调：
 - **视图选项**（始终可用）：`仅Debugx`（只显示 Debugx 打印的日志，以及由[成员规则](#成员规则-member-rules)归入成员的日志，隐藏 Uncategorized）、`显示时间戳`（每行时间列）、`显示帧号`（默认关；在时间后面显示打出日志时的帧号，后台线程、`MonoBehaviour` 构造函数与字段初始化器、真机日志、从原生 Console 补进来的日志（如编译消息）显示 `-`）、`每行行数`（1 ~ 5，默认 1）、`堆栈：仅脚本`（详情堆栈仅显示业务脚本帧，隐藏引擎与插件内部帧）。
 - **启用游戏内 Console**：是否在下次进入 Play 时自建[游戏内运行时叠层](#游戏内运行时叠层)（默认关闭，仅影响**编辑器 Play 模式**；真机需在代码中启用，详见该节）。
-- **运行时开关**（仅 Play 模式可用）：`EnableLog`（日志总开关）、`EnableLogMember`（成员日志总开关）、`仅打印此 Key`（仅打印指定 Key 成员，`0` 为关闭）。这些会实时改写 `Debugx` 的运行时状态。（逐成员开关请在 `Preferences -> Debugx` 或游戏代码中设置。）
+- **运行时开关**（仅 Play 模式可用）：`EnableLog`（日志总开关）、`EnableLogMember`（成员日志总开关）、`仅打印此 Key`（仅打印指定 Key 成员，`0` 为关闭）。这些会实时改写 `Debugx` 的运行时状态。（逐成员开关与最低级别请在 `Preferences -> Debugx` 或游戏代码中设置。）
 - **测试开关**：`Awake 测试打印` / `Start 测试打印` / `Update 测试打印`，用于快速确认 Debugx 是否正常工作。
 - **打开日志文件夹**：打开日志文件所在的目录（工程根目录下的 `Logs`）。
 - **界面语言**：中 / EN 切换。
@@ -326,7 +328,7 @@ Debugx 内置了几个固定的预设成员，它们的 Key 已保留，请勿�
 > [!NOTE]
 > 反引号键与三指手势在旧版 **Input Manager** 与新 **Input System** 下都可用。若项目只启用了新 Input System，场景里需要有一个 `EventSystem`（带 Input System UI Input Module），否则叠层上的按钮收不到点击。
 
-叠层功能与编辑器版基本一致（触屏适配）：`Clear`、`Copy`、`Collapse`、`Debugx Only`、`Members` 成员过滤、`Time` 时间戳、`Net` 网络标记（All / Server / Client 循环）、`Log / Warning / Error` 类型过滤与计数，以及搜索（命中处高亮；搜索框右侧的 `.*`、`Aa`、`Stack` 分别开关正则、区分大小写、搜索堆栈）。列表支持**多选复制**（对齐编辑器版）：桌面端 `Ctrl+点击` 切换选中、`Shift+点击` 范围选中，`Ctrl/Cmd+C` 复制选中项（含堆栈，加 `Shift` 仅复制消息），点击空白处取消选中，此时 `Copy` 复制最新的 200 行（行数更多时，按钮上会短暂显示实际复制了几行）；触屏仍为单击选中单行。工具栏控件已改用图标呈现，观感与编辑器版一致。`Clear` 需要按住 1 秒才会清空（防误触）。此外 **Settings** 弹层提供运行时开关（`EnableLog` / `EnableLogMember` / `Only Key` 及各成员开关，直接改写真实打印行为）和缓冲容量设置。选中某条日志可在下方查看消息与堆栈文本（运行时不支持源码跳转）。  
+叠层功能与编辑器版基本一致（触屏适配）：`Clear`、`Copy`、`Collapse`、`Debugx Only`、`Members` 成员过滤、`Time` 时间戳、`Net` 网络标记（All / Server / Client 循环）、`Log / Warning / Error` 类型过滤与计数，以及搜索（命中处高亮；搜索框右侧的 `.*`、`Aa`、`Stack` 分别开关正则、区分大小写、搜索堆栈）。列表支持**多选复制**（对齐编辑器版）：桌面端 `Ctrl+点击` 切换选中、`Shift+点击` 范围选中，`Ctrl/Cmd+C` 复制选中项（含堆栈，加 `Shift` 仅复制消息），点击空白处取消选中，此时 `Copy` 复制最新的 200 行（行数更多时，按钮上会短暂显示实际复制了几行）；触屏仍为单击选中单行。工具栏控件已改用图标呈现，观感与编辑器版一致。`Clear` 需要按住 1 秒才会清空（防误触）。此外 **Settings** 弹层提供运行时开关（`EnableLog` / `EnableLogMember` / `Only Key`、各成员开关，以及每个成员右侧的最低级别按钮 `Log+` / `Warn+` / `Error`，直接改写真实打印行为）和缓冲容量设置。选中某条日志可在下方查看消息与堆栈文本（运行时不支持源码跳转）。  
 ![](Documents/console_ingame_1.png)
 
 **手机与小屏幕**

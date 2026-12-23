@@ -153,19 +153,19 @@ namespace DebugxLog
             if (settings == null) return;
 
             // Re-applying during Play (an edit on the settings / preferences page) must keep the runtime switches set from
-            // the Console panel or with SetMemberEnable; they are captured here and restored after OnAwake below. A first
-            // load has no members yet, so it starts from the defaults as before.
-            // Play 期间重新应用设置（在设置页/偏好页修改）时，必须保留通过 Console 面板或 SetMemberEnable 设置的运行时开关；
-            // 在此记下，并在下方 OnAwake 之后恢复。首次加载时尚无成员，照旧从默认值开始。
+            // the Console panel or with SetMemberEnable / SetMemberMinLevel; they are captured here and restored after OnAwake
+            // below. A first load has no members yet, so it starts from the defaults as before.
+            // Play 期间重新应用设置（在设置页/偏好页修改）时，必须保留通过 Console 面板或 SetMemberEnable / SetMemberMinLevel 设置的
+            // 运行时开关与级别；在此记下，并在下方 OnAwake 之后恢复。首次加载时尚无成员，照旧从默认值开始。
             bool keepRuntimeSwitches = Application.isPlaying && settings.members != null;
             bool runtimeEnableLog = Debugx.enableLog;
             bool runtimeEnableLogMember = Debugx.enableLogMember;
             int runtimeOnlyKey = Debugx.logThisKeyMemberOnly;
-            var runtimeMemberEnables = new Dictionary<int, bool>();
+            var runtimeMembers = new Dictionary<int, (bool Enable, DebugxLogLevel MinLevel)>();
             if (keepRuntimeSwitches)
             {
                 foreach (DebugxMemberInfo member in settings.members)
-                    if (member != null) runtimeMemberEnables[member.key] = Debugx.MemberIsEnable(member.key);
+                    if (member != null) runtimeMembers[member.key] = (Debugx.MemberIsEnable(member.key), Debugx.MemberMinLevel(member.key));
             }
 
             if (Application.isEditor)
@@ -235,8 +235,12 @@ namespace DebugxLog
                 Debugx.logThisKeyMemberOnly = runtimeOnlyKey;
                 // Members added meanwhile keep their defaults; members that were removed are skipped.
                 // 期间新增的成员保持其默认值；已移除的成员跳过。
-                foreach (KeyValuePair<int, bool> pair in runtimeMemberEnables)
-                    if (Debugx.ContainsMemberKey(pair.Key)) Debugx.SetMemberEnable(pair.Key, pair.Value);
+                foreach (KeyValuePair<int, (bool Enable, DebugxLogLevel MinLevel)> pair in runtimeMembers)
+                {
+                    if (!Debugx.ContainsMemberKey(pair.Key)) continue;
+                    Debugx.SetMemberEnable(pair.Key, pair.Value.Enable);
+                    Debugx.SetMemberMinLevel(pair.Key, pair.Value.MinLevel);
+                }
             }
 
             OnApplyTo?.Invoke();

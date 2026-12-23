@@ -3,6 +3,33 @@
 namespace DebugxLog
 {
     /// <summary>
+    /// A member's minimum log level: logs of this level and above are printed. The values rise with severity, which those
+    /// of UnityEngine.LogType don't, and 0 prints everything, which is what settings saved before this existed read as.
+    /// 成员的最低日志级别：打印这一级及以上的日志。数值按严重程度递增（UnityEngine.LogType 不是），且 0 为全部打印：
+    /// 没有这个字段的旧设置读出来就是 0。
+    /// </summary>
+    public enum DebugxLogLevel
+    {
+        /// <summary>
+        /// Print everything.
+        /// 全部打印。
+        /// </summary>
+        Log = 0,
+
+        /// <summary>
+        /// Print warnings and errors.
+        /// 只打印警告和错误。
+        /// </summary>
+        Warning = 1,
+
+        /// <summary>
+        /// Print errors only.
+        /// 只打印错误。
+        /// </summary>
+        Error = 2,
+    }
+
+    /// <summary>
     /// Runtime member information.
     /// 运行时成员信息。
     /// </summary>
@@ -13,6 +40,12 @@ namespace DebugxLog
         /// 是否开启。
         /// </summary>
         public bool enableDefault;
+
+        /// <summary>
+        /// Minimum level at the start of a run; see <see cref="Debugx.SetMemberMinLevel"/>.
+        /// 运行开始时的最低级别，见 <see cref="Debugx.SetMemberMinLevel"/>。
+        /// </summary>
+        public DebugxLogLevel minLevelDefault;
 
         /// <summary>
         /// Debug member key.

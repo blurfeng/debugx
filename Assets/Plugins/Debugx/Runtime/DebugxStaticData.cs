@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using UnityEngine;
@@ -272,6 +273,8 @@ namespace DebugxLog
         {
             MemberEnableDefaultDicPrefs.Clear();
             PlayerPrefsDeleteKey("DebugxStaticData.MemberEnableDefaultDic");
+            MemberMinLevelDefaultDicPrefs.Clear();
+            PlayerPrefsDeleteKey("DebugxStaticData.MemberMinLevelDefaultDic");
         }
 
         public static bool EnableLogDefaultPrefs
@@ -299,53 +302,64 @@ namespace DebugxLog
         }
 
         private static Dictionary<int, bool> _memberEnableDefaultDicPrefs;
-        public static Dictionary<int, bool> MemberEnableDefaultDicPrefs
-        {
-            get
-            {
-                if (_memberEnableDefaultDicPrefs == null)
-                {
-                    _memberEnableDefaultDicPrefs = new Dictionary<int, bool>();
-
-                    string data = PrefsGetString("DebugxStaticData.MemberEnableDefaultDic");
-                    if (!string.IsNullOrEmpty(data))
-                    {
-                        string[] dataArray = data.Split(';');
-                        for (int i = 0; i < dataArray.Length; i++)
-                        {
-                            string itemRaw = dataArray[i];
-                            if (string.IsNullOrEmpty(itemRaw)) continue;
-
-                            string[] item = itemRaw.Split(',');
-                            if (item.Length != 2) continue;
-
-                            if (!int.TryParse(item[0], out int key)) continue;
-                            if (!bool.TryParse(item[1], out bool value)) continue;
-
-                            // Keep the last value if duplicated data appears in prefs.
-                            _memberEnableDefaultDicPrefs[key] = value;
-                        }
-                    }
-                }
-
-                return _memberEnableDefaultDicPrefs;
-            }
-        }
+        public static Dictionary<int, bool> MemberEnableDefaultDicPrefs =>
+            _memberEnableDefaultDicPrefs ??= LoadMemberDic<bool>("DebugxStaticData.MemberEnableDefaultDic", bool.TryParse);
 
         public static void SaveMemberEnableDefaultDicPrefs()
         {
-            if (_memberEnableDefaultDicPrefs != null)
+            SaveMemberDic("DebugxStaticData.MemberEnableDefaultDic", _memberEnableDefaultDicPrefs);
+        }
+
+        private static Dictionary<int, DebugxLogLevel> _memberMinLevelDefaultDicPrefs;
+        /// <summary>
+        /// The user's own minimum levels by member key, which replace those of the project settings in the editor. Call
+        /// <see cref="SaveMemberMinLevelDefaultDicPrefs"/> after changing it.
+        /// 用户自己设的最低级别（按成员 key），在编辑器里覆盖项目设置的值。修改后调用 <see cref="SaveMemberMinLevelDefaultDicPrefs"/>。
+        /// </summary>
+        public static Dictionary<int, DebugxLogLevel> MemberMinLevelDefaultDicPrefs =>
+            _memberMinLevelDefaultDicPrefs ??= LoadMemberDic<DebugxLogLevel>("DebugxStaticData.MemberMinLevelDefaultDic", Enum.TryParse<DebugxLogLevel>);
+
+        /// <summary>
+        /// Save <see cref="MemberMinLevelDefaultDicPrefs"/>.
+        /// 保存 <see cref="MemberMinLevelDefaultDicPrefs"/>。
+        /// </summary>
+        public static void SaveMemberMinLevelDefaultDicPrefs()
+        {
+            SaveMemberDic("DebugxStaticData.MemberMinLevelDefaultDic", _memberMinLevelDefaultDicPrefs);
+        }
+
+        private delegate bool TryParse<T>(string text, out T value);
+
+        // Stored as "key,value;key,value". 存成 "key,value;key,value"。
+        private static Dictionary<int, T> LoadMemberDic<T>(string prefsKey, TryParse<T> tryParse)
+        {
+            var dic = new Dictionary<int, T>();
+            foreach (string itemRaw in PrefsGetString(prefsKey).Split(';'))
             {
-                StringBuilder sb = new StringBuilder();
-                int counter = 0;
-                foreach (var item in _memberEnableDefaultDicPrefs)
-                {
-                    counter++;
-                    sb.Append($"{item.Key},{item.Value}");
-                    if (counter != _memberEnableDefaultDicPrefs.Count) sb.Append(";");
-                }
-                PrefsSetString("DebugxStaticData.MemberEnableDefaultDic", sb.ToString());
+                string[] item = itemRaw.Split(',');
+                if (item.Length != 2) continue;
+
+                if (!int.TryParse(item[0], out int key)) continue;
+                if (!tryParse(item[1], out T value)) continue;
+
+                // Keep the last value if duplicated data appears in prefs.
+                dic[key] = value;
             }
+
+            return dic;
+        }
+
+        private static void SaveMemberDic<T>(string prefsKey, Dictionary<int, T> dic)
+        {
+            if (dic == null) return;
+
+            StringBuilder sb = new StringBuilder();
+            foreach (KeyValuePair<int, T> item in dic)
+            {
+                if (sb.Length > 0) sb.Append(";");
+                sb.Append($"{item.Key},{item.Value}");
+            }
+            PrefsSetString(prefsKey, sb.ToString());
         }
 
         public static bool LogOutputPrefs
