@@ -167,17 +167,25 @@ namespace DebugxLog.Console
         /// Whether an entry passes all filter conditions.
         /// 一条条目是否通过全部过滤条件。
         /// </summary>
-        public bool IsVisible(DebugxLogEntry e)
-        {
-            if (e == null) return false;
+        public bool IsVisible(DebugxLogEntry e) =>
+            e != null && PassesLevel(e) && PassesSourceFilters(e) && PassesSearch(e);
 
+        // The level switches. 级别开关。
+        internal bool PassesLevel(DebugxLogEntry e)
+        {
             switch (LogStatistics.SeverityOf(e.LogType))
             {
-                case LogSeverity.Warning: if (!_criteria.ShowWarning) return false; break;
-                case LogSeverity.Error: if (!_criteria.ShowError) return false; break;
-                default: if (!_criteria.ShowLog) return false; break;
+                case LogSeverity.Warning: return _criteria.ShowWarning;
+                case LogSeverity.Error: return _criteria.ShowError;
+                default: return _criteria.ShowLog;
             }
+        }
 
+        internal bool PassesSearch(DebugxLogEntry e) => _query.IsEmpty || MatchesSearch(e);
+
+        // The filters on where a log comes from: Debugx only, member and net tag. 按日志来源的过滤：只看 Debugx、成员、网络标签。
+        internal bool PassesSourceFilters(DebugxLogEntry e)
+        {
             if (_criteria.OnlyDebugx && !e.IsDebugx && e.Category != LogEntryCategory.Member) return false;
 
             // Member-key and net-tag filters. Compile messages are editor tooling output, not a Debugx member, so they are exempt
@@ -190,6 +198,8 @@ namespace DebugxLog.Console
             {
                 HashSet<int> keys = _criteria.VisibleMemberKeys;
                 if (keys != null && !keys.Contains(e.MemberKey)) return false;
+                HashSet<int> hidden = _criteria.HiddenMemberKeys;
+                if (hidden != null && hidden.Contains(e.MemberKey)) return false;
 
                 switch (_criteria.NetTagMode)
                 {
@@ -197,8 +207,6 @@ namespace DebugxLog.Console
                     case NetTagFilterMode.Client: if (e.NetTag != NetTag.Client) return false; break;
                 }
             }
-
-            if (!_query.IsEmpty && !MatchesSearch(e)) return false;
 
             return true;
         }

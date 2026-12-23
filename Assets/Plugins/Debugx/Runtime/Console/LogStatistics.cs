@@ -20,6 +20,32 @@ namespace DebugxLog.Console
     }
 
     /// <summary>
+    /// A number of entries by severity.
+    /// 按严重级别分的条数。
+    /// </summary>
+    public struct SeverityCounts
+    {
+        /// <summary>Log-severity entries. Log 级别条数。</summary>
+        public int Log;
+        /// <summary>Warning-severity entries. Warning 级别条数。</summary>
+        public int Warning;
+        /// <summary>Error-severity entries (Error + Assert + Exception). Error 级别条数（Error + Assert + Exception）。</summary>
+        public int Error;
+        /// <summary>All of them. 合计。</summary>
+        public int Total => Log + Warning + Error;
+
+        internal void Add(LogType type)
+        {
+            switch (LogStatistics.SeverityOf(type))
+            {
+                case LogSeverity.Warning: Warning++; break;
+                case LogSeverity.Error: Error++; break;
+                default: Log++; break;
+            }
+        }
+    }
+
+    /// <summary>
     /// Per-severity and per-member counts over the current buffer contents. Recomputed from the buffer (O(n)) rather
     /// than kept incrementally, so eviction of the oldest entries never causes count drift; the store only recomputes
     /// when the buffer version changes. Feeds the toolbar count badges (Log/Warning/Error) and the member filter.
@@ -62,29 +88,33 @@ namespace DebugxLog.Console
         /// </summary>
         public void Recompute(LogRingBuffer buffer)
         {
-            LogCount = 0;
-            WarningCount = 0;
-            ErrorCount = 0;
-            _memberCounts.Clear();
-
+            Reset();
             if (buffer == null) return;
 
             int n = buffer.Count;
             for (int i = 0; i < n; i++)
+                if (buffer[i] != null) Add(buffer[i]);
+        }
+
+        internal void Reset()
+        {
+            LogCount = 0;
+            WarningCount = 0;
+            ErrorCount = 0;
+            _memberCounts.Clear();
+        }
+
+        internal void Add(DebugxLogEntry e)
+        {
+            switch (SeverityOf(e.LogType))
             {
-                DebugxLogEntry e = buffer[i];
-                if (e == null) continue;
-
-                switch (SeverityOf(e.LogType))
-                {
-                    case LogSeverity.Warning: WarningCount++; break;
-                    case LogSeverity.Error: ErrorCount++; break;
-                    default: LogCount++; break;
-                }
-
-                _memberCounts.TryGetValue(e.MemberKey, out int c);
-                _memberCounts[e.MemberKey] = c + 1;
+                case LogSeverity.Warning: WarningCount++; break;
+                case LogSeverity.Error: ErrorCount++; break;
+                default: LogCount++; break;
             }
+
+            _memberCounts.TryGetValue(e.MemberKey, out int c);
+            _memberCounts[e.MemberKey] = c + 1;
         }
 
         /// <summary>Count for a given member key (0 if none). 指定成员 key 的计数（无则 0）。</summary>

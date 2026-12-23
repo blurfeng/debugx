@@ -31,6 +31,19 @@ namespace DebugxLog.Console
         /// <summary>Per-severity / per-member counts over the buffer. 缓冲上的按级别/按成员计数。</summary>
         public LogStatistics Statistics { get; } = new LogStatistics();
 
+        /// <summary>
+        /// Entries that pass the Debugx-only, member, net tag and search filters, whatever the level switches say: what a
+        /// level's count button shows.
+        /// 通过只看 Debugx、成员、网络标签与搜索过滤的条数，不受级别开关影响：级别计数按钮上显示的数。
+        /// </summary>
+        public SeverityCounts Matched { get; private set; }
+
+        /// <summary>Entries the Debugx-only, member and net tag filters hide. 被只看 Debugx、成员、网络标签过滤藏起的条数。</summary>
+        public SeverityCounts Hidden { get; private set; }
+
+        /// <summary>Whether the buffer holds a log with a network tag. 缓冲里是否有带网络标签的日志。</summary>
+        public bool HasNetTag { get; private set; }
+
         /// <summary>The active filter. Change its criteria via <see cref="SetFilterCriteria"/>. 当前过滤器。用 <see cref="SetFilterCriteria"/> 修改条件。</summary>
         public LogFilter Filter { get; } = new LogFilter();
 
@@ -103,30 +116,53 @@ namespace DebugxLog.Console
             if (!_viewDirty && Buffer.Version == _lastRebuiltBufferVersion && Filter.SearchError == _rebuiltSearchError)
                 return false;
 
-            RebuildView();
+            _rebuiltSearchError = Walk(_visibleScratch);
+            _collapser.Build(_visibleScratch, _collapseMode, _rows);
             _lastRebuiltBufferVersion = Buffer.Version;
             _viewDirty = false;
             return true;
         }
 
-        private void RebuildView()
+        /// <summary>
+        /// Update <see cref="Statistics"/>, <see cref="Matched"/>, <see cref="Hidden"/> and <see cref="HasNetTag"/> but leave
+        /// <see cref="Rows"/> as they are, for a list that is held still while logs keep coming.
+        /// 只更新 <see cref="Statistics"/>、<see cref="Matched"/>、<see cref="Hidden"/> 与 <see cref="HasNetTag"/>，
+        /// <see cref="Rows"/> 不动：用于日志还在进来、列表却要停住的时候。
+        /// </summary>
+        public void Recount() => Walk(null);
+
+        // One pass over the buffer: every count, and the visible entries when asked for. Returns the search error it ran under.
+        // 把缓冲过一遍：数出全部计数，需要时收集可见条目。返回这一遍所按的搜索状态。
+        private SearchError Walk(List<DebugxLogEntry> visible)
         {
+            SearchError error;
             // Start over when the regex is given up midway, so every row follows the same rule.
             // 途中放弃正则时从头再来，使每一行都按同一规则。
             do
             {
-                _rebuiltSearchError = Filter.SearchError;
-                _visibleScratch.Clear();
+                error = Filter.SearchError;
+                visible?.Clear();
+                Statistics.Reset();
+                SeverityCounts matched = default, hidden = default;
+                bool netTag = false;
                 int n = Buffer.Count;
-                for (int i = 0; i < n && Filter.SearchError == _rebuiltSearchError; i++)
+                for (int i = 0; i < n && Filter.SearchError == error; i++)
                 {
                     DebugxLogEntry e = Buffer[i];
-                    if (Filter.IsVisible(e)) _visibleScratch.Add(e);
+                    Statistics.Add(e);
+                    if (e.NetTag != NetTag.None) netTag = true;
+                    if (!Filter.PassesSourceFilters(e)) hidden.Add(e.LogType);
+                    else if (Filter.PassesSearch(e))
+                    {
+                        matched.Add(e.LogType);
+                        if (visible != null && Filter.PassesLevel(e)) visible.Add(e);
+                    }
                 }
-            } while (Filter.SearchError != _rebuiltSearchError);
-
-            _collapser.Build(_visibleScratch, _collapseMode, _rows);
-            Statistics.Recompute(Buffer);
+                Matched = matched;
+                Hidden = hidden;
+                HasNetTag = netTag;
+            } while (Filter.SearchError != error);
+            return error;
         }
 
         // Runs on the main thread during Pump.

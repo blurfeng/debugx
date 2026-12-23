@@ -3,6 +3,7 @@ using System.Reflection;
 using DebugxLog.Console.Editor;
 using NUnit.Framework;
 using UnityEditor;
+using UnityEngine;
 using UnityEngine.TestTools;
 using Object = UnityEngine.Object;
 
@@ -22,7 +23,7 @@ namespace DebugxLog.Tests
         {
             "ShowLog", "ShowWarning", "ShowError", "OnlyDebugx", "NetTagMode", "SearchRegex", "SearchMatchCase", "SearchStack",
             "ClearOnPlay", "ClearOnRecompile", "ClearOnBuild", "ShowTimestamp", "StackScriptOnly", "Collapse",
-            "BufferCapacity", "ShowFrame", "RowLines",
+            "BufferCapacity", "ShowFrame", "RowLines", "DetailHeight",
             "Language", "Console.LangChinese", // DebugxEditorLanguage
         };
 
@@ -92,6 +93,7 @@ namespace DebugxLog.Tests
             LanguagePrefPrefix.SetValue(null, _userLanguagePrefix);
             Redirect.SetValue(null, _redirect);
             foreach (string key in Prefs) EditorPrefs.DeleteKey(_prefix + key);
+            EditorPrefs.DeleteKey(_prefix + "HiddenMembers[" + Application.dataPath + "]"); // kept per project. 按工程保存。
             DebugxStaticData.PlayerPrefsDeleteKey(_prefix + "ErrorPauseMoved"); // kept per project. 按工程保存。
             SessionState.EraseString(PersistKey);
         }

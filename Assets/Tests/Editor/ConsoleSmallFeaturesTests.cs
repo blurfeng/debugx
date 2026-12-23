@@ -95,7 +95,7 @@ namespace DebugxLog.Tests
         }
 
         [Test]
-        public void MemberMenu_ShowsEachMembersCount()
+        public void MemberWindow_ShowsEachMembersCount()
         {
             Open();
             Store.Clear();
@@ -105,13 +105,23 @@ namespace DebugxLog.Tests
             Add(DebugxLogEntry.UncategorizedKey);
             Call("ForceRefresh");
 
-            var items = (List<KeyValuePair<int, string>>)Call("MemberMenuItems");
-            string Text(int key) => items.Find(i => i.Key == key).Value;
-            StringAssert.EndsWith("(1)", Text(DebugxProjectSettings.Instance.AdminInfo.key));
-            Assert.AreEqual("Unregistered (2)", Text(DebugxRawLog.UnregisteredKey));
-            Assert.AreEqual("Uncategorized (1)", Text(DebugxLogEntry.UncategorizedKey));
+            var content = (VisualElement)Call("BuildMembersContent");
+            VisualElement Row(int key) => content.Q("member-" + key);
+            string Count(int key) => Row(key).Q<Label>("count").text;
+            Assert.AreEqual("1", Count(DebugxProjectSettings.Instance.AdminInfo.key));
+            Assert.AreEqual("2", Count(DebugxRawLog.UnregisteredKey));
+            Assert.AreEqual("Unregistered", Row(DebugxRawLog.UnregisteredKey).Q<Label>("name").text);
+            Assert.AreEqual("1", Count(DebugxLogEntry.UncategorizedKey));
             foreach (DebugxMemberInfo m in DebugxProjectSettings.Instance.members)
-                StringAssert.EndsWith($"({Store.Statistics.CountForMember(m.key)})", Text(m.key));
+                Assert.AreEqual(Store.Statistics.CountForMember(m.key).ToString(), Count(m.key));
+
+            // The two pseudo-members that rarely log are listed only once they have logs. 很少打印的两个伪成员有日志才列出。
+            Store.Clear();
+            Call("ForceRefresh");
+            content = (VisualElement)Call("BuildMembersContent");
+            Assert.IsNull(Row(DebugxProjectSettings.Instance.AdminInfo.key));
+            Assert.IsNull(Row(DebugxRawLog.UnregisteredKey));
+            Assert.IsNotNull(Row(DebugxLogEntry.UncategorizedKey));
         }
 
         [Test]

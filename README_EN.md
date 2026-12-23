@@ -50,7 +50,7 @@ In addition, Debugx has a built-in **Debugx Console** log viewer (an editor wind
   - [Editor Window](#editor-window)
   - [Toolbar & Filtering](#toolbar--filtering)
   - [List & Detail Panel](#list--detail-panel)
-  - [Editor Panel](#editor-panel)
+  - [Gear Menu](#gear-menu)
   - [In-Game Runtime Overlay](#in-game-runtime-overlay)
 - [🧩 DebugxManager](#-debugxmanager)
 - [⚠️ Notes](#-notes)
@@ -106,7 +106,7 @@ When shipping, remove the `DEBUG_X` macro to quickly disable all Debugx features
 ![](Documents/qs_macro_1.png)
 
 ### 3.Configure Debug Members
-Click `Configure Members…` in the Debugx Console (in the middle of the list while there are no logs, and at the bottom of the `Editor` panel), or open `Editor -> Project Settings -> Debugx`, and configure members under **Members**. To just try it out, skip this step: the preset member `Normal` is always there.  
+Click `Configure Members…` in the Debugx Console (in the middle of the list while there are no logs, and in the gear menu), or open `Editor -> Project Settings -> Debugx`, and configure members under **Members**. To just try it out, skip this step: the preset member `Normal` is always there.  
 Each member has a unique `Key`, `Signature` (name), color, switch and other properties. **The most important one is the member's `Key`**, which is used when printing logs — each member only needs to remember their own `Key`.  
 After saving, Debugx **auto-generates** a dedicated print method for each member (see [4.Print Logs in Code](#4print-logs-in-code)).  
 ![](Documents/qs_member_1.png)
@@ -139,7 +139,7 @@ Debugx.LogError(1, "Error from key 1.");
 ## ⚙️ Configuration Guide
 Debugx configuration lives in two places: `ProjectSettings` (affects the entire project) and `Preferences` (affects only your local environment). The key options are covered below; hover over any field to see its Tooltip for more details (its first line is the name in code).
 
-Both settings pages and the editor's Debugx Console share one interface language: it follows the system by default and can be set to 中文 or English under **Interface** in `Preferences -> Debugx`, for every project on the machine. The three open each other: each settings page has buttons for the other page and the Console at the top, and the Console's [Editor Panel](#editor-panel) has `Configure Members…` (Project Settings) and `My Settings…` (Preferences) at the bottom. Names below are the English ones, with the name in code in brackets.
+Both settings pages and the editor's Debugx Console share one interface language: it follows the system by default and can be set to 中文 or English under **Interface** in `Preferences -> Debugx`, for every project on the machine. The three open each other: each settings page has buttons for the other page and the Console at the top, and the Console's [gear menu](#gear-menu) has `Configure Members…` (Project Settings) and `My Settings…` (Preferences). Names below are the English ones, with the name in code in brackets.
 
 ### Configuration UI & Tooltips
 Hovering over a field shows a Tooltip, which helps you get familiar with Debugx. Since detailed descriptions are available via Tooltips, they aren't repeated one by one here.  
@@ -250,7 +250,7 @@ You can control printing dynamically from code at runtime:
 - `Debugx.enableLog` / `Debugx.enableLogMember`: the master log switch / member-log master switch.
 - `Debugx.logThisKeyMemberOnly`: when set to a Key, only that Key member's logs are printed (`0` disables this filter).
 
-You can also adjust these switches visually at runtime via the [Debugx Console](#-debugx-console)'s Editor panel / in-game overlay.
+You can also adjust these switches visually at runtime via the [Debugx Console](#-debugx-console)'s gear menu / in-game overlay.
 
 ## 🎛️ Debugx Console
 `Debugx Console` is a **dedicated log viewer** that captures, filters, collapses and displays logs around "debug members", replacing your reliance on Unity's native Console. It comes in two forms that share the same capture / filter / collapse model:
@@ -259,7 +259,7 @@ You can also adjust these switches visually at runtime via the [Debugx Console](
 - **In-game runtime overlay** — summoned at runtime on device / in builds, touch-friendly.
 
 > [!NOTE]
-> In older versions `DebugxConsole` was just a runtime switch control panel. It's now upgraded into a full log viewer; the former runtime switches and test toggles are housed in the window's expandable [Editor Panel](#editor-panel), and the old "on-screen log drawing" feature has been removed and replaced by the [In-Game Runtime Overlay](#in-game-runtime-overlay).
+> In older versions `DebugxConsole` was just a runtime switch control panel. It's now upgraded into a full log viewer; the former runtime switches and test toggles are housed in the window's [Gear Menu](#gear-menu), and the old "on-screen log drawing" feature has been removed and replaced by the [In-Game Runtime Overlay](#in-game-runtime-overlay).
 
 ### Editor Window
 Open it via `Window -> Debugx -> DebugxConsole`. For convenience you can dock it alongside the native `Console` / `Game` tabs. The window captures every Unity log in the project: Debugx member logs are grouped by member; non-Debugx ordinary logs (`Debug.Log`, engine, third-party) are grouped under **Uncategorized**, unless a [member rule](#member-rules) puts them under a member.  
@@ -267,17 +267,22 @@ Open it via `Window -> Debugx -> DebugxConsole`. For convenience you can dock it
 <!-- Screenshot placeholder: full view of the editor Debugx Console window (toolbar + log list + detail pane below) -->
 
 ### Toolbar & Filtering
-From left to right the toolbar provides the following controls (secondary controls auto-hide by priority when the window is too narrow):
+On one row, the toolbar holds from left to right: Clear, Collapse, Error Pause, the search box, Members, Net, the three counts, View and the gear. A narrow window splits it into two rows (search, Members and Net move to the second); narrower still, View, Net, then Collapse and Error Pause move into the [gear menu](#gear-menu), and the gear turns blue while a filter or switch in it is on. Search, Members and the counts stay on the toolbar at any width.
 - **Clear**: clear logs immediately. Its dropdown to the right lets you check **auto-clear timings** — on entering Play / on recompile / on build (all on by default, matching the native Console).
 - **Collapse**: collapse repeated logs from the same member with identical content, showing the count as a badge on the right.
 - **Error Pause**: pause playback when an Error / exception occurs (Play mode only).
-- **Members**: filter by member, multi-select; includes `All`, each member's `[key] signature`, plus the `Admin` / `Unregistered` / `Uncategorized` pseudo-members; each entry shows how many logs it has.
-- **Net**: filter by network tag; the button cycles `Net: All` → `Server` → `Client` and turns blue while it hides logs. The choice is kept for the next time. Logs carry a tag once game code has called `Debugx.SetServerCheck`.
-- **Editor**: show / hide the expandable [Editor Panel](#editor-panel) below — the view options, in-game Console toggle, runtime switches, test toggles and UI language all live there.
-- **Search box**: live text filtering with the matches highlighted; by default a case-insensitive substring match. Click the magnifier to switch on **Regular expression**, **Match case** and **Search stack traces too**; these options are kept for the next time, the search text is not. While a regex is invalid or too slow, the search text turns red, the tooltip says why, and the search uses plain text.
-- **Log / Warning / Error**: three type toggles with **counts**, at the far right of the toolbar; click to toggle whether that level is shown (counts over 999 show as `999+`).
+- **Search box**: live text filtering with the matches highlighted; by default a case-insensitive substring match. The `.*`, `Aa` and `Stack` buttons next to it switch on **Regular expression**, **Match case** and **Search stack traces too**; these options are kept for the next time, the search text is not. While a regex is invalid or too slow, the search text turns red, a line above the list says why, and the search uses plain text.
+- **Members**: opens the member window; it changes what is shown only. Each row has a check box, color, name, key, log count and `Only`; `All` and `None` are above, and `Debugx only (hide uncategorized)` below (show only logs printed by Debugx and logs that a [member rule](#member-rules) put under a member). `Admin` and `Unregistered` are listed once they have logs or are hidden. Hidden members are remembered per project, and a member added later shows. The button text is blue while the filter is on.
+- **Net**: filter by network tag; the button cycles `Net: All` → `Server` → `Client` and turns blue while it hides logs. The choice is kept for the next time. Logs carry a tag once game code has called `Debugx.SetServerCheck`, and the button appears once a tagged log has arrived.
+- **Log / Warning / Error**: three type toggles with **counts**; click to toggle whether that level is shown. A count is the number of logs that pass the Members, Debugx only, Net and search filters, so switching a level off doesn't change its number (counts over 999 show as `999+`).
+- **View**: `Time` (per-row time column), `Frame number` (off by default; after the time, the frame the log was printed in, `-` for logs from a background thread, from a `MonoBehaviour`'s constructor or field initializer, from a device, and those taken over from the native Console such as compile messages), `Internal calls in stack traces` (on by default; off, the detail stack shows only frames that have a source file, hiding engine and plugin-internal ones), `Lines per row` (1 - 5, default 1).
 
-Once logs have been dropped since the last Clear, a line above the list says how many: `Dropped the oldest N logs (keeps M)` when the buffer was full, `Dropped N logs` when they arrived too fast.
+Lines under the toolbar appear only when there is something to say:
+- `DEBUG_X` is not defined for the active platform.
+- In Play mode, `Print logs` or `Print member logs` is off, or only one member prints: the line says which, and `Turn Back On` restores printing.
+- The Members, Debugx only or Net filter hides logs: how many, and how many of them are errors, with a tag per filter that removes it and `Clear All`.
+- The regex is invalid or too slow.
+- Logs have been dropped since the last Clear: `Dropped the oldest N logs (keeps M)` when the buffer was full, `Dropped N logs` when they arrived too fast.
 
 ![](Documents/console_editor_toolbar_1.png)
 <!-- Screenshot placeholder: close-up of the editor Console toolbar, with each button labeled -->
@@ -288,7 +293,7 @@ Once logs have been dropped since the last Clear, a line above the list says how
 - When a log has a [`context` object](#print-methods), a **single-click** also highlights the object in the Hierarchy / Project window, and clicking the row again highlights it again; a collapsed row highlights the object of its oldest log. Moving with the arrow keys, or selecting several rows with `Ctrl/Cmd` or `Shift`, doesn't highlight. Plain `Debug.Log(message, context)` logs, exceptions and engine messages highlight as well: their object is looked up in Unity's own console store when you click. Nothing is highlighted if the native Console was cleared, if the log can't be told apart from identical ones, or if it is very old or very long.
 - In the detail pane, the `path:line` at the end of a stack frame that carries source info is shown as a **hyperlink**; clicking it opens that file and line in an external editor.
 - **Multi-select copy** is supported: `Ctrl/Cmd + C` copies the selected items (with stack), `Ctrl/Cmd + Shift + C` copies only the message; the right-click menu offers both as well.
-- Drag the divider between the list and the detail pane to resize them; the height is kept across domain reloads and reopening the window.
+- Drag the divider between the list and the detail pane to resize them; the height is kept across domain reloads and reopening the window, and comes back when a short window or the lines above had squeezed it.
 - The list **auto-scrolls to the newest when pinned to the bottom**; scrolling up pauses auto-scroll, and scrolling back to the bottom resumes it.
 - Logs are **persisted across recompiles / domain reloads** (cleared after an editor restart); compile errors are mirrored in automatically, and on consecutive compile failures only the latest batch is kept (matching the native Console).
 
@@ -304,24 +309,26 @@ Each message starts with the device's name, such as `AndroidPlayer "Pixel"`. Not
 - By default Unity doesn't send the stack traces of device logs to the editor, so the detail pane usually shows none.
 - If nothing arrives, check that `Player Logging` isn't turned off in the same dropdown of the native Console.
 
-### Editor Panel
-Click **Editor** in the toolbar to expand it. This panel gathers the view options pulled out of the toolbar together with the old control panel's runtime / test switches in one place, convenient for tuning while running in the editor:
-- **View** (always available): `Debugx only (hide uncategorized)` (show only logs printed by Debugx and logs that a [member rule](#member-rules) put under a member), `Time` (per-row time column), `Frame number` (off by default; after the time, the frame the log was printed in, `-` for logs from a background thread, from a `MonoBehaviour`'s constructor or field initializer, from a device, and those taken over from the native Console such as compile messages), `Lines per row` (1 - 5, default 1), `Internal calls in stack traces` (on by default; off, the detail stack shows only frames that have a source file, hiding engine and plugin-internal ones).
-- **Enable in-game Console in Play**: whether to auto-create the [In-Game Runtime Overlay](#in-game-runtime-overlay) on the next entry into Play (off by default; affects **editor Play mode only** — on device you must enable it in code, see that section).
-- **While playing (changes what is printed)** (Play mode only): `Print logs`, `Print member logs`, `Print only (Key, 0 = off)`. These rewrite `Debugx`'s runtime state live. (Set per-member switches and minimum levels in `Preferences -> Debugx` or in game code.) `Logs to keep` and `Replace the native Console` are here too.
-- **Test logs**: `Awake test log` / `Start test log` / `Update test log`, to quickly confirm Debugx is working.
-- **Open Log Folder**: opens the folder of the log files (`Logs` under the project root). `Configure Members…` and `My Settings…` next to it open the two settings pages.
+### Gear Menu
+The gear at the right end of the toolbar opens:
+- **While playing (changes what is printed)** (only in Play mode): `Print logs`, `Print member logs`, `Print only` (pick a member, or Off). These rewrite `Debugx`'s runtime state live. (Set per-member switches and minimum levels in `Preferences -> Debugx` or in game code.)
+- **Logs to keep**: how many logs the buffer holds. A number below what it holds now first says how many would be lost, and takes effect with `Shrink`.
+- **Replace the native Console** and **Enable in-game Console in Play** (auto-create the [In-Game Runtime Overlay](#in-game-runtime-overlay) on the next entry into Play; off by default, **editor Play mode only** — on device you must enable it in code, see that section).
 - **Language**: Follow system / 中文 / English, shared with the settings pages.
+- **Test logs**: `Awake test log` / `Start test log` / `Update test log`, to quickly confirm Debugx is working.
+- **Open Log Folder** (`Logs` under the project root), **Configure Members…** and **My Settings…**.
+
+What a narrow window moved off the toolbar — `Collapse`, `Error Pause`, the net filter and the View options — is here too.
 
 ![](Documents/console_editor_2.png)
-<!-- Screenshot placeholder: editor Console with the Editor panel expanded (view options + overlay enable toggle + runtime switches + test toggles + language) -->
+<!-- Screenshot placeholder: editor Console with the gear menu open -->
 
 ### In-Game Runtime Overlay
 `DebugxRuntimeConsole` is a UI Toolkit-based in-game log overlay for viewing logs directly on device / in builds. It is **off** by default and auto-creates at startup only when the following conditions are met (it can also be [opened mid-run](#opening-mid-run-and-blocking-game-input)):
 
 1. The project has the `DEBUG_X` macro. The overlay's assembly `DebugxLog.Console.Runtime.UI` only compiles when the macro is present, and the Console's shared layer `DebugxLog.Console` only compiles in the Editor or when the macro is present, so a release build without the macro carries no Console code.
 2. The runtime-overlay switch `DebugxStaticData.RuntimeConsoleEnabled` is enabled (off by default):
-   - **Editor Play mode**: check **Enable in-game Console in Play** in the `Debugx Console -> Editor` panel (takes effect on the next entry into Play).
+   - **Editor Play mode**: check **Enable in-game Console in Play** in the gear menu of the Debugx Console (takes effect on the next entry into Play).
    - **Device / builds**: the editor checkbox **is not carried into builds**; you must set `DebugxStaticData.RuntimeConsoleEnabled = true` in your game code (a build's `PlayerPrefs` starts empty, off by default).
 
 > [!NOTE]

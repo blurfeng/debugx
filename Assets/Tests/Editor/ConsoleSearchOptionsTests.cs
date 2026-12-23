@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using DebugxLog.Console;
@@ -41,15 +40,14 @@ namespace DebugxLog.Tests
             return (T)f.GetValue(_window);
         }
 
-        private ToolbarPopupSearchField Box => Field<ToolbarPopupSearchField>("_searchField");
+        private ToolbarSearchField Box => Field<ToolbarSearchField>("_searchField");
         private LogFilter Filter => Field<DebugxLogStore>("_store").Filter;
         private StyleColor TextColor => Box.Q(TextField.textInputUssName).style.color;
-
-        private List<DropdownMenuAction> Options()
-        {
-            Box.menu.PrepareForDisplay(null);
-            return Box.menu.MenuItems().OfType<DropdownMenuAction>().ToList();
-        }
+        // Regex, match case, stack traces. 正则、区分大小写、堆栈。
+        private ToolbarToggle[] Options =>
+            new[] { Field<ToolbarToggle>("_regexToggle"), Field<ToolbarToggle>("_caseToggle"), Field<ToolbarToggle>("_stackToggle") };
+        private VisualElement Notice => Field<VisualElement>("_regexNotice");
+        private string NoticeText => Notice.Q<Label>().text;
 
         private void Type(string text)
         {
@@ -66,9 +64,8 @@ namespace DebugxLog.Tests
         public void Options_SurviveTyping_AndReopening()
         {
             Open();
-            Assert.IsTrue(Options().All(o => o.status == DropdownMenuAction.Status.Normal), "all off by default");
-            foreach (DropdownMenuAction option in Options()) option.Execute();
-            Assert.IsTrue(Options().All(o => o.status == DropdownMenuAction.Status.Checked));
+            Assert.IsTrue(Options.All(o => !o.value), "all off by default");
+            foreach (ToolbarToggle option in Options) option.value = true;
 
             Type("a");
             Type("ab");
@@ -78,42 +75,47 @@ namespace DebugxLog.Tests
             SearchQuery reopened = Filter.Criteria.Search;
             Assert.IsTrue(reopened.IsEmpty, "the text is not kept");
             Assert.IsTrue(reopened.UseRegex && reopened.CaseSensitive && reopened.SearchStackTrace);
-            StringAssert.Contains("Regular expression, Match case, Search stack traces too", Box.tooltip);
+            Assert.IsTrue(Options.All(o => o.value), "the buttons show what is on");
 
-            Options()[1].Execute();
+            Options[1].value = false;
             Open();
             Assert.IsTrue(Filter.Criteria.Search.UseRegex && !Filter.Criteria.Search.CaseSensitive && Filter.Criteria.Search.SearchStackTrace);
+            CollectionAssert.AreEqual(new[] { true, false, true }, Options.Select(o => o.value));
         }
 
         [Test]
-        public void InvalidRegex_ShowsInTheBox_UntilFixed()
+        public void InvalidRegex_IsExplainedAboveTheList_UntilFixed()
         {
             Open();
-            Options()[0].Execute();
+            Options[0].value = true;
+            Assert.AreEqual(DisplayStyle.None, Notice.style.display.value);
             Type("(");
-            StringAssert.StartsWith("Invalid regex", Box.tooltip);
-            StringAssert.Contains(Filter.InvalidRegexMessage, Box.tooltip);
+            Assert.AreEqual(DisplayStyle.Flex, Notice.style.display.value);
+            StringAssert.StartsWith("Invalid regex", NoticeText);
+            StringAssert.Contains(Filter.InvalidRegexMessage, NoticeText);
             Assert.AreEqual(typeof(DebugxConsoleStyle).GetProperty("ErrorText", BindingFlags.NonPublic | BindingFlags.Static)
                 .GetValue(null), TextColor.value);
 
             Type("(a)");
-            StringAssert.DoesNotContain("Invalid", Box.tooltip);
+            Assert.AreEqual(DisplayStyle.None, Notice.style.display.value);
             Assert.AreEqual(StyleKeyword.Null, TextColor.keyword);
         }
 
         [Test]
-        public void SwitchingTheLanguage_SwitchesMenuAndTooltip()
+        public void SwitchingTheLanguage_SwitchesButtonsAndNotice()
         {
             Open();
-            Options()[0].Execute();
+            Options[0].value = true;
             Type("(");
             SetLanguage(chinese: true);
-            CollectionAssert.AreEqual(new[] { "正则表达式", "区分大小写", "连堆栈一起搜" }, Options().Select(o => o.name));
-            StringAssert.StartsWith("正则写错", Box.tooltip);
+            CollectionAssert.AreEqual(new[] { "正则表达式", "区分大小写", "连堆栈一起搜" }, Options.Select(o => o.tooltip));
+            Assert.AreEqual("堆栈", Options[2].text);
+            StringAssert.StartsWith("正则写错", NoticeText);
 
             SetLanguage(chinese: false);
-            CollectionAssert.AreEqual(new[] { "Regular expression", "Match case", "Search stack traces too" }, Options().Select(o => o.name));
-            StringAssert.StartsWith("Invalid regex", Box.tooltip);
+            CollectionAssert.AreEqual(new[] { "Regular expression", "Match case", "Search stack traces too" }, Options.Select(o => o.tooltip));
+            Assert.AreEqual("Stack", Options[2].text);
+            StringAssert.StartsWith("Invalid regex", NoticeText);
         }
     }
 }

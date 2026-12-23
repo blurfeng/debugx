@@ -85,7 +85,7 @@ namespace DebugxLog.Console.Editor
         // 开着过滤时的空列表是另一回事，哪怕本来就没有日志。
         private static bool NoLogsYet(int count, LogFilterCriteria c) =>
             count == 0 && c.ShowLog && c.ShowWarning && c.ShowError && !c.OnlyDebugx && c.VisibleMemberKeys == null
-            && c.NetTagMode == NetTagFilterMode.All && c.Search.IsEmpty;
+            && c.HiddenMemberKeys == null && c.NetTagMode == NetTagFilterMode.All && c.Search.IsEmpty;
 
         private void LocalizeFirstUse()
         {

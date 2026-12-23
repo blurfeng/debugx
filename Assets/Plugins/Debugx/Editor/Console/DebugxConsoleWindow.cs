@@ -28,8 +28,8 @@ namespace DebugxLog.Console.Editor
         // 不用 const：测试会临时换掉它，不碰用户的偏好（要删的键列在 ConsoleWindowTestBase 里）。
         private static string PrefPrefix = "Debugx.Console.";
 
-        // Logs kept by default; the oldest are dropped beyond this (per-user, Editor panel > View > Buffer Capacity).
-        // 默认保留的日志条数；超出后丢弃最旧的（按用户设置，Editor 面板 > 视图 > 缓冲容量）。
+        // Logs kept by default; the oldest are dropped beyond this (per-user, gear menu > Logs to keep).
+        // 默认保留的日志条数；超出后丢弃最旧的（按用户设置，齿轮菜单 > 最多保留）。
         private const int DefaultBufferCapacity = 50000;
 
         // Each rebuild walks the whole buffer, so new logs refresh the view at most this often (seconds).
@@ -74,14 +74,6 @@ namespace DebugxLog.Console.Editor
         private ScrollView _listScroll;      // the ListView's internal scroll view, for tail (stick-to-bottom) detection. ListView 内部滚动视图，用于 tail(贴底)检测。
         private bool _stickToBottom = true;  // auto-scroll to newest only while the list is at the bottom. 仅当列表贴底时自动滚到最新。
 
-        private Toolbar _toolbar;
-        private VisualElement _searchContainer; // flexible middle region that keeps the right group right-aligned. 弹性中部，使右侧分组保持靠右。
-        private ToolbarButton _clearButton;
-        private VisualElement _clearDivider; // absolute-positioned line inside Clear's right edge (custom height %). 置于 Clear 右边缘的绝对定位竖线（可自定义高度占比）。
-        private ToolbarButton _clearDropdownButton;
-        private Label _memberNameLabel, _memberCaretLabel; // Members button split into text + independently-sized caret. Members 按钮拆成文字 + 可独立调大小的三角。
-        private ToolbarToggle _collapseToggle, _errorPauseToggle;
-        private ToolbarPopupSearchField _searchField; // its magnifier opens the search options. 点放大镜打开搜索选项。
         private SearchError _shownSearchError; // the filter's state the search box was last updated for. 搜索框上次更新时过滤器的状态。
         private Label _droppedLabel; // "N logs dropped" above the list, hidden while N is 0. 列表上方的“已丢弃 N 条”，N 为 0 时隐藏。
         private long _droppedBaseline; // the store's drop counters at the last Clear. 上次清空时 store 的丢弃计数。
@@ -91,13 +83,6 @@ namespace DebugxLog.Console.Editor
         // Centered "No results for …" overlay shown over the list when an active search matches nothing.
         // 搜索有内容但无匹配时，覆盖在列表上居中显示的 “No results for …” 提示。
         private Label _noResultsLabel;
-
-        // Fixed group widths (per current language) used by the responsive show/hide logic. _wBase is the always-visible
-        // left minimum EXCLUDING the counts — the counts' width is measured live in UpdateResponsive (it grows with the
-        // digit count) so they are always reserved accurately and never overflow.
-        // 供响应式显隐逻辑使用的固定分组宽度（按当前语言）。_wBase 是不含计数按钮的左侧常驻最小宽度——计数按钮宽度随位数增长，
-        // 在 UpdateResponsive 内实时测量预留，从而始终精确预留、永不溢出。
-        private float _wBase, _wSearch, _wFilters, _wEditorGroup;
 
         // Native-style count buttons (icon + count) for the three severities.
         // 三个严重级别的原生风格计数按钮（图标 + 计数）。
@@ -116,6 +101,9 @@ namespace DebugxLog.Console.Editor
         private Texture _iconLogGray, _iconWarnGray, _iconErrorGray;
         private Color _logIconTint = Color.white;
 
+        private const float DetailMinHeight = 30f; // smallest the user can drag it to. 能拖到的最小高度。
+        private float _detailHeight; // what the user dragged to, not what the window currently allows. 用户拖的值，不是窗口当前放得下的值。
+
         private void OnEnable()
         {
             _store = new DebugxLogStore(BufferCapacityPref);
@@ -124,6 +112,8 @@ namespace DebugxLog.Console.Editor
             _droppedBaseline = 0;
             _droppedNewBaseline = 0;
             _memberRulesStale = true;
+            _popup = null; // does not outlive a reload. 重载后弹窗已经不在。
+            minSize = DebugxConsoleStyle.MinWindowSize; // also for a window that comes back with a saved layout. 随布局恢复的窗口也要。
             _selectedIndex = -1;
             _detailCombinedText = string.Empty;
             LoadPrefs();
@@ -163,7 +153,11 @@ namespace DebugxLog.Console.Editor
         private void OnDestroy() => SessionState.EraseBool(NativeReloadPendingKey);
 
         // The native Console (or the Test Runner) may have changed Error Pause meanwhile. 原生 Console（或 Test Runner）可能已改过 Error Pause。
-        private void OnFocus() => _errorPauseToggle?.SetValueWithoutNotify(NativeConsoleRedirect.ErrorPause);
+        private void OnFocus()
+        {
+            _errorPauseToggle?.SetValueWithoutNotify(NativeConsoleRedirect.ErrorPause);
+            UpdateGear();
+        }
 
         public void CreateGUI()
         {
@@ -184,190 +178,35 @@ namespace DebugxLog.Console.Editor
             VisualElement root = rootVisualElement;
             root.Add(BuildToolbar());
             root.Add(BuildDefineNotice());
+            BuildNotices(root);
 
-            _editorPanel = BuildEditorPanel();
-            root.Add(_editorPanel);
+            var body = new VisualElement { name = "body" };
+            body.style.flexGrow = 1;
+            body.style.flexShrink = 1;
+            body.style.flexBasis = 0;
+            body.Add(BuildListPane());
 
-            _droppedLabel = new Label();
-            _droppedLabel.style.display = DisplayStyle.None;
-            _droppedLabel.style.flexShrink = 0;
-            _droppedLabel.style.paddingLeft = 6;
-            _droppedLabel.style.color = DebugxConsoleStyle.SecondaryText;
-            _shownDropped = 0;
-            root.Add(_droppedLabel);
-
-            var split = new TwoPaneSplitView(1, DebugxConsoleStyle.DetailPaneHeight, TwoPaneSplitViewOrientation.Vertical);
-            split.style.flexGrow = 1;
-            split.viewDataKey = "debugx-console-split"; // keeps the dragged height across reloads and reopening. 拖动后的高度跨重载、关窗保留。
-            split.Add(BuildListPane());
-
-            // The visible divider is the detail pane's TOP BORDER: it sits exactly on the list/detail boundary, moves with
-            // the splitter, and cleanly masks the seam so no list-row sliver bleeds below the line. The split view's own
-            // floating dragline is hidden in StyleDetailDivider; its anchor is kept only as an invisible drag grab-strip.
-            // 可见分隔线用详情面板的“上边框”绘制：正好落在列表/详情边界、随拖拽移动、干净遮住接缝，列表行残余不会漏到线下方。
-            // 拆分视图自带的浮动 dragline 在 StyleDetailDivider 里隐藏；其 anchor 仅作不可见的拖拽抓取条。
-            VisualElement detailPane = BuildDetailPane();
+            // The list takes what the detail pane leaves. When that would squeeze the list below its minimum, flexbox shrinks
+            // the pane for as long as it has to, and gives its height back afterwards.
+            // 列表占详情面板剩下的部分。当列表会被挤到最小高度以下时，flexbox 只在必要期间压缩面板，之后自动恢复高度。
+            var detailPane = new VisualElement { name = "detail-pane" };
+            detailPane.style.height = _detailHeight;
+            detailPane.style.flexShrink = 1;
+            detailPane.style.minHeight = 0;
+            // The visible divider is the pane's top border. 可见分隔线就是面板的上边框。
             detailPane.style.borderTopWidth = DebugxConsoleStyle.DetailDividerThickness;
             detailPane.style.borderTopColor = DebugxConsoleStyle.Separator;
-            split.Add(detailPane);
+            detailPane.Add(BuildDetailPane());
+            detailPane.Add(BuildDetailGrip(body, detailPane));
+            body.Add(detailPane);
+            root.Add(body);
 
-            // Neutralize the split view's floating dragline + size its grab-strip; (re)applied on geometry changes because
-            // those internal elements are only created on the split view's first layout pass.
-            // 中和拆分视图的浮动 dragline 并设置抓取条大小；这些内部元素首次布局才创建，故在几何变化时（重复）应用。
-            split.RegisterCallback<GeometryChangedEvent>(_ => StyleDetailDivider(split));
-            root.Add(split);
-
+            ApplyLanguage();
             ApplyCriteriaToStore();
             ForceRefresh();
         }
 
-        // ---------- Toolbar ----------
-
-        private VisualElement BuildToolbar()
-        {
-            var toolbar = new Toolbar();
-            _toolbar = toolbar;
-            // Recompute which optional groups fit whenever the toolbar is resized.
-            // 工具栏尺寸变化时重算可选分组的显隐。
-            toolbar.RegisterCallback<GeometryChangedEvent>(_ => UpdateResponsive());
-
-            // Two-group layout so the counts are STRUCTURALLY protected, not just reserved by width math:
-            //  - leftGroup: flex-grow + flex-shrink + overflow:hidden. It absorbs ALL narrowing; when the window is too
-            //    small its right edge (the search side) is clipped rather than the counts.
-            //  - countsGroup: flex-shrink 0, pinned to the far right. It is laid out independently of leftGroup, so no
-            //    amount of overflow inside leftGroup can ever push the counts off-screen.
-            // The responsive show/hide logic still hides optional buttons INSIDE leftGroup for usability.
-            // 采用左右两组布局，让计数在结构上被保护，而非仅靠宽度数学预留：
-            //  - leftGroup：flex-grow + flex-shrink + overflow:hidden。它吸收全部收缩；窗口过小时被裁的是它的右缘（搜索侧），而非计数。
-            //  - countsGroup：flex-shrink 0，固定贴最右。它独立于 leftGroup 布局，故 leftGroup 内部再怎么溢出都无法把计数挤出屏幕。
-            // 响应式显隐逻辑仍作用于 leftGroup 内部的可选按钮，用于提升可用性。
-            var leftGroup = new VisualElement();
-            leftGroup.style.flexDirection = FlexDirection.Row;
-            leftGroup.style.flexGrow = 1;
-            leftGroup.style.flexShrink = 1;
-            leftGroup.style.minWidth = 0;
-            leftGroup.style.overflow = Overflow.Hidden;
-            // No explicit height: as a direct toolbar child it stretches to the toolbar's height (align-items:stretch),
-            // exactly as the buttons did when they were direct children. 不设显式高度：作为工具栏直接子级，它按 align-items:stretch
-            // 拉伸到工具栏高度，与按钮此前作为直接子级时一致。
-
-            _clearButton = new ToolbarButton(OnClearClicked);
-            // Divider line lives inside the Clear button (right edge) so its % height resolves against a real,
-            // sized parent; styled in StyleClearSplit. 分隔线作为 Clear 按钮的子元素置于右边缘，其百分比高度可对
-            // 一个有确定尺寸的父级解析；样式见 StyleClearSplit。
-            _clearDivider = new VisualElement { pickingMode = PickingMode.Ignore };
-            _clearButton.Add(_clearDivider);
-            leftGroup.Add(_clearButton);
-
-            // Native-style: a dropdown arrow next to Clear with the "Clear on ..." options.
-            // 原生风格：Clear 旁的下拉三角，内含“清空时机”选项。
-            _clearDropdownButton = new ToolbarButton(ShowClearMenu) { text = "▼" };
-            leftGroup.Add(_clearDropdownButton);
-
-            _collapseToggle = MakeToggle(string.Empty, CollapseFromPrefs(), evt =>
-            {
-                _store.CollapseMode = evt.newValue ? LogCollapser.Mode.ByMemberAndMessage : LogCollapser.Mode.Off;
-                SavePrefs();
-                ForceRefresh();
-            });
-            leftGroup.Add(_collapseToggle);
-
-            // The native Console's own flag: the two Consoles can't disagree, and errors pause play even while this window
-            // is closed, like the native Console. 直接用原生 Console 的标志：两个 Console 不会各管各的，且本窗口关着时遇错也会暂停，与原生一致。
-            _errorPauseToggle = MakeToggle(string.Empty, NativeConsoleRedirect.ErrorPause,
-                evt => NativeConsoleRedirect.ErrorPause = evt.newValue);
-            _errorPauseToggle.SetEnabled(NativeConsoleRedirect.ErrorPauseAvailable);
-            leftGroup.Add(_errorPauseToggle);
-
-            // Members dropdown, then the Editor toggle to its right, sit in the LEFT group before the search.
-            // (View options and UI language moved into the Editor panel — see RefreshEditorPanel.)
-            // 成员下拉，其右侧是 Editor 开关，放在左侧分组、搜索栏之前。（视图选项与界面语言已移入 Editor 面板，见 RefreshEditorPanel。）
-            _memberButton = new ToolbarButton(ShowMemberMenu);
-            // Text + caret as separate children so the caret can be sized independently (a small native-style triangle).
-            // 文字与三角拆成两个子元素，让三角可独立设定大小（接近原生的小三角）。
-            _memberNameLabel = new Label { pickingMode = PickingMode.Ignore };
-            _memberCaretLabel = new Label("▼") { pickingMode = PickingMode.Ignore };
-            _memberButton.Add(_memberNameLabel);
-            _memberButton.Add(_memberCaretLabel);
-            leftGroup.Add(_memberButton);
-
-            _netButton = new ToolbarButton(CycleNetTag);
-            leftGroup.Add(_netButton);
-
-            _editorPanelToggle = MakeToggle(string.Empty, false, evt =>
-            {
-                _editorPanelVisible = evt.newValue;
-                _editorPanel.style.display = _editorPanelVisible ? DisplayStyle.Flex : DisplayStyle.None;
-                if (_editorPanelVisible) RefreshEditorPanel();
-            });
-            leftGroup.Add(_editorPanelToggle);
-
-            _searchField = new ToolbarPopupSearchField();
-            _searchField.RegisterValueChangedCallback(evt =>
-            {
-                _criteria.Search.Text = evt.newValue;
-                OnCriteriaChanged();
-            });
-
-            // The search is the LAST child of leftGroup and flex-grows to fill leftGroup's leftover, so it (not the
-            // buttons) absorbs the width and is the first thing clipped when the window narrows. leftGroup itself
-            // flex-grows within the toolbar, keeping countsGroup pinned to the far right (blank gap when search hides).
-            // 搜索栏是 leftGroup 的最后一个子元素，flex-grow 填充 leftGroup 剩余空间，故由它（而非按钮）吸收宽度、窗口变窄时最先被裁。
-            // leftGroup 本身在工具栏内 flex-grow，使 countsGroup 始终贴最右（搜索隐藏时中间留白）。
-            _searchContainer = new VisualElement();
-            _searchContainer.style.flexDirection = FlexDirection.Row;
-            _searchContainer.style.flexGrow = 1;
-            _searchContainer.style.flexShrink = 1;
-            _searchContainer.style.minWidth = 0;
-            _searchContainer.style.alignItems = Align.Center;
-            _searchContainer.style.overflow = Overflow.Hidden;
-            // Divider hairline on the search area's LEFT edge (same color/width as the other toolbar separators).
-            // Its width is toggled with the search's visibility in UpdateResponsive, so no stray line remains when the
-            // search is hidden. The left padding gives the search box the same breathing room from the divider as
-            // SearchRightSpace gives it from the counts on the right.
-            // 搜索区左边缘的分隔细线（与其它工具栏分隔线同色同宽）。其宽度在 UpdateResponsive 里随搜索显隐切换，避免搜索隐藏时
-            // 残留竖线。左内边距让搜索框与分隔线之间的留白，与右侧 SearchRightSpace 对称。
-            _searchContainer.style.borderLeftColor = DebugxConsoleStyle.Separator;
-            _searchContainer.style.paddingLeft = DebugxConsoleStyle.SearchRightSpace;
-            _searchContainer.Add(_searchField);
-            leftGroup.Add(_searchContainer);
-            toolbar.Add(leftGroup);
-
-            // Count buttons live in their own flex-shrink-0 group pinned to the far right. Because this group is laid out
-            // independently of leftGroup, the counts can never be clipped no matter how narrow the window gets.
-            // 计数按钮放在自己的 flex-shrink 0 分组中、固定贴最右。该分组独立于 leftGroup 布局，故无论窗口多窄，计数都不会被裁切。
-            var countsGroup = new VisualElement();
-            countsGroup.style.flexDirection = FlexDirection.Row;
-            countsGroup.style.flexGrow = 0;
-            countsGroup.style.flexShrink = 0; // never shrinks — this is what guarantees the counts stay on-screen. 永不收缩——这正是计数常驻的保证。
-
-            _logButton = MakeCountButton(_iconLog, out _logCount, () =>
-            {
-                _criteria.ShowLog = !_criteria.ShowLog;
-                UpdateCountButtonStates();
-                OnCriteriaChanged();
-            });
-            _warnButton = MakeCountButton(_iconWarn, out _warnCount, () =>
-            {
-                _criteria.ShowWarning = !_criteria.ShowWarning;
-                UpdateCountButtonStates();
-                OnCriteriaChanged();
-            });
-            _errorButton = MakeCountButton(_iconError, out _errorCount, () =>
-            {
-                _criteria.ShowError = !_criteria.ShowError;
-                UpdateCountButtonStates();
-                OnCriteriaChanged();
-            });
-            countsGroup.Add(_logButton);
-            countsGroup.Add(_warnButton);
-            countsGroup.Add(_errorButton);
-            toolbar.Add(countsGroup);
-
-            ApplyLanguage();
-            UpdateCountButtonStates();
-            return toolbar;
-        }
+        // ---------- Toolbar parts (the toolbar itself is in the Toolbar partial) 工具栏部件（工具栏本身在 Toolbar partial）----------
 
         // Builds a native-Console-style count button: severity icon + a count label, toggling the type filter.
         // 构建原生 Console 风格的计数按钮：严重级别图标 + 计数标签，点击切换该类型过滤。
@@ -391,11 +230,14 @@ namespace DebugxLog.Console.Editor
 
             btn.Add(img);
             btn.Add(countLabel);
-            btn.RegisterCallback<ClickEvent>(_ => onClick());
-            // When the count text changes width (e.g. 9 -> 999+), re-evaluate the responsive layout so the wider counts
-            // are reserved and stay on-screen even without a window resize. Idempotent, so no layout thrash.
-            // 当计数文字宽度变化（如 9 -> 999+）时重跑响应式布局，使更宽的计数被预留、无需缩放窗口也能留在屏幕内。幂等，不会抖动。
-            btn.RegisterCallback<GeometryChangedEvent>(_ => UpdateResponsive());
+            btn.RegisterCallback<ClickEvent>(_ =>
+            {
+                onClick();
+                UpdateCountButtonStates();
+                OnCriteriaChanged();
+            });
+            StyleButton(btn);
+            btn.style.justifyContent = Justify.Center;
             return btn;
         }
 
@@ -432,6 +274,8 @@ namespace DebugxLog.Console.Editor
             // PickingMode.Ignore 让点击穿透到列表自身的空白区处理逻辑。
             var wrapper = new VisualElement();
             wrapper.style.flexGrow = 1;
+            wrapper.style.flexShrink = 1;
+            wrapper.style.flexBasis = 0;
             wrapper.style.minHeight = DebugxConsoleStyle.ListMinHeight; // a saved detail height can't squeeze the list away. 保存的详情高度不能把列表挤没。
             wrapper.Add(_listView);
 
@@ -722,8 +566,50 @@ namespace DebugxLog.Console.Editor
             // 2021.3 与 2022+ 一致，无需版本分支；右键复制在 IMGUI 处理器内实现。
             _detailImgui = new IMGUIContainer(OnDetailGUI);
             _detailImgui.style.flexGrow = 1;  // fill the pane so the inner scroll view gets real height. 填满面板，使内部滚动视图获得实际高度。
-            _detailImgui.style.minHeight = 0; // allow shrinking inside the split pane. 允许在分栏内收缩。
+            _detailImgui.style.minHeight = 0; // allow shrinking inside the pane. 允许在面板内收缩。
+            _detailImgui.style.flexBasis = 0;
             return _detailImgui;
+        }
+
+        // The strip along the top of the detail pane that drags the divider. 详情面板顶部用来拖分隔线的窄条。
+        private VisualElement BuildDetailGrip(VisualElement body, VisualElement pane)
+        {
+            var grip = new VisualElement { name = "detail-grip" };
+            grip.style.position = Position.Absolute;
+            grip.style.left = 0;
+            grip.style.right = 0;
+            grip.style.top = 0;
+            grip.style.height = DebugxConsoleStyle.DetailDividerGrabSize;
+            // Only for the resize cursor, which UI Toolkit can't set from code. 只为了光标形状：UI Toolkit 在代码里设不了。
+            var cursor = new IMGUIContainer(() => EditorGUIUtility.AddCursorRect(
+                new Rect(0f, 0f, grip.layout.width, grip.layout.height), MouseCursor.ResizeVertical))
+                { pickingMode = PickingMode.Ignore };
+            cursor.style.flexGrow = 1;
+            grip.Add(cursor);
+
+            float startY = 0f, startHeight = 0f;
+            grip.RegisterCallback<PointerDownEvent>(evt =>
+            {
+                if (evt.button != 0) return;
+                startY = evt.position.y;
+                startHeight = pane.layout.height;
+                grip.CapturePointer(evt.pointerId);
+                evt.StopPropagation();
+            });
+            grip.RegisterCallback<PointerMoveEvent>(evt =>
+            {
+                if (!grip.HasPointerCapture(evt.pointerId) || Mathf.Approximately(evt.position.y, startY)) return;
+                float max = Mathf.Max(DetailMinHeight, body.layout.height - DebugxConsoleStyle.ListMinHeight);
+                _detailHeight = Mathf.Clamp(startHeight + startY - evt.position.y, DetailMinHeight, max);
+                pane.style.height = _detailHeight;
+            });
+            grip.RegisterCallback<PointerUpEvent>(evt =>
+            {
+                if (!grip.HasPointerCapture(evt.pointerId)) return;
+                grip.ReleasePointer(evt.pointerId);
+                SavePrefs();
+            });
+            return grip;
         }
 
         // Entry point on selection change and ClearConsole. Stores the entry, rebuilds the combined rich text under the
@@ -889,26 +775,6 @@ namespace DebugxLog.Console.Editor
             menu.ShowAsContext();
         }
 
-        // The visible divider is the detail pane's top border (set in CreateGUI), so here we only neutralize the split
-        // view's own floating dragline: make the anchor + line fully transparent (inline styles also kill the theme's
-        // :hover recolor) and shrink the anchor to a small drag grab-strip. This stops a list-row sliver from showing in
-        // the (previously themed) anchor band below the seam, while the splitter stays draggable.
-        // 可见分隔线改由详情面板的上边框绘制（见 CreateGUI），这里只中和拆分视图自带的浮动 dragline：把 anchor 与 line 全透明
-        // （内联样式同时消除主题的 :hover 变色），并把 anchor 收成小的拖拽抓取条。这样接缝下方那条（原本有主题底色的）anchor 带
-        // 不再露出列表行残余，同时分隔线仍可拖拽。
-        private static void StyleDetailDivider(TwoPaneSplitView split)
-        {
-            VisualElement anchor = split.Q(className: "unity-two-pane-split-view__dragline-anchor");
-            if (anchor != null)
-            {
-                anchor.style.backgroundColor = Color.clear;
-                anchor.style.height = DebugxConsoleStyle.DetailDividerGrabSize; // shrink the invisible grab/hover band. 收窄不可见的抓取/悬停带。
-            }
-
-            VisualElement line = split.Q(className: "unity-two-pane-split-view__dragline");
-            if (line != null) line.style.backgroundColor = Color.clear; // hidden; the detail pane's top border is the real line. 隐藏；真正的分隔线是详情面板的上边框。
-        }
-
         // ---------- Refresh / update loop ----------
 
         private void OnEditorUpdate()
@@ -940,7 +806,7 @@ namespace DebugxLog.Console.Editor
                 if (_store.Buffer.Version != _countedBufferVersion)
                 {
                     _countedBufferVersion = _store.Buffer.Version;
-                    _store.Statistics.Recompute(_store.Buffer);
+                    _store.Recount();
                     UpdateCounts();
                 }
                 return;
@@ -1163,19 +1029,31 @@ namespace DebugxLog.Console.Editor
 
         private void UpdateCounts()
         {
-            LogStatistics s = _store.Statistics;
-            _logCount.text = ConsoleListUtil.CountText(s.LogCount);
-            _warnCount.text = ConsoleListUtil.CountText(s.WarningCount);
-            _errorCount.text = ConsoleListUtil.CountText(s.ErrorCount);
+            SeverityCounts c = _store.Matched;
+            bool wider = SetCount(_logCount, c.Log) | SetCount(_warnCount, c.Warning) | SetCount(_errorCount, c.Error);
 
             // Gray "_g" icon when that severity's count is 0; colored icon otherwise (gray missing → keep colored).
             // 某类型计数为 0 时用灰色 "_g" 图标；否则用彩色（灰色缺失则保持彩色）。
-            SetCountIcon(_logButton, s.LogCount, _iconLog, _iconLogGray);
+            SetCountIcon(_logButton, c.Log, _iconLog, _iconLogGray);
             Image logIcon = _logButton.Q<Image>("count-icon");
-            if (logIcon != null) logIcon.tintColor = _logIconTint;
-            SetCountIcon(_warnButton, s.WarningCount, _iconWarn, _iconWarnGray);
-            SetCountIcon(_errorButton, s.ErrorCount, _iconError, _iconErrorGray);
+            if (logIcon != null) logIcon.tintColor = c.Log > 0 ? _logIconTint : Color.white; // the gray icon stays gray. 灰图标保持灰色。
+            SetCountIcon(_warnButton, c.Warning, _iconWarn, _iconWarnGray);
+            SetCountIcon(_errorButton, c.Error, _iconError, _iconErrorGray);
+
+            _seenNetTag |= _store.HasNetTag;
+            if (wider || NetShown != _netInLayout) RelayoutToolbar();
+            UpdateGear(); // a filter in the gear menu may have been dropped elsewhere. 齿轮里的过滤可能在别处被清掉了。
+
+            UpdateFilterNotice();
             UpdateDroppedLabel();
+        }
+
+        private static bool SetCount(Label label, int count)
+        {
+            string text = ConsoleListUtil.CountText(count);
+            if (label.text == text) return false;
+            label.text = text;
+            return true;
         }
 
         // Builds the text only when the number changes. 仅在数字变化时拼字符串。
@@ -1209,278 +1087,6 @@ namespace DebugxLog.Console.Editor
         private static void SetCountActive(VisualElement btn, bool active)
         {
             if (btn != null) btn.style.opacity = active ? 1f : DebugxConsoleStyle.CountInactiveOpacity;
-        }
-
-        private void ApplyLanguage()
-        {
-            if (_clearButton == null) return; // not built yet. 界面还没建。
-            _clearButton.text = EditorText.Clear;
-            _clearDropdownButton.tooltip = EditorText.ClearOptions;
-            _collapseToggle.text = EditorText.Collapse;
-            _errorPauseToggle.text = EditorText.ErrorPause;
-            _memberNameLabel.text = EditorText.Members;
-            _editorPanelToggle.text = EditorText.EditorPanel;
-            UpdateNetButtonText();
-            BuildSearchMenu();
-            UpdateSearchState();
-            _shownDropped = -1; // re-localize. 重新本地化。
-            UpdateDroppedLabel();
-            UpdateNoResultsLabel();
-            LocalizeFirstUse();
-
-            ApplyToolbarLayout();
-
-            // The view options and the language live in the Editor panel; re-localize it too when it's open. Deferred, as the
-            // change can come from the language dropdown inside it. 视图选项与语言在 Editor 面板里；面板打开时一并重建。
-            // 延迟执行，因为改动可能就来自面板里的语言下拉。
-            if (_editorPanelVisible && _editorPanel != null)
-                _editorPanel.schedule.Execute(RefreshEditorPanel);
-        }
-
-        // Fixed width per item (differs by language) + centered content, so all toolbar items align consistently.
-        // 每个条目固定宽度（随语言不同）+ 内容居中，使工具栏所有条目对齐一致。
-        private void ApplyToolbarLayout()
-        {
-            float clear = Wc(DebugxConsoleStyle.ClearWidth);
-            float clearDropdown = DebugxConsoleStyle.ClearDropdownWidth;
-            float collapse = Wc(DebugxConsoleStyle.CollapseWidth);
-            float errorPause = Wc(DebugxConsoleStyle.ErrorPauseWidth);
-            float runtime = Wc(DebugxConsoleStyle.EditorWidth);
-            float members = Wc(DebugxConsoleStyle.MembersWidth);
-            float net = Wc(DebugxConsoleStyle.NetWidth);
-            float countMin = Wc(DebugxConsoleStyle.CountWidth);
-
-            // Clear + divider + dropdown arrow styled together to match the native Clear dropdown.
-            // Clear + 分隔线 + 下拉三角一起做成与原生 Clear 下拉一致的外观。
-            StyleClearSplit(_clearButton, _clearDivider, _clearDropdownButton, clear, clearDropdown);
-            StyleItem(_collapseToggle, collapse);
-            StyleItem(_errorPauseToggle, errorPause);
-            StyleItem(_editorPanelToggle, runtime);
-            StyleMemberDropdown(_memberButton, _memberNameLabel, _memberCaretLabel, members);
-            StyleItem(_netButton, net);
-
-            // Count buttons: width grows with the number, but never below CountWidth.
-            // 计数按钮：宽度随数字增长，但不小于 CountWidth。
-            StyleCountItem(_logButton, countMin);
-            StyleCountItem(_warnButton, countMin);
-            StyleCountItem(_errorButton, countMin);
-
-            // Search: fills the middle (flex-grow), shrinks to SearchMinWidth, then the responsive logic hides it.
-            // 搜索栏：伸展填充中部（flex-grow），可收缩至 SearchMinWidth，再窄则由响应式逻辑隐藏。
-            _searchField.style.flexGrow = 1;
-            _searchField.style.flexShrink = 1;
-            _searchField.style.flexBasis = DebugxConsoleStyle.SearchWidth;
-            _searchField.style.minWidth = DebugxConsoleStyle.SearchMinWidth;
-            _searchField.style.marginRight = DebugxConsoleStyle.SearchRightSpace;
-
-            // Counts are NOT baked into _wBase: their auto width grows with the digit count, so they are reserved live
-            // from resolvedStyle in UpdateResponsive (see CountsWidth). Baking a fixed estimate here let big numbers
-            // overflow and clip the counts. 计数按钮不并入 _wBase：其自适应宽度随位数增长，改在 UpdateResponsive 里按
-            // resolvedStyle 实时预留（见 CountsWidth）。此处若固定估算，大数字会溢出并裁掉计数。
-            _wBase = clear + clearDropdown + collapse;
-            _wSearch = DebugxConsoleStyle.SearchMinWidth + DebugxConsoleStyle.SearchRightSpace;
-            _wFilters = members + net;
-            _wEditorGroup = runtime + errorPause;
-
-            UpdateResponsive();
-        }
-
-        private static float Wc(LangWidth w) => DebugxEditorLanguage.IsChinese ? w.Cn : w.En;
-
-        // Fixed-width toolbar item with horizontally + vertically centered text.
-        // 固定宽度的工具栏条目，文字水平 + 垂直居中。
-        private static void StyleItem(VisualElement el, float width)
-        {
-            if (el == null) return;
-            el.style.width = width;
-            el.style.minWidth = width;
-            el.style.maxWidth = width;
-            el.style.flexShrink = 0;
-            el.style.flexGrow = 0;
-            el.style.paddingLeft = DebugxConsoleStyle.ItemPadding;
-            el.style.paddingRight = DebugxConsoleStyle.ItemPadding;
-            el.style.justifyContent = Justify.Center;
-            el.style.alignItems = Align.Center;
-            el.style.unityTextAlign = TextAnchor.MiddleCenter;
-            CenterChildText(el);
-            SetLeftDivider(el); // uniform left-side hairline divider (see SetLeftDivider for why left). 统一的左侧细线分隔（为何用左侧见 SetLeftDivider）。
-        }
-
-        // Count button: min width = CountWidth, actual width auto (content-driven); content centered.
-        // 计数按钮：最小宽度 = CountWidth，实际宽度自适应（随内容）；内容居中。
-        private static void StyleCountItem(VisualElement el, float minWidth)
-        {
-            if (el == null) return;
-            el.style.minWidth = minWidth;
-            el.style.width = StyleKeyword.Auto;
-            el.style.maxWidth = StyleKeyword.None;
-            el.style.flexShrink = 0;
-            el.style.flexGrow = 0;
-            el.style.paddingLeft = DebugxConsoleStyle.ItemPadding;
-            el.style.paddingRight = DebugxConsoleStyle.ItemPadding;
-            el.style.justifyContent = Justify.Center;
-            el.style.alignItems = Align.Center;
-            SetLeftDivider(el); // count buttons are right-aligned, so their hairline sits on the LEFT. 计数按钮右对齐，细线画在左侧。
-        }
-
-        // Force text children (labels) to center, overriding toolbar USS that left-aligns them.
-        // 强制文字子元素（Label）居中，覆盖工具栏 USS 默认的左对齐。
-        private static void CenterChildText(VisualElement el)
-        {
-            el.Query<TextElement>().ForEach(t =>
-            {
-                t.style.unityTextAlign = TextAnchor.MiddleCenter;
-                t.style.flexGrow = 1;
-            });
-        }
-
-        // Uniform toolbar separators: every item draws its divider as a single LEFT-side hairline of the same width +
-        // color, and zeroes its other three borders. The LEFT side matters — Unity's native toolbar gives items a
-        // margin-left of -1px so adjacent borders overlap/collapse; a RIGHT border gets covered by the next item and
-        // vanishes, while a LEFT border moves WITH the item and stays visible. One border per seam also means two
-        // borders can never stack into a thick line. The first item (Clear) and the caret clear their own left border
-        // afterward — their seam is drawn by the custom child divider line instead.
-        // 统一的工具栏分隔线：每个条目都把分隔线画成左侧一条同宽同色的细线，其余三边置零。用左侧很关键——Unity 原生工具栏给
-        // 条目设了 -1px 的 margin-left 让相邻边框重叠折叠；右边框会被后一个条目盖住而消失，左边框则随条目移动、始终可见。
-        // 每条接缝只有一条边框，也不会叠成粗线。第一个条目（Clear）与三角随后各自清掉左边框——它们之间改由自绘竖线分隔。
-        private static void SetLeftDivider(VisualElement el)
-        {
-            if (el == null) return;
-            el.style.borderTopWidth = 0;
-            el.style.borderBottomWidth = 0;
-            el.style.borderRightWidth = 0;
-            el.style.borderLeftWidth = DebugxConsoleStyle.ToolbarDividerWidth;
-            el.style.borderLeftColor = DebugxConsoleStyle.Separator;
-        }
-
-        // Style the Clear button + hairline divider + dropdown caret to read like the native console's Clear
-        // dropdown: "Clear" and a "▼" caret each centered in their own zone, separated by a dark vertical
-        // hairline. Behaviour is unchanged (main = clear, caret = menu).
-        // 将 Clear 按钮 + 细分隔线 + 下拉三角做成原生 Console 的 Clear 下拉外观：“Clear” 与 “▼” 各自在自己
-        // 的区域内居中，中间用一条深色竖直细线分隔。行为不变（主体=清空，三角=菜单）。
-        private static void StyleClearSplit(ToolbarButton main, VisualElement divider, ToolbarButton arrow, float mainWidth, float arrowWidth)
-        {
-            if (main != null)
-            {
-                StyleItem(main, mainWidth);
-                main.style.marginRight = 0;
-                main.style.borderLeftWidth = 0;  // first toolbar item — no leading divider; Clear|caret is drawn by the divider child. 工具栏第一个条目——前面不画分隔线；Clear|三角 由 divider 子元素绘制。
-                main.style.paddingRight = 0;      // so the divider child sits exactly on the right edge (boundary with the caret). 使分隔线子元素正好落在右边缘（与三角的交界）。
-            }
-
-            if (divider != null)
-            {
-                // Absolute child pinned to the right edge; top/bottom percent insets set its height proportion.
-                // 绝对定位、贴右边缘；上下百分比内缩决定其高度占比。
-                float inset = (100f - DebugxConsoleStyle.ClearDividerHeightPercent) / 2f;
-                divider.style.position = Position.Absolute;
-                divider.style.right = 0;
-                divider.style.top = Length.Percent(inset);
-                divider.style.bottom = Length.Percent(inset);
-                divider.style.width = DebugxConsoleStyle.ToolbarDividerWidth;
-                divider.style.backgroundColor = DebugxConsoleStyle.Separator;
-            }
-
-            if (arrow != null)
-            {
-                StyleItem(arrow, arrowWidth);
-                arrow.style.marginLeft = 0;
-                arrow.style.borderLeftWidth = 0;
-                arrow.style.fontSize = DebugxConsoleStyle.CaretFontSize;
-            }
-        }
-
-        // Style the Members dropdown: a name label + an independently-sized caret ("▼"), centered as one group.
-        // The caret shares CaretFontSize with the Clear caret so both triangles match in size.
-        // 设置 Members 下拉：文字标签 + 可独立设定大小的三角（“▼”），作为一个整体居中。三角与 Clear 的三角
-        // 共用 CaretFontSize，使两个三角大小一致。
-        private static void StyleMemberDropdown(ToolbarButton button, Label name, Label caret, float width)
-        {
-            if (button != null)
-            {
-                button.style.width = width;
-                button.style.minWidth = width;
-                button.style.maxWidth = width;
-                button.style.flexShrink = 0;
-                button.style.flexGrow = 0;
-                button.style.paddingLeft = DebugxConsoleStyle.ItemPadding;
-                button.style.paddingRight = DebugxConsoleStyle.ItemPadding;
-                button.style.flexDirection = FlexDirection.Row;
-                button.style.alignItems = Align.Center;
-                button.style.justifyContent = Justify.Center;
-                SetLeftDivider(button); // uniform left-side hairline divider. 统一的左侧细线分隔。
-            }
-
-            if (name != null)
-            {
-                name.style.flexGrow = 0;
-                name.style.flexShrink = 0;
-                name.style.unityTextAlign = TextAnchor.MiddleCenter;
-            }
-
-            if (caret != null)
-            {
-                caret.style.flexGrow = 0;
-                caret.style.flexShrink = 0;
-                caret.style.marginLeft = 3;
-                caret.style.fontSize = DebugxConsoleStyle.CaretFontSize;
-                caret.style.unityTextAlign = TextAnchor.MiddleCenter;
-            }
-        }
-
-        // Progressively hide optional groups when the toolbar is too narrow:
-        // search -> (Members + Net) -> (Editor + Error Pause).
-        // 工具栏过窄时依次隐藏可选分组：搜索栏 -> (成员 + 网络标签) -> (编辑器 + 错误暂停)。
-        private void UpdateResponsive()
-        {
-            if (_toolbar == null) return;
-            float avail = _toolbar.contentRect.width - DebugxConsoleStyle.ResponsiveBuffer; // buffer for item margins. 预留条目间距余量。
-            if (avail <= 1f || float.IsNaN(avail)) return;
-
-            // Reserve the counts' ACTUAL current width (they grow with their digit count and must stay visible), so the
-            // groups below hide early enough that the counts never overflow the right edge and get clipped.
-            // 预留计数按钮的实际当前宽度（随位数增长，且必须常驻），使下方分组足够早地隐藏，让计数永不溢出右边缘被裁切。
-            float baseW = _wBase + CountsWidth();
-
-            // Fixed groups (left + right) hide only when they overflow; the flex-grow middle container keeps the right
-            // group right-aligned (blank gap in the middle when the search is hidden). Hide order: filters, then runtime.
-            // 固定分组（左 + 右）仅在溢出时隐藏；flex-grow 中部容器让右侧分组保持靠右（搜索隐藏时中间留白）。隐藏顺序：过滤组，再运行时组。
-            bool showFilters = baseW + _wFilters + _wEditorGroup <= avail;
-            bool showEditorPanel = showFilters || baseW + _wEditorGroup <= avail;
-
-            float fixedVisible = baseW
-                + (showFilters ? _wFilters : 0f)
-                + (showEditorPanel ? _wEditorGroup : 0f);
-
-            // Search shows only if the leftover middle can hold it at its minimum width.
-            // 仅当中部剩余空间能容纳搜索栏最小宽度时才显示搜索栏。
-            bool showSearch = avail - fixedVisible >= _wSearch;
-
-            SetVisible(_searchField, showSearch);
-            // The search area's left divider only makes sense while the search is visible. 搜索区左侧分隔线仅在搜索可见时显示。
-            _searchContainer.style.borderLeftWidth = showSearch ? DebugxConsoleStyle.ToolbarDividerWidth : 0f;
-            SetVisible(_memberButton, showFilters);
-            SetVisible(_netButton, showFilters);
-            SetVisible(_editorPanelToggle, showEditorPanel);
-            SetVisible(_errorPauseToggle, showEditorPanel);
-        }
-
-        // Sum of the three count buttons' resolved (laid-out) widths — their real footprint including the current digit
-        // count. resolvedStyle keeps the full width even while an overflowing button is visually clipped, so this stays
-        // accurate and lets UpdateResponsive keep them on-screen. Falls back to CountWidth per button before first layout.
-        // 三个计数按钮已解析（布局后）宽度之和——含当前位数的真实占位。即便按钮溢出被裁，resolvedStyle 仍保留完整宽度，故此值
-        // 始终准确，让 UpdateResponsive 得以把它们留在屏幕内。首次布局前每个按钮回退到 CountWidth。
-        private float CountsWidth()
-        {
-            float min = Wc(DebugxConsoleStyle.CountWidth);
-            return CountWidth(_logButton, min) + CountWidth(_warnButton, min) + CountWidth(_errorButton, min);
-        }
-
-        private static float CountWidth(VisualElement btn, float min)
-        {
-            if (btn == null) return min;
-            float w = btn.resolvedStyle.width;
-            return w > 1f && !float.IsNaN(w) ? w : min; // before layout resolves, width is 0/NaN — use the minimum. 布局解析前宽度为 0/NaN——用最小值。
         }
 
         private static void SetVisible(VisualElement el, bool visible)
@@ -1583,9 +1189,9 @@ namespace DebugxLog.Console.Editor
             if (state == PlayModeStateChange.ExitingEditMode && _clearOnPlay)
                 ClearConsole();
 
-            // Runtime source switches are only usable in Play mode; refresh their enabled state.
-            // 运行时源头开关仅在 Play 模式可用；刷新其可用状态。
-            if (_editorPanelVisible) RefreshEditorPanel();
+            // The running game's switches and their notice only exist in Play mode. 运行中的开关与它的提示只在 Play 时有。
+            _popup?.Rebuild();
+            UpdatePrintNotice();
         }
 
         private void OnCompilationStarted(object context)
@@ -1686,6 +1292,11 @@ namespace DebugxLog.Console.Editor
             // 默认取字段初始值（在 ViewOptions partial 里设定），改字段即改首次运行默认值。
             _showTimestamp = EditorPrefs.GetBool(PrefPrefix + "ShowTimestamp", _showTimestamp);
             _stackScriptOnly = EditorPrefs.GetBool(PrefPrefix + "StackScriptOnly", _stackScriptOnly);
+            _detailHeight = EditorPrefs.GetFloat(PrefPrefix + "DetailHeight", DebugxConsoleStyle.DetailPaneHeight);
+            var hidden = new HashSet<int>();
+            foreach (string key in EditorPrefs.GetString(HiddenMembersKey, string.Empty).Split(','))
+                if (int.TryParse(key, out int value)) hidden.Add(value);
+            _criteria.HiddenMemberKeys = hidden.Count > 0 ? hidden : null;
             _showFrame = EditorPrefs.GetBool(PrefPrefix + "ShowFrame", false);
             _rowLines = Mathf.Clamp(EditorPrefs.GetInt(PrefPrefix + "RowLines", 1), 1, DebugxConsoleStyle.ListMaxLines);
             _store.CollapseMode = CollapseFromPrefs() ? LogCollapser.Mode.ByMemberAndMessage : LogCollapser.Mode.Off;
@@ -1708,6 +1319,9 @@ namespace DebugxLog.Console.Editor
             EditorPrefs.SetBool(PrefPrefix + "StackScriptOnly", _stackScriptOnly);
             EditorPrefs.SetBool(PrefPrefix + "ShowFrame", _showFrame);
             EditorPrefs.SetInt(PrefPrefix + "RowLines", _rowLines);
+            EditorPrefs.SetFloat(PrefPrefix + "DetailHeight", _detailHeight);
+            if (_criteria.HiddenMemberKeys == null) EditorPrefs.DeleteKey(HiddenMembersKey);
+            else EditorPrefs.SetString(HiddenMembersKey, string.Join(",", _criteria.HiddenMemberKeys));
             if (_store != null)
                 EditorPrefs.SetBool(PrefPrefix + "Collapse", _store.CollapseMode != LogCollapser.Mode.Off);
         }

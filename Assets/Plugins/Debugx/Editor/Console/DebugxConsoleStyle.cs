@@ -30,7 +30,7 @@ namespace DebugxLog.Console.Editor
     {
         // ---- Window ----
         /// <summary>Minimum window size. 窗口最小尺寸。</summary>
-        public static Vector2 MinWindowSize = new Vector2(480f, 320f);
+        public static Vector2 MinWindowSize = new Vector2(280f, 320f);
         /// <summary>Fixed height of the bottom detail pane. 底部详情面板固定高度。</summary>
         public static readonly float DetailPaneHeight = 140f;
 
@@ -127,6 +127,9 @@ namespace DebugxLog.Console.Editor
         internal static Color LogIconTint => Skin(0xFFFFFF, 0x666666);
         internal static Color WarningNotice => Skin(0x4A4022, 0xECD98F);
         internal static Color WarningNoticeText => Skin(0xFFDF85, 0x3B2C00);
+        internal static Color FilterNotice => Skin(0x27425B, 0xB3CDE8);
+        internal static Color FilterNoticeText => Skin(0xDCEBFA, 0x0C2338);
+        internal static Color SelectedBackground => Skin(0x2C5D87, 0x3A72B0); // a search option that is on. 打开着的搜索选项。
 
         private static Color Skin(int dark, int light)
         {

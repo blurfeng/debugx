@@ -25,8 +25,10 @@ public static class UiShots
     private static readonly (string Name, Func<IEnumerable> Take)[] Views =
     {
         ("console", () => Console("console")),
-        ("console-panel", () => Console("console-panel", panel: true)),
         ("console-empty", () => Console("console-empty", logs: false)),
+        ("console-widths", () => Widths()),
+        ("console-notices", () => Notices()),
+        ("console-popups", () => Popups()),
         ("projectsettings", () => Settings(() => SettingsService.OpenProjectSettings("Project/Debugx"), "projectsettings",
             "DebugxProjectSettingsProvider")),
         ("preferences", () => Settings(() => SettingsService.OpenUserPreferences("Preferences/Debugx"), "preferences",
@@ -127,12 +129,15 @@ public static class UiShots
 
     // ---------- Views 画面 ----------
 
-    private static IEnumerable Console(string name, bool panel = false, bool logs = true)
+    private static DebugxConsoleWindow _console;
+
+    // Opens a Console with the made-up logs into _console. 打开一个放着假日志的 Console，存进 _console。
+    private static IEnumerable Open(int width = 796, bool logs = true)
     {
-        var window = ScriptableObject.CreateInstance<DebugxConsoleWindow>();
+        var window = _console = ScriptableObject.CreateInstance<DebugxConsoleWindow>();
         window.titleContent = new GUIContent("Debugx Console");
         window.ShowPopup();
-        window.position = new Rect(40, 40, 796, 498); // docked, as the user has it. 用户停靠时的大小。
+        window.position = new Rect(40, 40, width, 498); // 796 is docked, as the user has it. 796 是用户停靠时的大小。
         yield return 0.5;
 
         // No more capturing or mirroring: only the made-up logs below. 不再采集与镜像：只有下面的假日志。
@@ -142,17 +147,106 @@ public static class UiShots
         var store = Get<DebugxLogStore>(window, "_store");
         store.Stop();
         store.Pump();
-        store.Clear();
+        Call(window, "ClearConsole"); // also forgets the dropped count kept from the last view. 连上一个画面留下的丢弃数一起清掉。
         if (logs) FillLogs(store);
         Call(window, "ForceRefresh");
-        if (panel) Get<UnityEditor.UIElements.ToolbarToggle>(window, "_editorPanelToggle").value = true;
         yield return 0.5;
         if (logs) Get<ListView>(window, "_listView").SetSelection(3);
         yield return 0.5;
+    }
 
-        Save(window, name);
-        window.Close();
+    private static IEnumerable Shut()
+    {
+        _console.Close();
         yield return 0.2;
+    }
+
+    private static IEnumerable Console(string name, bool logs = true)
+    {
+        yield return Open(796, logs);
+        Save(_console, name);
+        yield return Shut();
+    }
+
+    private static IEnumerable Widths()
+    {
+        foreach (int width in new[] { 280, 400, 600, 1000 })
+        {
+            yield return Open(width);
+            Save(_console, "console-" + width);
+            yield return Shut();
+        }
+    }
+
+    // The five notices at once. 五种提示条一起。
+    private static IEnumerable Notices()
+    {
+        foreach (int width in new[] { 796, 340 })
+        {
+            yield return Open(width);
+            FieldInfo compiled = EditorType("DebugxLog.Editor.DebugxDefine").GetField("_compiled", Any);
+            compiled.SetValue(null, false);
+            Call(_console, "UpdateDefineNotice");
+            var store = Get<DebugxLogStore>(_console, "_store");
+            store.Capacity = 7;
+            var criteria = Get<LogFilterCriteria>(_console, "_criteria");
+            criteria.HiddenMemberKeys = new HashSet<int> { 1 };
+            criteria.OnlyDebugx = true;
+            Call(_console, "OnCriteriaChanged");
+            Get<UnityEditor.UIElements.ToolbarToggle>(_console, "_regexToggle").value = true;
+            Get<UnityEditor.UIElements.ToolbarSearchField>(_console, "_searchField").value = "(";
+            yield return 0.3;
+            // Only shown while playing, so filled in by hand. 只在 Play 时出现，所以手动填上。
+            var print = Get<VisualElement>(_console, "_printNotice");
+            // Or the scheduled refresh hides it again before the picture. 否则定时刷新会在截图前又把它藏起来。
+            _console.GetType().GetField("_printNotice", Any).SetValue(_console, null);
+            var text = (string)_console.GetType().GetMethod("PrintOffText", Any)
+                .Invoke(null, new object[] { true, false, true, "Blur" });
+            print.GetType().GetMethod("Show", Any).Invoke(print, new object[] { text, "OK" });
+            print.Q<Button>().text = EditorType("DebugxLog.Editor.EditorText").GetField("TurnBackOn", Any)
+                .GetValue(null).ToString();
+            yield return 0.3; // Unity 6 draws it on a later frame. Unity 6 要到之后的帧才画出来。
+            Save(_console, "console-notices-" + width);
+            compiled.SetValue(null, true);
+            // The window saves these: the next view starts without them. 窗口会保存它们：下一个画面从没有过滤开始。
+            Get<UnityEditor.UIElements.ToolbarToggle>(_console, "_regexToggle").value = false;
+            Get<UnityEditor.UIElements.ToolbarSearchField>(_console, "_searchField").value = "";
+            Call(_console, "ClearFilters");
+            yield return Shut();
+        }
+    }
+
+    // What the drop-down windows hold, in a plain window of the same width: a real popup closes as soon as the editor isn't
+    // in front, which a script can't prevent.
+    // 下拉窗里的内容，放进同样宽度的普通窗口来截：真的弹窗只要编辑器不在前台就会关掉，脚本拦不住。
+    private static IEnumerable Popups()
+    {
+        foreach ((int width, string build, int popupWidth, string name) in new[]
+                 {
+                     (796, "BuildMembersContent", 320, "popup-members"), (796, "BuildViewContent", 280, "popup-view"),
+                     (796, "BuildSettingsContent", 340, "popup-settings"), (280, "BuildSettingsContent", 340, "popup-settings-280"),
+                     (796, "AddRuntimeSwitches", 340, "popup-runtime-switches"), // only shows while playing. 只在 Play 时出现。
+                 })
+        {
+            yield return Open(width);
+            MethodInfo method = _console.GetType().GetMethod(build, Any);
+            var content = new VisualElement();
+            if (method.ReturnType == typeof(void)) method.Invoke(_console, new object[] { content });
+            else content = (VisualElement)method.Invoke(_console, null);
+            content.Query("print-only-list").ForEach(list => list.style.display = DisplayStyle.Flex);
+
+            var frame = ScriptableObject.CreateInstance<EditorWindow>();
+            frame.ShowPopup();
+            frame.position = new Rect(60, 60, popupWidth, 600);
+            content.style.flexShrink = 0;
+            frame.rootVisualElement.Add(content);
+            yield return 0.5;
+            frame.position = new Rect(60, 60, popupWidth, Mathf.Ceil(content.layout.height) + 2);
+            yield return 0.5;
+            Save(frame, name);
+            frame.Close();
+            yield return Shut();
+        }
     }
 
     private static IEnumerable Settings(Func<EditorWindow> open, string name, string provider)
@@ -289,9 +383,10 @@ public static class UiShots
                          "Console.OnlyDebugx", "Console.NetTagMode", "Console.SearchRegex", "Console.SearchMatchCase",
                          "Console.SearchStack", "Console.ClearOnPlay", "Console.ClearOnRecompile", "Console.ClearOnBuild",
                          "Console.ShowTimestamp", "Console.StackScriptOnly", "Console.Collapse", "Console.BufferCapacity",
-                         "Console.ShowFrame", "Console.RowLines",
+                         "Console.ShowFrame", "Console.RowLines", "Console.DetailHeight",
                      })
                 EditorPrefs.DeleteKey(_prefs + key);
+            EditorPrefs.DeleteKey(_prefs + "Console.HiddenMembers[" + Application.dataPath + "]");
         }
         finally
         {

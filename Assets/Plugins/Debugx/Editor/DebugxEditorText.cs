@@ -78,10 +78,18 @@ namespace DebugxLog.Editor
         public static readonly UiText Collapse = new UiText("折叠", "Collapse");
         public static readonly UiText ErrorPause = new UiText("错误暂停", "Error Pause");
         public static readonly UiText Members = new UiText("成员", "Members");
-        public static readonly UiText EditorPanel = new UiText("编辑器", "Editor");
         public static readonly UiText NetAll = new UiText("网络:全部", "Net: All");
         public static readonly UiText NetServer = new UiText("Server", "Server");
         public static readonly UiText NetClient = new UiText("Client", "Client");
+        public static readonly UiText CollapseTooltip = new UiText("把相同的日志合成一行。", "Show identical logs as one row.");
+        public static readonly UiText ErrorPauseTooltip = new UiText(
+            "Play 中打出错误时暂停，与原生 Console 共用。", "Pause Play mode when an error is logged. Shared with the native Console.");
+        public static readonly UiText MembersTooltip = new UiText("按成员过滤，只影响显示。", "Filter by member; view only.");
+        public static readonly UiText ViewTooltip = new UiText("列表与详情里显示什么。", "What the list and the detail pane show.");
+        public static readonly UiText SettingsTooltip = new UiText("设置", "Settings");
+        public static readonly UiText LogCountTooltip = new UiText("显示或藏起普通日志。", "Show or hide logs.");
+        public static readonly UiText WarningCountTooltip = new UiText("显示或藏起警告。", "Show or hide warnings.");
+        public static readonly UiText ErrorCountTooltip = new UiText("显示或藏起错误。", "Show or hide errors.");
         public static readonly UiText NetTooltip = new UiText(
             "按网络标签过滤：全部 / 仅 Server / 仅 Client。游戏代码调用过 Debugx.SetServerCheck 后日志才带标签。",
             "Filter by network tag: All / Server only / Client only. Logs carry a tag once game code has called Debugx.SetServerCheck.");
@@ -90,9 +98,9 @@ namespace DebugxLog.Editor
         public static readonly UiText SearchRegex = new UiText("正则表达式", "Regular expression");
         public static readonly UiText SearchMatchCase = new UiText("区分大小写", "Match case");
         public static readonly UiText SearchStack = new UiText("连堆栈一起搜", "Search stack traces too");
-        public static readonly UiText SearchOptionsOn = new UiText("已开启：", "On: ");
         public static readonly UiText ListSeparator = new UiText("、", ", ");
-        public static readonly UiText SearchHint = new UiText("点放大镜设置搜索选项。", "Click the magnifier for search options.");
+        public static readonly UiText SearchStackShort = new UiText("堆栈", "Stack");
+        public static readonly UiText Search = new UiText("搜索", "Search");
         public static readonly UiText SearchInvalidRegex =
             new UiText("正则写错，已按普通文本搜索：", "Invalid regex, searching as plain text: ");
         public static readonly UiText SearchSlowRegex =
@@ -100,6 +108,9 @@ namespace DebugxLog.Editor
 
         // ---------- Console members and list 成员与列表 ----------
         public static readonly UiText SelectAll = new UiText("全选", "All");
+        public static readonly UiText SelectNone = new UiText("全不选", "None");
+        public static readonly UiText Only = new UiText("只看", "Only");
+        public static readonly UiText ViewOnly = new UiText("只影响显示", "View only");
         public static readonly UiText Unregistered = new UiText("未登记", "Unregistered");
         public static readonly UiText Uncategorized = new UiText("未分类", "Uncategorized");
         public static readonly UiText CopyMessageAndStack = new UiText("复制消息和堆栈", "Copy Message + Stack");
@@ -115,7 +126,22 @@ namespace DebugxLog.Editor
             "自上次清空起丢弃的日志：缓冲已满时丢最旧的；日志来得太快时丢新来的。",
             "Logs dropped since the last Clear: the oldest ones when the buffer is full, new ones when they arrive too fast.");
 
-        // ---------- Console panel: view 面板：显示 ----------
+        // ---------- Console notices 提示条 ----------
+        public static readonly UiText NotPrinted = new UiText("运行中有日志不会打印：{0}。", "Some logs are not being printed: {0}.");
+        public static readonly UiText PrintLogsIsOff = new UiText("“打印日志”已关", "Print logs is off");
+        public static readonly UiText PrintMemberLogsIsOff = new UiText("“打印成员日志”已关", "Print member logs is off");
+        public static readonly UiText OnlyOnePrints = new UiText("只打印 {0}", "only {0} prints");
+        public static readonly UiText TurnBackOn = new UiText("重新打开", "Turn Back On");
+        public static readonly UiText HiddenByFilters =
+            new UiText("过滤藏了 {0} 条，其中错误 {1} 条", "{0} hidden by filters, {1} errors");
+        public static readonly UiText ClearFilters = new UiText("全部清除", "Clear All");
+        public static readonly UiText ChipOnly = new UiText("只看 {0}", "Only {0}");
+        public static readonly UiText ChipHiding = new UiText("不看 {0}", "Hiding {0}");
+        public static readonly UiText ChipMembersHidden = new UiText("藏起 {0} 个成员", "{0} members hidden");
+        public static readonly UiText ChipNoMember = new UiText("成员全部藏起", "All members hidden");
+        public static readonly UiText ChipDebugxOnly = new UiText("只看 Debugx", "Debugx only");
+
+        // ---------- Console view menu “显示”下拉窗 ----------
         public static readonly UiText View = new UiText("显示", "View");
         public static readonly UiText DebugxOnly = new UiText("只看 Debugx（藏起未分类）", "Debugx only (hide uncategorized)");
         public static readonly UiText DebugxOnlyTooltip = new UiText(
@@ -136,7 +162,7 @@ namespace DebugxLog.Editor
             "详情堆栈里也显示没有源文件的帧（引擎与 Debugx 内部）。",
             "Also show the frames without a source file (engine and Debugx internals) in the detail stack.");
 
-        // ---------- Console panel: settings 面板：设置 ----------
+        // ---------- Console settings menu 齿轮下拉窗 ----------
         public static readonly UiText LogsToKeep = new UiText("最多保留（条）", "Logs to keep");
         public static readonly UiText LogsToKeepTooltip =
             new UiText("最多保留多少条日志，超出后丢弃最旧的。", "How many logs to keep; the oldest are dropped beyond this.");
@@ -151,8 +177,10 @@ namespace DebugxLog.Editor
         public static readonly UiText RuntimeSwitches = new UiText("运行中的开关（真正不打印）", "While playing (changes what is printed)");
         public static readonly UiText PrintLogs = new UiText("打印日志", "Print logs");
         public static readonly UiText PrintMemberLogs = new UiText("打印成员日志", "Print member logs");
-        public static readonly UiText PrintOnlyKey = new UiText("只打印（Key，0 为不限）", "Print only (Key, 0 = off)");
-        public static readonly UiText PlayModeOnly = new UiText("只在游戏运行时可以改。", "These can only be changed in Play mode.");
+        public static readonly UiText PrintOnly = new UiText("只打印", "Print only");
+        public static readonly UiText Off = new UiText("不限", "Off");
+        public static readonly UiText LogsWillBeLost = new UiText("会丢掉最旧的 {0} 条日志。", "The oldest {0} logs will be lost.");
+        public static readonly UiText Shrink = new UiText("改小", "Shrink");
         public static readonly UiText TestLogs = new UiText("测试打印", "Test logs");
         public static readonly UiText AwakeTestLog = new UiText("Awake 测试打印", "Awake test log");
         public static readonly UiText StartTestLog = new UiText("Start 测试打印", "Start test log");

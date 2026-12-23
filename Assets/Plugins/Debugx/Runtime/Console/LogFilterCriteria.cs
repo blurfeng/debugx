@@ -64,6 +64,14 @@ namespace DebugxLog.Console
         /// </summary>
         public HashSet<int> VisibleMemberKeys;
 
+        /// <summary>
+        /// Member keys to hide; null or empty hides none. Unlike <see cref="VisibleMemberKeys"/>, a member added later stays
+        /// visible, so this is what a Console keeps between sessions. Both apply.
+        /// 要隐藏的成员 key；null 或空集表示不隐藏。与 <see cref="VisibleMemberKeys"/> 不同，之后新增的成员默认看得见，
+        /// 所以跨会话保存的是它。两者同时生效。
+        /// </summary>
+        public HashSet<int> HiddenMemberKeys;
+
         /// <summary>The search query. 搜索查询。</summary>
         public SearchQuery Search;
 
