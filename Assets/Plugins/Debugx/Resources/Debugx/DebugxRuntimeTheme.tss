@@ -1,1 +1,12 @@
 @import url("unity-theme://default");
+
+/* The default theme marks rows in light gray, which hides the Console's light text. 默认主题用浅灰标出行，会盖掉 Console 的浅色文字。 */
+.unity-collection-view__item:hover:enabled {
+    background-color: rgb(50, 50, 55);
+}
+
+.unity-collection-view__item--selected,
+.unity-collection-view__item--selected:hover:enabled,
+.unity-collection-view:focus:enabled .unity-collection-view__item--selected {
+    background-color: rgb(44, 93, 135);
+}

@@ -14,6 +14,21 @@ using DebugxLog.Console.Runtime;
 using UnityEngine.UIElements;
 #endif
 
+namespace SmokeNamespace
+{
+    public static class Lib
+    {
+        // IL2CPP drops the frame of an inlined method, and of one that ends with the call.
+        // 方法被内联，或以这个调用结尾时，IL2CPP 的堆栈里没有这一帧。
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        public static int Print(int x)
+        {
+            Debug.Log("SMOKE-namespace");
+            return x + Time.frameCount;
+        }
+    }
+}
+
 public class SmokeTest : MonoBehaviour
 {
     private static readonly List<string> s_problems = new List<string>();
@@ -53,15 +68,18 @@ public class SmokeTest : MonoBehaviour
         thread.Start();
         thread.Join();
         Debug.Log("SMOKE-bare");
+        Debug.Log("SMOKE-assembly");
+        if (SmokeNamespace.Lib.Print(1) < 0) Problem("negative frame count");
     }
 
     private IEnumerator Start()
     {
+        Debug.Log("SMOKE-coroutine");
         yield return null;
 #if DEBUG_X
         DebugxRuntimeConsole.SetVisible(true);
         yield return new WaitForSecondsRealtime(0.5f);
-        try { CheckConsole("awake", "log", "warning", "error", "context", "thread", "bare"); }
+        try { CheckConsole("awake", "log", "warning", "error", "context", "thread", "bare"); CheckRules(); }
         catch (Exception e) { Problem("console check threw " + e); }
 
         // Off, as in a new build: SetVisible creates the console itself. 关着（新打的包就是这样）：SetVisible 自己创建。
@@ -83,6 +101,27 @@ public class SmokeTest : MonoBehaviour
     }
 
 #if DEBUG_X
+    // The member rules SmokeBuilder set. Only IL2CPP release players print the stack trace the last two need.
+    // SmokeBuilder 设的归类规则。后两条要看堆栈，非开发版的包里只有 IL2CPP 会给。
+    private static void CheckRules()
+    {
+        CheckRule("bare", -1);
+        // IL2CPP leaves this class out of its coroutine's name, which must not make it the engine's log.
+        // IL2CPP 给协程的名字里没有这个类，不能因此算成引擎的日志。
+        CheckRule("coroutine", DebugxLogEntry.UncategorizedKey);
+#if ENABLE_IL2CPP
+        CheckRule("namespace", -1);
+        CheckRule("assembly", -2);
+#endif
+    }
+
+    private static void CheckRule(string mark, int member)
+    {
+        var list = GameObject.Find("DebugxRuntimeConsole").GetComponent<UIDocument>().rootVisualElement.Q<ListView>();
+        DebugxLogEntry entry = list.itemsSource.Cast<CollapsedRow>().Select(row => row.Entry).First(e => e.PlainText == "SMOKE-" + mark);
+        if (entry.MemberKey != member) Problem($"the rule for SMOKE-{mark} gave member {entry.MemberKey}, stack trace: {entry.StackTrace}");
+    }
+
     private static void CheckConsole(params string[] marks)
     {
         GameObject console = GameObject.Find("DebugxRuntimeConsole");

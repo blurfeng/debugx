@@ -455,6 +455,21 @@ namespace DebugxLog.Tests
             CollectionAssert.AreEqual(new[] { 0, A }, ClickAll(text));
         }
 
+        // P3-R: a list scrolled up keeps showing logs the full buffer has dropped. P3-R：上翻的列表会一直显示已被写满的缓冲挤掉的日志。
+        [Test]
+        public void LogsTheBufferDropped_DoNotHighlight()
+        {
+            string text = "evicted " + Guid.NewGuid();
+            Plain(text, _a);
+            Plain(text, _b);
+            Refresh();
+            Store.Capacity = 2;
+            Plain("other 1", null);
+            Plain("other 2", null);
+            Store.Pump(); // the rows stay as they were. 行还是原来那些。
+            CollectionAssert.AreEqual(new[] { 0, 0 }, ClickAll(text));
+        }
+
         [Test]
         public void KeptPlainLogs_StillHighlight_WhateverWasLoggedMeanwhile()
         {

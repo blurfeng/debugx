@@ -22,6 +22,14 @@ public static class SmokeBuilder
         // SmokeTest checks that the player uses this level of Master (-2). SmokeTest 检查包里用的是 Master（-2）的这个级别。
         var settings = DebugxLog.DebugxProjectSettingsAsset.Instance;
         settings.defaultMemberAssets[Array.FindIndex(settings.defaultMemberAssets, m => m.key == -2)].minLevelDefault = DebugxLog.DebugxLogLevel.Warning;
+        // One rule of each type, checked by SmokeTest. 每种类型一条规则，由 SmokeTest 检查。
+        settings.memberRules = new[]
+        {
+            new DebugxLog.DebugxMemberRuleAsset { type = DebugxLog.DebugxMemberRuleType.TextStart, match = "SMOKE-bare", memberKey = -1 },
+            new DebugxLog.DebugxMemberRuleAsset { type = DebugxLog.DebugxMemberRuleType.Namespace, match = "SmokeNamespace", memberKey = -1 },
+            new DebugxLog.DebugxMemberRuleAsset { type = DebugxLog.DebugxMemberRuleType.Assembly, match = "Assembly-CSharp", memberKey = -2 },
+            new DebugxLog.DebugxMemberRuleAsset { type = DebugxLog.DebugxMemberRuleType.Namespace, match = "UnityEngine", memberKey = -1 },
+        };
         EditorUtility.SetDirty(settings);
         AssetDatabase.SaveAssets();
 

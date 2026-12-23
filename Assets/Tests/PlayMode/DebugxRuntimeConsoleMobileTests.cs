@@ -320,6 +320,109 @@ namespace DebugxLog.Tests
             Assert.AreEqual(DisplayStyle.None, Get<VisualElement>("_sourcePopup").resolvedStyle.display, "its button is gone");
         }
 
+        // P3-R: folded into "More", a filter that hides logs would look like lost logs. P3-R：收进 “More” 的过滤藏了日志时，看上去像丢了日志。
+        [UnityTest]
+        public IEnumerator Narrow_MoreButton_ShowsThatAFilterItHoldsIsOn()
+        {
+            yield return Open(247, 549, maximized: true, logs: 3);
+            VisualElement more = Get<Button>("_moreButton");
+            Color off = more.resolvedStyle.backgroundColor;
+            var criteria = Get<LogFilterCriteria>("_criteria");
+
+            foreach (var (name, on, reset) in new (string, System.Action, System.Action)[]
+            {
+                ("Debugx Only", () => criteria.OnlyDebugx = true, () => criteria.OnlyDebugx = false),
+                ("Net", () => criteria.NetTagMode = NetTagFilterMode.Server, () => criteria.NetTagMode = NetTagFilterMode.All),
+                ("Members", () => Call("OnMemberToggle", -1, false), () => Call("OnMemberToggle", -1, true)),
+            })
+            {
+                on();
+                Call("OnCriteriaChanged");
+                yield return WaitForLayout();
+                Assert.AreNotEqual(off, more.resolvedStyle.backgroundColor, name);
+                reset();
+                Call("OnCriteriaChanged");
+                yield return WaitForLayout();
+                Assert.AreEqual(off, more.resolvedStyle.backgroundColor, name + " off again");
+            }
+
+            // Kept from the last session, too. 上次会话留下的过滤也一样。
+            criteria.OnlyDebugx = true;
+            DestroyConsole();
+            yield return Open(247, 549, maximized: true);
+            Assert.AreNotEqual(off, Get<Button>("_moreButton").resolvedStyle.backgroundColor, "a filter kept from the last session");
+        }
+
+        // P3-R: on a phone's restored panel the popup reaches the corner. P3-R：手机上还原后的面板里，弹层会伸到右上角。
+        [UnityTest]
+        public IEnumerator TinyPanel_PopupCloseButton_IsNotUnderThePanelsOwn()
+        {
+            yield return Open(549, 247, maximized: false);
+            Call("ToggleMore");
+            foreach (string popup in new[] { "Member", "Source" })
+            {
+                Call($"Set{popup}Popup", true);
+                yield return Settle();
+                VisualElement root = Get<VisualElement>($"_{popup.ToLowerInvariant()}Popup");
+                VisualElement close = root.Query<Button>().Where(b => b.text == "X").First();
+                VisualElement hit = root.panel.Pick(close.worldBound.center);
+                Assert.IsTrue(hit == close || close.Contains(hit), $"{popup}: {Describe(hit)} is on top of the popup's close button");
+            }
+        }
+
+        // P3-R: a filter that leaves more than a screenful, but less than the scroll position, puts the list at its end.
+        // P3-R：过滤后剩下的仍超过一屏、但比滚动位置短时，列表就到了末尾。
+        [UnityTest]
+        public IEnumerator ScrolledUpList_ThatAFilterShortens_FollowsNewLogsAgain()
+        {
+            yield return Open(549, 600, maximized: true);
+            for (int i = 0; i < 200; i++) Debug.Log(i % 4 == 0 ? "mobile-keep" : "mobile-drop");
+            yield return Settle();
+            ScrollView scroll = List.Q<ScrollView>();
+            scroll.verticalScroller.value = scroll.verticalScroller.highValue * 0.8f;
+            yield return Settle();
+            Assert.IsFalse(Get<bool>("_stickToBottom"));
+
+            Get<LogFilterCriteria>("_criteria").Search.Text = "mobile-keep";
+            Call("OnCriteriaChanged");
+            yield return Settle();
+            Assert.Greater(scroll.verticalScroller.highValue, 100f, "still more than a screenful");
+            Debug.Log("mobile-keep last");
+            yield return Settle();
+            Assert.AreEqual("mobile-keep last", ((CollapsedRow)List.itemsSource[List.itemsSource.Count - 1]).Entry.PlainText);
+            Assert.IsFalse(IsShown(Root.Q<Button>("debugx-new-below")));
+        }
+
+        // P3-R: only the component is disabled, so the UIDocument keeps its root. P3-R：只停用组件，UIDocument 的根元素还在。
+        [UnityTest]
+        public IEnumerator DisabledComponent_TakesItsPanelAway_AndEnablingShowsOne()
+        {
+            yield return Open(549, 600, maximized: true);
+            _console.enabled = false;
+            Assert.AreEqual(0, Root.Query<ListView>().ToList().Count, "no panel while disabled");
+            _console.enabled = true;
+            yield return Settle();
+            Assert.AreEqual(1, Root.Query<ListView>().ToList().Count);
+            Assert.IsTrue(IsShown(List));
+        }
+
+        // P3-R: the default theme marks a selected row in light gray, under light text. P3-R：默认主题用浅灰标出选中行，而文字也是浅色。
+        [UnityTest]
+        public IEnumerator SelectedRow_KeepsItsTextReadable()
+        {
+            yield return Open(549, 600, maximized: true, logs: 5);
+            List.SetSelection(1);
+            foreach (bool focused in new[] { false, true })
+            {
+                if (focused) List.Focus();
+                yield return WaitForLayout();
+                VisualElement item = List.Query(className: "unity-collection-view__item--selected").First();
+                Color back = item.resolvedStyle.backgroundColor, text = item.Q<Label>("msg").resolvedStyle.color;
+                Assert.AreEqual(1f, back.a, 0.01f, "the row is marked");
+                Assert.Greater(text.grayscale - back.grayscale, 0.4f, focused ? "with the focus" : "without the focus");
+            }
+        }
+
         // P3-6: the minimum level button of each member, on the narrowest panel. P3-6：最窄的面板上，每个成员的最低级别按钮。
         [UnityTest]
         public IEnumerator Portrait_SettingsPopup_FitsNameAndLevel_AndPressingChangesTheLevel()

@@ -179,13 +179,8 @@ namespace DebugxLog.Console.Runtime
             panel.Add(divider);
             panel.Add(detailArea);
 
-            // Filter / source popups overlay the panel (hidden until their toolbar buttons open them).
-            // 过滤 / 源头弹层覆盖在面板上（隐藏，直到各自工具栏按钮打开）。
-            panel.Add(BuildMemberPopup());
-            panel.Add(BuildSourcePopup());
-
-            // Maximize and close (×) pinned to the panel's top-right corner, above everything.
-            // 最大化与关闭（×）钉在面板右上角，置于所有内容之上。
+            // Maximize and close (×) pinned to the panel's top-right corner, above everything but the popups.
+            // 最大化与关闭（×）钉在面板右上角，置于除弹层外的所有内容之上。
             var corner = new VisualElement();
             corner.style.position = Position.Absolute;
             corner.style.top = 2;
@@ -201,6 +196,12 @@ namespace DebugxLog.Console.Runtime
                 _cornerWidth = evt.newRect.width;
                 ApplyToolbarLayout();
             });
+
+            // Filter / source popups overlay the panel (hidden until their toolbar buttons open them). Added last: on a tiny panel
+            // they reach the corner, and pressing a popup's own × must not close the console.
+            // 过滤 / 源头弹层覆盖在面板上（隐藏，直到各自工具栏按钮打开）。最后添加：很小的面板上它们会伸到右上角，点弹层自己的 × 不能把 Console 关掉。
+            panel.Add(BuildMemberPopup());
+            panel.Add(BuildSourcePopup());
 
             _panelRoot = panel;
             ApplyMaximized();
@@ -667,7 +668,14 @@ namespace DebugxLog.Console.Runtime
                 UpdateDetail(_rows[_selectedIndex].Entry);
         }
 
-        private void ApplyCriteria() => _store.SetFilterCriteria(_criteria);
+        private void ApplyCriteria()
+        {
+            _store.SetFilterCriteria(_criteria);
+            // The filters folded into "More" would otherwise look like lost logs. The search and the counts are always in view.
+            // 否则收进 “More” 的过滤会让人以为日志丢了。搜索与三个计数一直看得见，不用提示。
+            bool hiding = _criteria.OnlyDebugx || _criteria.VisibleMemberKeys != null || _criteria.NetTagMode != NetTagFilterMode.All;
+            _moreButton.style.backgroundColor = hiding ? DebugxRuntimeConsoleStyle.ActiveButtonBg : DebugxRuntimeConsoleStyle.ButtonBg;
+        }
 
         private void ForceRefresh()
         {
@@ -780,7 +788,9 @@ namespace DebugxLog.Console.Runtime
             // A list that fits is at its bottom: follow new rows again once it overflows, or a filter that left a few rows
             // after scrolling up would leave the list stuck at the top (and Update would stop refreshing it).
             // 放得下的列表就算在底部：之后行数超出一屏时要继续追新，否则上翻后过滤到只剩几行，列表会停在顶部（Update 也不再刷新它）。
-            if (!ListCanScroll()) _stickToBottom = true;
+            // The same for a filter that leaves more than a screenful but ends above the old position: the list is moved to its new end
+            // without a scroll event. 过滤后仍超出一屏、但比原来的位置短时也一样：列表被挪到新的末尾，不会触发滚动事件。
+            if (!ListCanScroll() || _listScroll.verticalScroller.value >= _listScroll.verticalScroller.highValue - 1f) _stickToBottom = true;
             if (!_stickToBottom || _rows.Count == 0) return;
             _listView.ScrollToItem(_rows.Count - 1);
         }

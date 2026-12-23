@@ -71,6 +71,17 @@ namespace DebugxLog.Tests
         private const int None = DebugxLogEntry.UncategorizedKey;
 
         [Test]
+        public void ChangingAMembersKey_KeepsItsRules()
+        {
+            var move = typeof(DebugxLog.Editor.DebugxTools).Assembly.GetType("DebugxLog.Editor.DebugxProjectSettingsProvider")
+                .GetMethod("MoveMemberRules", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+            var rules = new[] { new DebugxMemberRuleAsset { memberKey = 1 }, new DebugxMemberRuleAsset { memberKey = 2 }, new DebugxMemberRuleAsset { memberKey = 1 } };
+            move.Invoke(null, new object[] { rules, 1, 5 });
+            CollectionAssert.AreEqual(new[] { 5, 2, 5 }, rules.Select(r => r.memberKey));
+            move.Invoke(null, new object[] { null, 1, 5 }); // a settings asset from before the rules. 还没有规则的旧设置资源。
+        }
+
+        [Test]
         public void Match_ChangesTheMemberDataOnly()
         {
             Rules(Text("[Net]"));
@@ -96,6 +107,26 @@ namespace DebugxLog.Tests
         {
             Rules(Text("[Net]"));
             Assert.AreEqual(key, KeyOf(text));
+        }
+
+        // P3-R: a log printed by the ToString() of another log's message. P3-R：另一条日志的消息在 ToString() 里打的日志。
+        [Test]
+        public void NestedLog_BelongsToTheCodeThatPrintedIt()
+        {
+            Rules(Namespace("B", 2), Namespace("A"));
+            Assert.AreEqual(1, KeyOf("x", "UnityEngine.Debug:Log (object)\nA.Foo:ToString ()\nUnityEngine.Logger:GetString (object)\n" +
+                "UnityEngine.Logger:Log (UnityEngine.LogType,object)\nUnityEngine.Debug:Log (object)\nB.Bar:Run ()"));
+        }
+
+        // P3-R: IL2CPP names a coroutine of a class without a namespace like this; the engine frame that runs it isn't the caller.
+        // P3-R：没有命名空间的类，IL2CPP 这样写它的协程；运行它的引擎帧不是调用者。
+        [TestCase("<Co>d__5:MoveNext()")]
+        [TestCase("<>c:<Run>b__0_0()")]
+        public void Il2cppFrameWithoutANamespace_IsNotTakenForTheEngine(string frame)
+        {
+            Rules(Namespace("UnityEngine"), Assembly("UnityEngine.CoreModule"));
+            Assert.AreEqual(None, KeyOf("x", "UnityEngine.Debug:Log(Object)\n" + frame +
+                "\nUnityEngine.SetupCoroutine:InvokeMoveNext(IEnumerator, IntPtr)"));
         }
 
         [TestCase("A.B.Foo:Run ()", 1)]

@@ -611,8 +611,9 @@ namespace DebugxLog.Editor
 
                 if (setKey)
                 {
-                    mInfo.key = changeKey;
                     Undo.RecordObject(SettingsAsset, "Member Key Change");
+                    MoveMemberRules(SettingsAsset.memberRules, mInfo.key, changeKey);
+                    mInfo.key = changeKey;
                 }
             }
 
@@ -634,6 +635,13 @@ namespace DebugxLog.Editor
             }
 
             EditorGUILayout.EndHorizontal();
+        }
+
+        // A member whose key changes keeps its rules. 成员改了 key，归入它的规则跟着改。
+        private static void MoveMemberRules(DebugxMemberRuleAsset[] rules, int oldKey, int newKey)
+        {
+            for (int i = 0; i < (rules?.Length ?? 0); i++)
+                if (rules[i].memberKey == oldKey) rules[i].memberKey = newKey;
         }
 
         /// <summary>

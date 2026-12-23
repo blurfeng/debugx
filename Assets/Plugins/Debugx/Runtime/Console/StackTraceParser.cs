@@ -176,13 +176,18 @@ namespace DebugxLog.Console
         {
             if (string.IsNullOrEmpty(stackTrace)) return null;
 
-            // Start at the last log call, which is below a custom logHandler. An exception's trace starts where it was thrown, and
-            // Unity appends the LogException call that reported it. 从最后一个日志调用开始，它在自定义 logHandler 的下面。
-            // 异常的堆栈从抛出处开始，后面接着 Unity 附上的 LogException 调用。
+            // Start at the innermost log call, which is below a custom logHandler; one further down is being printed itself, and its
+            // message's ToString() logged this one. An exception's trace starts where it was thrown, and Unity appends the
+            // LogException call that reported it. 从最内层的日志调用开始，它在自定义 logHandler 的下面；更靠下的那个自己还在打印中，
+            // 是它的消息的 ToString() 打了这一条。异常的堆栈从抛出处开始，后面接着 Unity 附上的 LogException 调用。
             bool exception = logType == LogType.Exception;
-            int pos = exception ? 0 : Math.Max(0, Math.Max(
-                stackTrace.LastIndexOf("UnityEngine.Debug:", StringComparison.Ordinal),
-                stackTrace.LastIndexOf("UnityEngine.Logger:", StringComparison.Ordinal)));
+            int pos = 0;
+            if (!exception)
+            {
+                int debug = stackTrace.IndexOf("UnityEngine.Debug:", StringComparison.Ordinal);
+                int logger = stackTrace.IndexOf("UnityEngine.Logger:", StringComparison.Ordinal);
+                pos = Math.Max(0, debug < 0 || logger < 0 ? Math.Max(debug, logger) : Math.Min(debug, logger));
+            }
             while (pos < stackTrace.Length)
             {
                 int end = stackTrace.IndexOf('\n', pos);
@@ -213,19 +218,20 @@ namespace DebugxLog.Console
         // The forms Unity prints (seen on 2022.3 and 6000.3, Mono and IL2CPP):
         //   N.Type:Method (int)   N.Type/Nested:Method ()   N.Type`1<int>:Method ()   N.Type:<Run>b__0 ()          a log
         //   N.Type.Method (System.Int32 x)   N.Type+Nested.Method ()   N.Type`1[T].Method[U] ()   N.Type.<Run>g__Local|0 ()   an exception
-        //   N.<Run>d__1:MoveNext()   IL2CPP leaves the outer type out: "N." is returned, which still tells the namespace
+        //   N.<Run>d__1:MoveNext()   IL2CPP leaves the outer type out: "N." is returned, which still tells the namespace ("." without one)
         // A multi-line message can end up in the trace too; such lines give null.
         // Unity 打出的几种写法（在 2022.3 与 6000.3、Mono 与 IL2CPP 上见到的）如上：前一行是普通日志，后一行是异常；最后一种是 IL2CPP 略去了外层类型，
-        // 此时返回 "N."，仍能看出命名空间。多行消息也可能混进堆栈，那些行返回 null。
+        // 此时返回 "N."，仍能看出命名空间（没有命名空间时返回 "."）。多行消息也可能混进堆栈，那些行返回 null。
         private static string OutermostType(string line, out bool colonForm)
         {
             colonForm = false;
             int end = line.IndexOfAny(_typeNameEnds);
             int parens = line.IndexOf('(');
-            if (end <= 0 || parens < 0) return null;
+            if (end < 0 || parens < 0) return null;
 
             int colon = line.IndexOf(':');
             colonForm = colon > 0 && colon < parens;
+            if (end == 0) return colonForm && line[0] == '<' ? "." : null;
             string head = line.Substring(0, end);
             switch (line[end])
             {

@@ -172,7 +172,7 @@ Put **logs not printed by Debugx** (third-party plugins, the engine, plain `Debu
 
 - **The first matching rule from the top wins**; drag the handle on the left to reorder. Matching is case-sensitive.
 - `Namespace` and `Assembly` rely on the log's stack trace, so **only `Text Start` works for logs without one**: builds with stack traces off, Mono release builds (not Development Builds), and most logs from a connected device. An exception belongs to the code that threw it.
-- In IL2CPP builds, the assembly can't be told for logs from coroutines, `async` methods and lambdas; use `Namespace` there.
+- In IL2CPP builds, the assembly can't be told for logs from coroutines, `async` methods and lambdas; use `Namespace` there. A method that ends with the log call, or that was inlined, is optimized out of the stack trace, and the log then belongs to the code that called the method; use `Text Start` for those.
 - A rule shown in red has no effect: its text is empty, or its member was deleted.
 - Changes only affect later logs. The log's text stays as it is, and compile messages are left alone.
 - **This only affects display and filtering in the Debugx Console**: the members' switches, their minimum levels and the log file don't apply to these logs.
@@ -335,7 +335,7 @@ The overlay's features are largely the same as the editor version (adapted for t
 
 - Left of the close button in the top right is **maximize / restore**. Maximized fills the safe area, restored takes 66% of it. Phones start maximized and desktops don't; your choice is saved.
 - The floating button and the panel stay inside the **safe area** (clear of notches and rounded corners) and adjust after a rotation or resolution change.
-- On a narrow panel (less than 640 logical units wide, such as a phone) the toolbar keeps only `Clear`, `Copy`, the three counts and `More`; `More` shows the rest, including the search row's `.*`, `Aa` and `Stack`.
+- On a narrow panel (less than 640 logical units wide, such as a phone) the toolbar keeps only `Clear`, `Copy`, the three counts and `More`; `More` shows the rest, including the search row's `.*`, `Aa` and `Stack`. It is blue while one of its filters (`Debugx Only`, `Members`, `Net`) hides logs.
 - On a narrow or short panel (a phone, portrait or landscape) the detail pane shows only while a log is selected; the `X` in its top right closes it.
 - While the panel is closed, the floating button shows how many errors (Error / Exception / Assert, startup ones included) have arrived and turns red; opening the panel resets it.
 - When the list is scrolled up, `+N` at its bottom counts the logs that arrived since it left the bottom and pass the current filter; tap it to go back to the bottom.

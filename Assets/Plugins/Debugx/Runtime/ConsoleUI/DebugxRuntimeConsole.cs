@@ -254,6 +254,9 @@ namespace DebugxLog.Console.Runtime
             // UIDocument drops its root when disabled and creates a fresh, empty one when enabled again, so the panel must
             // be rebuilt on that new root (and its scroll view hooked again) — otherwise the overlay stays invisible.
             // UIDocument 停用时丢弃根元素，再次启用时新建一个空的根元素，因此必须在新根上重建面板（并重新挂接滚动视图）——否则叠层一直不可见。
+            // When only this component is disabled the root stays, so the panel is taken off it here.
+            // 只停用本组件时根元素还在，所以在这里把面板从上面摘掉。
+            _safeRoot?.RemoveFromHierarchy();
             _uiBuilt = false;
             _listScroll = null;
             _memberPopupOpen = false;

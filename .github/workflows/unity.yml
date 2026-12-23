@@ -147,13 +147,19 @@ jobs:
           problem() { echo "::error::$1"; fail=1; }
           log=ci-out/player.log
           code=0
-          sudo chmod +x ci-project/build/Smoke
-          timeout 120 ci-project/build/Smoke -batchmode -nographics -logFile "$PWD/$log" || code=$?
+          # Player.log starts with the player's path, and the checkout's own path contains the repository name, debugx.
+          # Player.log 开头是包的路径，而检出目录的路径里有仓库名 debugx。
+          player="$RUNNER_TEMP/smoke"
+          sudo cp -r ci-project/build "$player"
+          sudo chown -R "$USER" "$player"
+          chmod +x "$player/Smoke"
+          (cd "$player" && timeout 120 ./Smoke -batchmode -nographics -logFile "$RUNNER_TEMP/player.log") || code=$?
+          cp "$RUNNER_TEMP/player.log" $log || true
           [ $code = 0 ] || problem "包退出码 $code"
           grep -q 'SMOKE-done' $log || problem '冒烟脚本没有跑完'
           if grep 'SMOKE-FAIL' $log; then problem '有 SMOKE-FAIL'; fi
           if grep -v '^SMOKE-FAIL' $log | grep -E 'Exception\b'; then problem 'Player.log 里有异常'; fi
-          dirs=(ci-project/build)
+          dirs=("$player")
           data="$HOME/.config/unity3d/SmokeVerify/$PRODUCT"
           [ -d "$data" ] && dirs+=("$data")
           mapfile -t files < <(find "${dirs[@]}" -type f -name 'DebugxLog*.log')

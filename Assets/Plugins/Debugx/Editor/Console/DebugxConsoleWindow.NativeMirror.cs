@@ -203,6 +203,10 @@ namespace DebugxLog.Console.Editor
             _store.Pump(); // the store may hold newer logs than the buffer. 原生存储里可能有比缓冲更新的日志。
             NoteDroppedLogs();
             if (!NeedsContextLookup(e)) return _mirroredContextIds.TryGetValue(e.SequenceId, out long known) ? known : e.ContextId;
+            // Still shown (a list scrolled up isn't rebuilt), but the buffer has dropped it, and maybe others with the same text after
+            // it: which row in the store is its own can't be told. 还显示着（列表上翻时不重建），但缓冲已把它挤掉，它之后同样文字的也可能被挤掉：
+            // 分不清存储里哪一行才是它的。
+            if (_store.Buffer.Count == 0 || e.SequenceId < _store.Buffer[0].SequenceId) return 0;
 
             return EditorLogEntriesMirror.ReadContextIds(SameLogsBackTo(e)).TryGetValue(e.SequenceId, out long id) ? id : 0;
         }
