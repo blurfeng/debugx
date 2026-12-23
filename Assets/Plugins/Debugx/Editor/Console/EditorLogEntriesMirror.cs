@@ -64,6 +64,13 @@ namespace DebugxLog.Console.Editor
         private const int ScriptingMask =
             ModeScriptingError | ModeScriptingWarning | ModeScriptingLog | ModeScriptingException | ModeScriptingAssertion;
 
+        // Together with a scripting bit: a row Unity 6's editor wrote for a player that sends its logs in batches
+        // (PlayerConnectionLogReceiver.LogMessageMultiple); these never reach Application.logMessageReceived. Unity uses the
+        // same bit for ModeVisualScriptingError, whose rows have no scripting bit.
+        // 与脚本位同时出现时：Unity 6 的编辑器为成批发送日志的玩家程序写入的行（PlayerConnectionLogReceiver.LogMessageMultiple），
+        // 它们从不到达 Application.logMessageReceived。Unity 的 ModeVisualScriptingError 用的是同一位，但那些行没有脚本位。
+        private const int ModePlayerBatch = 1 << 22;
+
         // Matches Unity's C# compile message format: "...(line,col): error CS0103: ..." / "...: warning CS0414: ...".
         // Used by LooksLikeCompileMessage to spot a live-channel copy of a compile message so it can be reconciled
         // against the authoritative mirror set (absorbed into the single Compile entry) instead of showing twice.
@@ -81,6 +88,7 @@ namespace DebugxLog.Console.Editor
             public int Line;
             public int Mode;
             public string Stack; // native mirror only; null for compile entries. 仅原生镜像使用；编译条目为 null。
+            public bool FromPlayer; // native mirror only. A player's log that never reached the log callback. 仅原生镜像使用。没有经过日志回调的玩家程序日志。
             public long ContextId; // native mirror only. The object's id, 0 for none. 仅原生镜像使用。物体的 ID，没有时为 0。
 
             /// <summary>Stable identity used to de-dup across repeated scans. 用于多次扫描去重的稳定标识。</summary>
@@ -177,6 +185,28 @@ namespace DebugxLog.Console.Editor
         }
 
         /// <summary>
+        /// Make the editor take in the logs of connected players. Unity only starts that when its own Console window opens, so
+        /// with the Debugx Console alone they would show nowhere. Whether they are received is still up to the user's "Player
+        /// Logging" setting there. Main thread only.
+        /// 让编辑器接收已连接玩家程序的日志。Unity 要等自己的 Console 窗口打开过才开始接收，只用 Debugx Console 时哪里都看不到它们。
+        /// 是否接收仍由用户在原生 Console 里的 “Player Logging” 设置决定。仅主线程。
+        /// </summary>
+        internal static void StartPlayerLogReceiver()
+        {
+            try
+            {
+                Type receiver = typeof(UnityEditor.Editor).Assembly.GetType("UnityEditor.PlayerConnectionLogReceiver");
+                if (receiver == null) return;
+                typeof(UnityEditor.ScriptableSingleton<>).MakeGenericType(receiver)
+                    .GetProperty("instance", BindingFlags.Public | BindingFlags.Static)?.GetValue(null);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[Debugx] Console can't receive the logs of connected players until the native Console window is opened: " + ex.Message);
+            }
+        }
+
+        /// <summary>
         /// Whether a log condition looks like a Unity C# compile message. Used by the Console's reconciliation to spot a
         /// live-channel copy of a compile message and absorb it into the authoritative mirror set. Thread-safe (pure).
         /// 某条日志文本是否像 Unity C# 编译消息。供 Console 对账识别 live 通道的编译消息副本并吸收进权威镜像集。线程安全（纯函数）。
@@ -238,7 +268,8 @@ namespace DebugxLog.Console.Editor
         /// <summary>
         /// Read the native-only entries appended since a cursor: engine messages (e.g. a graphics-thread assert) that Unity
         /// writes only into the editor console and never raises on <c>Application.logMessageReceived(Threaded)</c>.
-        /// Scripting and compile rows are skipped (they reach the Console another way). <paramref name="rowsSeen"/> +
+        /// Scripting and compile rows are skipped (they reach the Console another way), except the logs a connected player
+        /// sent in batches, which only exist here. <paramref name="rowsSeen"/> +
         /// <paramref name="anchor"/> (the last row read that is not a compile message, see ResumeIndex) form the cursor and
         /// are advanced to the end; rows deleted before the anchor are tolerated, while a store cleared since restarts from
         /// row 0. With <paramref name="collect"/>
@@ -246,7 +277,8 @@ namespace DebugxLog.Console.Editor
         /// rows are skipped): for the first scan after a domain reload, whose script rows never reached the Console's log
         /// callback. Returns null when the internal API is unavailable. Main thread only.
         /// 读取自游标以来新增的“纯原生”条目：Unity 只写进编辑器控制台、从不经 <c>Application.logMessageReceived(Threaded)</c>
-        /// 发出的引擎消息（如图形线程的断言）。脚本与编译行被跳过（它们另有途径到达 Console）。<paramref name="rowsSeen"/> +
+        /// 发出的引擎消息（如图形线程的断言）。脚本与编译行被跳过（它们另有途径到达 Console），已连接的玩家程序成批发来的日志除外，它们只存在于此。
+        /// <paramref name="rowsSeen"/> +
         /// <paramref name="anchor"/>（最后读到的非编译行的消息，见 ResumeIndex）构成游标，并前移到末尾；锚点之前有行被删掉时可以接着读，
         /// 其后原生存储被清空过则从第 0 行重来。
         /// <paramref name="collect"/> 为 false 时只移动游标。<paramref name="includeScripting"/> 为 true 时脚本行也返回（只跳过编译行）：
@@ -268,14 +300,15 @@ namespace DebugxLog.Console.Editor
             {
                 int resumed = ResumeIndex(count, row, seen, anc);
                 lost = seen > 0 && resumed == 0;
-                bool scripts = includeScripting && (!lost || count < seen);
-                int skipMask = scripts ? CompileMask : ScriptingMask | CompileMask;
+                bool loggedRows = !lost || count < seen;
+                int skipMask = includeScripting && loggedRows ? CompileMask : ScriptingMask | CompileMask;
                 seen = resumed;
 
                 for (int i = seen; collect && i < count; i++)
                 {
                     int mode = ModeAt(i, row);
-                    if (mode == 0 || (mode & skipMask) != 0) continue;
+                    bool fromPlayer = IsPlayerBatch(mode);
+                    if (mode == 0 || (fromPlayer ? !loggedRows : (mode & skipMask) != 0)) continue;
 
                     object logEntry = row(i);
                     (string message, string stack) = SplitMessage(logEntry);
@@ -285,6 +318,7 @@ namespace DebugxLog.Console.Editor
                         Message = message,
                         Stack = stack.Length == 0 ? null : stack,
                         ContextId = ContextIdOf(logEntry),
+                        FromPlayer = fromPlayer,
                         File = _fFile != null ? _fFile.GetValue(logEntry) as string : null,
                         Line = _fLine != null ? Convert.ToInt32(_fLine.GetValue(logEntry)) : 0,
                         Type = NativeTypeOf(mode),
@@ -345,9 +379,13 @@ namespace DebugxLog.Console.Editor
         {
             string msg = MessageOf(logEntry);
             int split = _fCallstackStart != null ? Convert.ToInt32(_fCallstackStart.GetValue(logEntry)) : -1;
+            // Unity leaves the device prefix out of the count there. 那种行 Unity 给出的起点没有算上设备前缀。
+            if (split > 0 && IsPlayerBatch(Convert.ToInt32(_fMode.GetValue(logEntry)))) split += ConsoleTextUtil.DevicePrefixLength(msg);
             bool hasSplit = split > 0 && split < msg.Length;
             return (TrimLineEnd(hasSplit ? msg.Substring(0, split) : msg), hasSplit ? msg.Substring(split).Trim() : string.Empty);
         }
+
+        private static bool IsPlayerBatch(int mode) => (mode & ModePlayerBatch) != 0 && (mode & ScriptingMask) != 0;
 
         private static string TrimLineEnd(string s) => s.TrimEnd('\r', '\n');
 
@@ -464,6 +502,7 @@ namespace DebugxLog.Console.Editor
         // Same severity mapping as the native Console's row icon. 与原生 Console 行图标相同的严重级别映射。
         private static LogType NativeTypeOf(int mode)
         {
+            if (IsPlayerBatch(mode)) mode &= ~ModePlayerBatch;
             if ((mode & ModeScriptingException) != 0) return LogType.Exception;
             if ((mode & (ModeAssert | ModeScriptingAssertion)) != 0) return LogType.Assert;
             if ((mode & (NativeErrorMask | ModeScriptingError)) != 0) return LogType.Error;

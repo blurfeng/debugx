@@ -58,6 +58,19 @@ namespace DebugxLog.Console
             return m.Success ? m.Length : 0;
         }
 
+        /// <summary>
+        /// Length of the prefix Unity's editor puts before a connected player's log (<c>&lt;i&gt;AndroidPlayer "name"&lt;/i&gt; </c>),
+        /// or 0 when the text has none.
+        /// Unity 编辑器加在已连接玩家程序日志前面的前缀（<c>&lt;i&gt;AndroidPlayer "名字"&lt;/i&gt; </c>）的长度；没有该前缀时返回 0。
+        /// </summary>
+        public static int DevicePrefixLength(string text)
+        {
+            const string start = "<i>", end = "\"</i> ";
+            if (text == null || !text.StartsWith(start, StringComparison.Ordinal)) return 0;
+            int i = text.IndexOf(end, StringComparison.Ordinal);
+            return i < 0 || text.IndexOf('\n', 0, i) >= 0 ? 0 : i + end.Length;
+        }
+
         /// <summary>Max characters shown in a list row (it only ever shows one line). 列表行最多显示的字符数（行只显示一行）。</summary>
         public const int RowTextMaxLength = 512;
 

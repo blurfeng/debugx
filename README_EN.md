@@ -265,6 +265,18 @@ Once logs have been dropped since the last Clear (the buffer is full, or logs ar
 - The list **auto-scrolls to the newest when pinned to the bottom**; scrolling up pauses auto-scroll, and scrolling back to the bottom resumes it.
 - Logs are **persisted across recompiles / domain reloads** (cleared after an editor restart); compile errors are mirrored in automatically, and on consecutive compile failures only the latest batch is kept (matching the native Console).
 
+### Logs from Devices
+Logs of a Development Build connected to the editor (a device, an emulator or a build on this computer) also show in the editor's Debugx Console, grouped by member, and are filtered, searched and collapsed like the editor's own:
+1. Make a Development Build and keep the `DEBUG_X` macro.
+2. Run it and pick the device in the dropdown at the top of the Profiler window or the native Console. A build made with Autoconnect Profiler connects by itself.
+3. Keep the Debugx Console window open. The native Console doesn't have to be.
+
+Each message starts with the device's name, such as `AndroidPlayer "Pixel"`. Note that:
+- Members are told by the `[Sig: signature]` in the log: **a member with `LogSignature` (print the signature) off can't be recognized and stays in `Uncategorized`**, as do logs not printed by Debugx.
+- Key, color and header come from the members currently configured in the editor. A signature that is no longer configured goes to `Unregistered`.
+- By default Unity doesn't send the stack traces of device logs to the editor, so the detail pane usually shows none.
+- If nothing arrives, check that `Player Logging` isn't turned off in the same dropdown of the native Console.
+
 ### Editor Panel
 Click **Editor** in the toolbar to expand it. This panel gathers the view options pulled out of the toolbar together with the old control panel's runtime / test switches in one place, convenient for tuning while running in the editor:
 - **View options** (always available): `Debugx Only` (show only logs tagged `[Debugx]`, hiding Uncategorized), `Show Timestamp` (per-row time column), `Stack: Script Only` (show only business script frames in the detail stack, hiding engine and plugin-internal frames).
@@ -355,4 +367,4 @@ If your code is in an asmdef of its own, reference `DebugxLog.Console.Runtime.UI
 > 1. You must add the `DEBUG_X` macro to your project to enable Debugx.
 > 2. If the `DebugxLogger` class isn't generated after updating the plugin, use the menu `Tools -> Debugx -> Regenerate DebugxLogger Class` to force regeneration.
 > 3. Versions before `2.3.0` cannot be updated normally due to changes in folder structure and UPM links — remove the old version and reinstall.
-> 4. A project may replace `Debug.unityLogger.logHandler` and add a prefix or suffix (a time, a frame number) to the log text; the Debugx Console still recognizes Debugx logs by member. A `logHandler` that hands logs to another thread before printing them is not supported: Debugx logs printed that way are grouped under Uncategorized.
+> 4. A project may replace `Debug.unityLogger.logHandler` and add a prefix or suffix (a time, a frame number) to the log text; the Debugx Console still recognizes Debugx logs by member. A `logHandler` that hands logs to another thread before printing them is not supported: Debugx logs printed that way may be grouped under Uncategorized.

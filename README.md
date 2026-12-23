@@ -265,6 +265,18 @@ Debugx 内置了几个固定的预设成员，它们的 Key 已保留，请勿�
 - 列表**贴底时自动滚动**到最新；向上滚动会暂停自动滚动，滚回底部时恢复。
 - 日志会**跨重编译 / 域重载持久保留**（编辑器重启后清空）；编译报错会自动镜像进来，连续编译失败时只保留最新一批（对标原生 Console）。
 
+### 真机日志
+连接到编辑器的 Development Build（真机、模拟器或本机的打包程序）打的日志，也会显示在编辑器的 Debugx Console 里，并按成员归类，过滤、搜索、折叠都与编辑器里的日志一样：
+1. 用 Development Build 打包，并保留 `DEBUG_X` 宏。
+2. 运行后在 Profiler 窗口或原生 Console 顶部的下拉菜单里选中该设备。打包时勾选 Autoconnect Profiler 则会自动连接。
+3. 让 Debugx Console 窗口开着。不需要打开原生 Console。
+
+消息前面会带上设备名，例如 `AndroidPlayer "Pixel"`。需要注意：
+- 成员是按日志里的 `[Sig: 签名]` 认出来的：**关闭了 `LogSignature`（打印签名）的成员认不出来，仍在 `未分类`**。非 Debugx 的日志同样在 `未分类`。
+- key、颜色与 Header 取自编辑器当前的成员配置。配置里已经没有的签名归到 `未注册`。
+- Unity 默认不把真机日志的堆栈发给编辑器，所以详情里通常没有堆栈。
+- 一条都收不到时，检查原生 Console 同一个下拉菜单里的 `Player Logging` 是否被关掉了。
+
 ### Editor 面板
 点击工具栏 **Editor（编辑器）** 展开。此面板把从工具栏收拢的视图选项与旧控制面板的运行时 / 测试开关集中到一处，便于在编辑器里边跑边调：
 - **视图选项**（始终可用）：`仅Debugx`（只显示带 `[Debugx]` 标签的日志，隐藏 Uncategorized）、`显示时间戳`（每行时间列）、`堆栈：仅脚本`（详情堆栈仅显示业务脚本帧，隐藏引擎与插件内部帧）。
@@ -355,4 +367,4 @@ public class BlockInputWhileConsoleOpen : MonoBehaviour
 > 1. 必须为项目添加宏 `DEBUG_X` 来启用 Debugx 功能。
 > 2. 在更新插件后如果 `DebugxLogger` 类没有生成，使用菜单 `Tools -> Debugx -> Regenerate DebugxLogger Class` 强制重新生成。
 > 3. 插件在 `2.3.0` 之前的版本因为文件夹结构和 UPM 链接改变，无法正常更新，需要移除旧版本后重新安装。
-> 4. 项目可以替换 `Debug.unityLogger.logHandler`，在日志文本前后加时间、帧号等前缀或后缀，Debugx Console 仍能按成员认出 Debugx 日志。但不支持把日志转到别的线程再输出的 `logHandler`：这样输出的 Debugx 日志会归到 Uncategorized（未分类）。
+> 4. 项目可以替换 `Debug.unityLogger.logHandler`，在日志文本前后加时间、帧号等前缀或后缀，Debugx Console 仍能按成员认出 Debugx 日志。但不支持把日志转到别的线程再输出的 `logHandler`：这样输出的 Debugx 日志可能归到 Uncategorized（未分类）。
