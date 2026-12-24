@@ -14,14 +14,15 @@ namespace DebugxLog.Console.Editor
     /// delivered when a recent live entry not printed by Debugx has the same text and is not yet paired with another row. The cursor
     /// survives domain reloads (SessionState), so no row is mirrored twice; rows logged while the window was closed or during
     /// a reload are picked up by the next scan. Script rows logged during a domain reload, before OnEnable subscribes again
-    /// (e.g. by [InitializeOnLoad] code), are read too, by the first scan after the reload. So are the logs a connected
-    /// player sent in batches (Unity 6), always.
+    /// (e.g. by [InitializeOnLoad] code), are read too, by the first scan after the reload; those logged as Play Mode ends, before
+    /// OnPlayModeChanged subscribes again, by the scan it makes. So are the logs a connected player sent in batches (Unity 6), always.
     /// Debugx Console —— 纯原生日志镜像。部分引擎消息（如图形线程报出的断言 "d3d12: failed to wait for fence"）只写进编辑器控制台
     /// （<c>UnityEditor.LogEntries</c>），从不经 <c>Application.logMessageReceived(Threaded)</c> 发出，live 通道看不到它们。这半边轮询
     /// LogEntries 的总条数，变化时读取游标之后新增的行（<see cref="EditorLogEntriesMirror.ReadNativeEntries"/>），把 live 通道没送来的
     /// 注入为“未分类”条目。许多原生消息（如 "Can't add component"）确实会经 live 通道到达，故某行若有一条最近的、文本相同且尚未与
     /// 其它行配对的 live 非 Debugx 条目，即视为已送达。游标跨域重载存活（SessionState），任何一行都不会被镜像两次；窗口关着或域重载期间
-    /// 打出的行由下一次扫描补上。域重载期间、OnEnable 重新订阅之前由脚本打出的行（如 [InitializeOnLoad] 代码里的）也会读取，由重载后的第一次扫描补上。
+    /// 打出的行由下一次扫描补上。域重载期间、OnEnable 重新订阅之前由脚本打出的行（如 [InitializeOnLoad] 代码里的）也会读取，由重载后的第一次扫描补上；
+    /// 退出 Play 时、OnPlayModeChanged 重新订阅之前打出的，由它做的那次扫描补上。
     /// 已连接的玩家程序成批发来的日志（Unity 6）则始终读取。
     /// </summary>
     public partial class DebugxConsoleWindow
@@ -124,10 +125,10 @@ namespace DebugxLog.Console.Editor
 
         private void ScanNativeRows()
         {
-            // Right after a domain reload (or Play Mode, see OnPlayModeChanged), script rows logged before this window subscribed again (e.g. by [InitializeOnLoad]
-            // code) never reached the live channel: read them too. Those logged after OnEnable did arrive live and are paired
-            // below like the native-only rows. 域重载（或 Play，见 OnPlayModeChanged）刚结束时，本窗口重新订阅之前由脚本打出的行（如 [InitializeOnLoad] 代码里的）
-            // 从未经过 live 通道：这次连它们一起读。OnEnable 之后打出的已经由 live 送达，与纯原生行一样在下方配对。
+            // Right after a domain reload (or Play Mode, see OnPlayModeChanged), script rows logged before this window subscribed
+            // again (e.g. by [InitializeOnLoad] code) never reached the live channel: read them too. Those that did arrive live are
+            // paired below like the native-only rows. 域重载（或 Play，见 OnPlayModeChanged）刚结束时，本窗口重新订阅之前由脚本打出的行
+            // （如 [InitializeOnLoad] 代码里的）从未经过 live 通道：这次连它们一起读。已经由 live 送达的，与纯原生行一样在下方配对。
             bool scriptRows = _nativeScanScriptRows;
             List<EditorLogEntriesMirror.Entry> rows = EditorLogEntriesMirror.ReadNativeEntries(
                 ref _nativeRowsSeen, ref _nativeAnchor, collect: true, out bool cursorLost, includeScripting: scriptRows);
@@ -140,6 +141,9 @@ namespace DebugxLog.Console.Editor
             _nativeLastScanSeq = LastBufferSequence();
             _nativeUsedSeqs.RemoveWhere(s => s <= floor);
             if (rows.Count == 0) return;
+            // Older ones have left a full buffer: they would pair with nothing and come back as the newest logs.
+            // 更早的已被满了的缓冲挤掉：它们配不上任何条目，会被当成最新的日志又加回来。
+            if (scriptRows && rows.Count > _store.Capacity) rows.RemoveRange(0, rows.Count - _store.Capacity);
 
             // Unpaired live entries newer than the floor, by text: the ones not printed by Debugx, plus the Debugx ones when
             // script rows are read (a script row's live copy can be a member log; its RichText is the exact string Unity logged).

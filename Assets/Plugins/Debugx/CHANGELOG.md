@@ -90,6 +90,7 @@
 - **Editor Console**: logs printed in Edit Mode show again after leaving Play Mode. Unity stops passing logs on when Play Mode ends, until something subscribes to them again, so the Console missed every log until the next script reload or run. Logs from other code that runs at that moment show too.
 - **Editor Console**: a list that was following new logs keeps following them when a line above it, such as the one about hidden logs, makes it shorter (Unity 2022.3).
 - **Editor Console**: a list scrolled up that a filter shortens to its end follows new logs again.
+- **Editor Console**: a log selected by clicking the status bar stays in view while new logs arrive, also when it is the newest one, once the list is longer than the window. With the list scrolled up, the next logs pushed it out of view, and on Unity 2022.3 a log that had only just arrived was selected just below the edge.
 - **Runtime Console**: pressing the mouse on a row or on the scroll bar no longer clears the selection first (Unity 2022.3). Scrolling with the bar closed the details, and Ctrl / Shift + click never selected more than one row.
 - **Runtime Console**: the scroll bar's handle stays tall enough to see and grab. With the default 4,000 logs it was about 2 pixels tall.
 - **Runtime Console**: clearing the list no longer leaves a faint `List is empty` in its corner.

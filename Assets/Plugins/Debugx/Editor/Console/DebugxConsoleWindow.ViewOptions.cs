@@ -70,9 +70,10 @@ namespace DebugxLog.Console.Editor
             float offset = tail ? bottom : rowTop - Mathf.Clamp(_pendingRowTop, 0f, Mathf.Max(0f, view - height));
             _pendingRow = -1f;
             _listScroll.scrollOffset = new Vector2(_listScroll.scrollOffset.x, offset);
-            // Not left to the scroll event: a shorter list may have clamped the old offset to its bottom.
-            // 不靠滚动事件判断：列表变矮时旧偏移可能被钳到底部。
-            _stickToBottom = tail;
+            // Not left to the scroll event: a shorter list may have clamped the old offset to its bottom. A list that ends up there
+            // follows new logs again. 不靠滚动事件判断：列表变矮时旧偏移可能被钳到底部。最后停在底部的列表恢复追新。
+            _stickToBottom = offset >= bottom - 1f;
+            if (_stickToBottom) UpdateNewLogs();
         }
 
         // Re-render the detail pane for the current primary selection (after a view option changes).

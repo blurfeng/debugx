@@ -970,11 +970,32 @@ namespace DebugxLog.Console.Editor
             }
         }
 
+        // Where the last jump left the list, until it is scrolled elsewhere. 上次跳转后列表停在哪里；滚到别处后作废。
+        [NonSerialized] private float _jumpedTo = float.NaN;
+        private bool _jumpAgain; // the list couldn't scroll far enough yet. 列表当时还滚不到那么远。
+
         private void SelectRow(int index)
         {
-            _stickToBottom = false; // keep the selected row in view instead of tailing. 让选中行留在视野内，而不是尾随最新。
             _listView.SetSelection(index);
+            JumpTo(index);
+        }
+
+        // Keeps the row in view instead of tailing, also when that is at the bottom. Rows added just now can't be scrolled to before
+        // they are laid out: OnListContentGeometryChanged then jumps again.
+        // 让该行留在视野内，而不是尾随最新，停在底部时也一样。刚加的行要等布局完才滚得到：由 OnListContentGeometryChanged 再跳一次。
+        private void JumpTo(int index)
+        {
             _listView.ScrollToItem(index);
+            _stickToBottom = false; // after the scroll event, which resumes tailing at the bottom. 在滚动事件之后：它在底部会恢复尾随。
+            if (_listScroll == null) return;
+            _jumpedTo = _listScroll.verticalScroller.value; // the event may come later instead. 滚动事件也可能稍后才来。
+            _jumpAgain = !(Mathf.Abs(_listScroll.contentContainer.layout.height - _rows.Count * _listView.fixedItemHeight) < 1f);
+            if (_jumpAgain || !AtListEnd()) return;
+            // The newest log is in view, so nothing below is left to count; OnListScrolled skips the jump's own event.
+            // 最新的日志已在眼前，下面没有要计数的了；跳转自己的滚动事件会被 OnListScrolled 跳过。
+            _stickToBottom = true;
+            UpdateNewLogs();
+            _stickToBottom = false;
         }
 
         private static string FirstLine(string s)
@@ -1071,6 +1092,16 @@ namespace DebugxLog.Console.Editor
         // 不会再次触发本回调——无反馈环。
         private void OnListContentGeometryChanged(GeometryChangedEvent evt)
         {
+            if (_jumpAgain)
+            {
+                _jumpAgain = false;
+                if (_selectedIndex >= 0)
+                {
+                    _pendingRow = -1f;
+                    JumpTo(_selectedIndex);
+                    return;
+                }
+            }
             if (_pendingRow >= 0f)
             {
                 PlacePendingRow();
@@ -1081,8 +1112,10 @@ namespace DebugxLog.Console.Editor
             // after scrolling up would leave the list stuck at the top.
             // 放得下的列表就算在底部：之后行数超出一屏时要继续追新，否则上翻后过滤到只剩几行，列表会停在顶部。
             // The same for a filter that leaves more than a screenful but ends above the old position: the list is moved to its new end
-            // without a scroll event. 过滤后仍超出一屏、但比原来的位置短时也一样：列表被挪到新的末尾，不会触发滚动事件。
-            if (!_stickToBottom && (!ListCanScroll() || _listScroll.verticalScroller.value >= _listScroll.verticalScroller.highValue - 1f))
+            // without a scroll event. Not when it got longer: after a jump to a row at the end, Unity 6 lays the list out once more.
+            // 过滤后仍超出一屏、但比原来的位置短时也一样：列表被挪到新的末尾，不会触发滚动事件。变长时不算：跳到末尾的行之后，
+            // Unity 6 还会再布局一次。
+            if (!_stickToBottom && (!ListCanScroll() || (evt.newRect.height < evt.oldRect.height && AtListEnd())))
             {
                 _stickToBottom = true;
                 UpdateNewLogs();
@@ -1096,12 +1129,24 @@ namespace DebugxLog.Console.Editor
         private void ScrollToNewest()
         {
             _listView.ScrollToItem(_rows.Count - 1);
-            if (_listScroll != null) _listScroll.verticalScroller.value = _listScroll.verticalScroller.highValue;
+            // highValue is negative while the rows don't fill the view, and would push them down to its bottom.
+            // 行不满一屏时 highValue 是负数，照写会把行推到视图底部。
+            if (_listScroll != null) _listScroll.verticalScroller.value = Mathf.Max(0f, _listScroll.verticalScroller.highValue);
         }
+
+        // Within 1px of the bottom. 距底部 1px 内。
+        private bool AtListEnd() => _listScroll.verticalScroller.value >= _listScroll.verticalScroller.highValue - 1f;
 
         private void OnListScrolled(float value)
         {
             if (_listScroll == null) return;
+            if (value == _jumpedTo) // the jump's own event. 跳转自己的滚动事件。
+            {
+                _lastScrollValue = value;
+                return;
+            }
+            _jumpedTo = float.NaN;
+            _jumpAgain = false;
             Scroller s = _listScroll.verticalScroller;
             // Only scrolling up leaves the bottom. A notice above the list makes it shorter, which moves the end away without the
             // user doing anything. 只有向上滚才算离开底部。上方出现提示条时列表变矮，用户什么都没做，底部却跑远了。

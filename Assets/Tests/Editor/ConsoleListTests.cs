@@ -427,6 +427,128 @@ namespace DebugxLog.Tests
             Assert.IsFalse(Shown(Root.Q<Button>("new-logs")));
         }
 
+        [Test]
+        public void ListThatFits_StartsAtTheTop()
+        {
+            Open();
+            for (int i = 0; i < 3; i++) AddBlur("log " + i);
+            Refresh();
+            var scroll = Field<ScrollView>("_listScroll");
+            void AtTop(string when) =>
+                Assert.AreEqual(scroll.contentViewport.worldBound.y, Row(0).worldBound.y, 1f, when);
+            AtTop("a few logs");
+            Root.style.height = 540;
+            Layout();
+            AtTop("a taller window");
+
+            for (int i = 0; i < 200; i++) AddBlur("more " + i);
+            Refresh();
+            Field<LogFilterCriteria>("_criteria").Search.Text = "log 1";
+            Call("OnCriteriaChanged");
+            Layout();
+            AtTop("after a filter");
+        }
+
+        private bool InView(int index)
+        {
+            var scroll = Field<ScrollView>("_listScroll");
+            float top = index * List.fixedItemHeight - scroll.scrollOffset.y;
+            return top > -1f && top + List.fixedItemHeight < scroll.contentViewport.layout.height + 1f;
+        }
+
+        // The row jumped to stays, at the end of the list too, where the list would otherwise follow new logs.
+        // 跳到的行留在原处；它在列表末尾时也一样，否则列表会继续追新。
+        [Test]
+        public void JumpToALog_KeepsItInView([Values(false, true)] bool scrolledUp, [Values(0, 1, 5)] int justArrived,
+            [Values(0, 2, 5)] int fromEnd)
+        {
+            Open();
+            for (int i = 0; i < 200; i++) AddBlur("log " + i);
+            Refresh();
+            var scroll = Field<ScrollView>("_listScroll");
+            if (scrolledUp)
+            {
+                scroll.scrollOffset = Vector2.zero;
+                Layout();
+            }
+            for (int i = 0; i < justArrived; i++) AddBlur("log " + (200 + i));
+            int target = 199 + justArrived - fromEnd;
+            _window.RevealEntry("[Debugx][Sig: Blur] log " + target);
+            Call("TryReveal"); // as on a click in the status bar. 与点击状态栏一样。
+            Layout();
+            Assert.AreEqual(target, Field<int>("_selectedIndex"));
+            Assert.IsTrue(InView(target), "after the jump");
+            for (int i = 0; i < 40; i++)
+            {
+                AddBlur("new");
+                Refresh();
+            }
+            Assert.IsTrue(InView(target), "after new logs");
+
+            scroll.scrollOffset = new Vector2(0f, scroll.verticalScroller.highValue);
+            Layout();
+            AddBlur("newest");
+            Refresh();
+            Assert.AreEqual(scroll.verticalScroller.highValue, scroll.scrollOffset.y, 1f, "scrolling to the end follows new logs again");
+        }
+
+        // By a real key event: the scroll event waits until the key has been handled. 用真的按键事件：滚动事件要等按键处理完才来。
+        [Test]
+        public void F8_ToTheNewestLog_TakesTheNewLogsButtonAway()
+        {
+            Open();
+            for (int i = 0; i < 200; i++) AddBlur("log " + i);
+            Refresh();
+            var scroll = Field<ScrollView>("_listScroll");
+            Button button = Root.Q<Button>("new-logs");
+            void ScrollUpAndAdd(int errorAt)
+            {
+                scroll.scrollOffset = Vector2.zero;
+                Layout();
+                for (int i = 0; i < 20; i++) AddBlur("new", i == errorAt ? LogType.Error : LogType.Log);
+                Refresh();
+                Assert.AreEqual("↓ 20 new", button.text);
+                Assert.IsTrue(Shown(button));
+                Key(List, KeyCode.F8);
+                Layout();
+                Assert.IsTrue(InView(List.selectedIndex));
+            }
+
+            ScrollUpAndAdd(19);
+            Assert.IsFalse(Shown(button), "the newest one is in view");
+            AddBlur("next");
+            Refresh();
+            Assert.AreEqual("↓ 1 new", button.text);
+            Assert.IsTrue(Shown(button), "and the list stays where it is");
+
+            Store.Clear();
+            for (int i = 0; i < 200; i++) AddBlur("log " + i);
+            Refresh();
+            scroll.scrollOffset = new Vector2(0f, scroll.verticalScroller.highValue);
+            Layout();
+            ScrollUpAndAdd(0);
+            Assert.IsTrue(Shown(button), "the ones below are still to come");
+        }
+
+        [Test]
+        public void FewerLinesPerRow_ThatEndTheListInView_FollowNewLogsAgain()
+        {
+            Open();
+            for (int i = 0; i < 200; i++) AddBlur("log " + i);
+            Refresh();
+            Call("SetRowLines", 4);
+            Layout();
+            var scroll = Field<ScrollView>("_listScroll");
+            scroll.scrollOffset = new Vector2(0f, scroll.verticalScroller.highValue - 60f);
+            Layout();
+            Assert.IsFalse(Field<bool>("_stickToBottom"));
+            Call("SetRowLines", 1);
+            Layout();
+            AddBlur("new");
+            Refresh();
+            Assert.AreEqual(scroll.verticalScroller.highValue, scroll.scrollOffset.y, 1f);
+        }
+
         // Unity drops the log callback when Play Mode ends; what is logged until the window subscribes again is only in its own store.
         // 退出 Play 时 Unity 停掉日志回调；窗口重新订阅之前打的日志只在它自己的存储里。
         [Test]
@@ -448,6 +570,25 @@ namespace DebugxLog.Tests
             Store.Pump();
             CollectionAssert.AreEquivalent(new[] { "before", "live", "gap", "after" }, Enumerable.Range(0, Store.Buffer.Count)
                 .Select(i => Store.Buffer[i].PlainText).Where(t => t.EndsWith(token)).Select(t => t.Split(' ')[0]));
+        }
+
+        // Logs a full buffer has already dropped are still in Unity's own store. 满了的缓冲挤掉的日志，还在 Unity 自己的存储里。
+        [Test]
+        public void LeavingPlayMode_WithASmallBuffer_KeepsTheNewestLogs()
+        {
+            Open();
+            Store.Capacity = 5;
+            string token = Guid.NewGuid().ToString("N");
+            Store.Start();
+            Call("OnPlayModeChanged", PlayModeStateChange.ExitingPlayMode);
+            for (int i = 0; i < 20; i++) Debug.Log(i + " " + token);
+            Store.Stop();
+            Debug.Log("gap " + token);
+            Store.Start();
+            Call("OnPlayModeChanged", PlayModeStateChange.EnteredEditMode);
+            Store.Pump();
+            CollectionAssert.AreEqual(new[] { "16", "17", "18", "19", "gap" }, Enumerable.Range(0, Store.Buffer.Count)
+                .Select(i => Store.Buffer[i].PlainText.Split(' ')[0]));
         }
 
         [Test]
