@@ -39,8 +39,8 @@ namespace DebugxLog.Console.Editor
         // 该过滤，Unity 会把整个存储重新过滤一遍（每 10 万行约 40 ms）。
         private const double NativePollPerScanTime = 20;
 
-        // True until the first scan after a domain reload, which reads script rows too (see ScanNativeRows).
-        // 在域重载后的第一次扫描之前为 true，那次扫描连脚本行也读取（见 ScanNativeRows）。
+        // True until the first scan after a domain reload or Play Mode, which reads script rows too (see ScanNativeRows).
+        // 在域重载或退出 Play 后的第一次扫描之前为 true，那次扫描连脚本行也读取（见 ScanNativeRows）。
         private bool _nativeScanScriptRows;
 
         // Cursor into LogEntries: rows already handled + message of the last one (detects a native clear).
@@ -124,9 +124,9 @@ namespace DebugxLog.Console.Editor
 
         private void ScanNativeRows()
         {
-            // Right after a domain reload, script rows logged before this window subscribed again (e.g. by [InitializeOnLoad]
+            // Right after a domain reload (or Play Mode, see OnPlayModeChanged), script rows logged before this window subscribed again (e.g. by [InitializeOnLoad]
             // code) never reached the live channel: read them too. Those logged after OnEnable did arrive live and are paired
-            // below like the native-only rows. 域重载刚结束时，本窗口重新订阅之前由脚本打出的行（如 [InitializeOnLoad] 代码里的）
+            // below like the native-only rows. 域重载（或 Play，见 OnPlayModeChanged）刚结束时，本窗口重新订阅之前由脚本打出的行（如 [InitializeOnLoad] 代码里的）
             // 从未经过 live 通道：这次连它们一起读。OnEnable 之后打出的已经由 live 送达，与纯原生行一样在下方配对。
             bool scriptRows = _nativeScanScriptRows;
             List<EditorLogEntriesMirror.Entry> rows = EditorLogEntriesMirror.ReadNativeEntries(

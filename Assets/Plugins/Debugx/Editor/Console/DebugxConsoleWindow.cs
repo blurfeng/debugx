@@ -1008,8 +1008,7 @@ namespace DebugxLog.Console.Editor
             // Scrolling up pauses the tail; scrolling back to the bottom resumes it (see OnListScrolled).
             // Tail：仅当列表贴底时自动滚到最新条目（对标原生）。上滚暂停 tail，回到底部恢复（见 OnListScrolled）。
             EnsureListScrollHook();
-            if (_stickToBottom && _rows.Count > 0)
-                _listView.ScrollToItem(_rows.Count - 1);
+            if (_stickToBottom && _rows.Count > 0) ScrollToNewest();
 
             UpdateNewLogs();
             UpdateNoResultsLabel();
@@ -1081,13 +1080,23 @@ namespace DebugxLog.Console.Editor
             // A list that fits is at its bottom: follow new rows again once it overflows, or a filter that left a few rows
             // after scrolling up would leave the list stuck at the top.
             // 放得下的列表就算在底部：之后行数超出一屏时要继续追新，否则上翻后过滤到只剩几行，列表会停在顶部。
-            if (!ListCanScroll() && !_stickToBottom)
+            // The same for a filter that leaves more than a screenful but ends above the old position: the list is moved to its new end
+            // without a scroll event. 过滤后仍超出一屏、但比原来的位置短时也一样：列表被挪到新的末尾，不会触发滚动事件。
+            if (!_stickToBottom && (!ListCanScroll() || _listScroll.verticalScroller.value >= _listScroll.verticalScroller.highValue - 1f))
             {
                 _stickToBottom = true;
                 UpdateNewLogs();
             }
-            if (!_stickToBottom || _rows.Count == 0) return;
+            if (_stickToBottom && _rows.Count > 0) ScrollToNewest();
+        }
+
+        // On Unity 2022.3 ScrollToItem goes by the list's old height right after a resize. It stops a little short then, which
+        // OnListScrolled takes for the user scrolling up; going all the way puts that right.
+        // Unity 2022.3 上，列表刚改过高度时 ScrollToItem 仍按旧高度算，会差一点到底，被 OnListScrolled 当成用户往上滚；补到底就恢复了。
+        private void ScrollToNewest()
+        {
             _listView.ScrollToItem(_rows.Count - 1);
+            if (_listScroll != null) _listScroll.verticalScroller.value = _listScroll.verticalScroller.highValue;
         }
 
         private void OnListScrolled(float value)
@@ -1277,7 +1286,18 @@ namespace DebugxLog.Console.Editor
             // 在那里清空会抹掉本次 Play 的启动日志（且经 LogEntries.Clear 连带抹掉状态栏的）。
             if (state == PlayModeStateChange.ExitingEditMode && _clearOnPlay)
                 ClearConsole();
-            if (state == PlayModeStateChange.EnteredEditMode) _store.Collector.Resubscribe();
+            // Unity drops the log callback in between: subscribe again, and take what was logged meanwhile (by callbacks that ran
+            // before this one) from its own store. The scan on the way out leaves only that gap to read.
+            // 这两个时刻之间 Unity 会停掉日志回调：重新订阅，其间打的日志（来自比本回调先执行的回调）从它自己的存储里取。
+            // 开始退出时先扫描一次，补读时就只剩这段空档。
+            if (state == PlayModeStateChange.ExitingPlayMode || state == PlayModeStateChange.EnteredEditMode)
+            {
+                bool afterGap = state == PlayModeStateChange.EnteredEditMode;
+                if (afterGap) _store.Collector.Resubscribe();
+                _store.Pump();
+                _nativeScanScriptRows |= afterGap;
+                ScanNativeRows();
+            }
 
             // The running game's switches and their notice only exist in Play mode. 运行中的开关与它的提示只在 Play 时有。
             _popup?.Rebuild();

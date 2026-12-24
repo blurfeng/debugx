@@ -374,12 +374,14 @@ namespace DebugxLog.Tests
 
         // ---------- Scrolling 滚动 ----------
 
-        // The notice takes its height from the list. 提示条的高度是从列表里让出来的。
+        // The notice takes its height from the list, at the same moment as the filter makes it shorter.
+        // 提示条的高度是从列表里让出来的，同时过滤又让列表变短。
         [Test]
-        public void NoticeAboveTheList_LeavesItFollowingNewLogs()
+        public void NoticeAboveTheList_LeavesItFollowingNewLogs([Values(1, 5, 60)] int hidden)
         {
             Open();
-            Add("plain", "plain", key: DebugxLogEntry.UncategorizedKey, signature: null, category: LogEntryCategory.Uncategorized, isDebugx: false);
+            for (int i = 0; i < hidden; i++)
+                Add("plain", "plain", key: DebugxLogEntry.UncategorizedKey, signature: null, category: LogEntryCategory.Uncategorized, isDebugx: false);
             for (int i = 0; i < 200; i++) AddBlur("log " + i);
             Refresh();
             var scroll = Field<ScrollView>("_listScroll");
@@ -390,6 +392,8 @@ namespace DebugxLog.Tests
                 Call("OnCriteriaChanged");
                 Layout();
                 if (notice) Assert.Less(scroll.contentViewport.layout.height, view, "the notice shows");
+                Assert.IsTrue(Field<bool>("_stickToBottom"), "right after the filter");
+                Assert.AreEqual(scroll.verticalScroller.highValue, scroll.scrollOffset.y, 1f, "right after the filter");
                 AddBlur("new");
                 Refresh();
                 Assert.IsTrue(Field<bool>("_stickToBottom"));
@@ -400,26 +404,50 @@ namespace DebugxLog.Tests
             Assert.IsFalse(Field<bool>("_stickToBottom"), "scrolling up still stops it");
         }
 
-        // A short window squeezes the detail pane, which takes its height back as the window grows.
-        // 窗口矮时详情被压扁，窗口变高时它再把高度要回来。
+        // More than a screenful is left, but it ends above the old position: the list is at its end again.
+        // 剩下的仍超过一屏，但末尾在原位置之上：列表又到底了。
         [Test]
-        public void ResizedWindow_WithDetails_KeepsFollowingNewLogs()
+        public void ScrolledUpList_ThatAFilterShortens_FollowsNewLogsAgain()
         {
             Open();
-            for (int i = 0; i < 200; i++) AddBlur("log " + i, stack: Own);
+            for (int i = 0; i < 200; i++) AddBlur(i % 4 == 0 ? "keep" : "drop");
             Refresh();
-            List.SetSelection(198);
-            Layout();
             var scroll = Field<ScrollView>("_listScroll");
-            for (int step = 0; step < 40; step++)
-            {
-                Root.style.height = step < 20 ? 498 - step * 17 : 175 + (step - 20) * 17;
-                Layout();
-                AddBlur("new");
-                Refresh();
-                Assert.IsTrue(Field<bool>("_stickToBottom"), "step " + step);
-                Assert.AreEqual(scroll.verticalScroller.highValue, scroll.scrollOffset.y, 1f, "step " + step);
-            }
+            scroll.scrollOffset = new Vector2(0f, scroll.verticalScroller.highValue * 0.8f);
+            Layout();
+            Assert.IsFalse(Field<bool>("_stickToBottom"));
+
+            Field<LogFilterCriteria>("_criteria").Search.Text = "keep";
+            Call("OnCriteriaChanged");
+            Layout();
+            Assert.Greater(scroll.verticalScroller.highValue, 100f, "still more than a screenful");
+            AddBlur("keep last");
+            Refresh();
+            Assert.AreEqual(scroll.verticalScroller.highValue, scroll.scrollOffset.y, 1f, "at the newest");
+            Assert.IsFalse(Shown(Root.Q<Button>("new-logs")));
+        }
+
+        // Unity drops the log callback when Play Mode ends; what is logged until the window subscribes again is only in its own store.
+        // 退出 Play 时 Unity 停掉日志回调；窗口重新订阅之前打的日志只在它自己的存储里。
+        [Test]
+        public void LeavingPlayMode_PicksUpTheLogsFromTheGap_Once()
+        {
+            Open();
+            string token = Guid.NewGuid().ToString("N");
+            Store.Start();
+            Debug.Log("before " + token);
+            Call("OnPlayModeChanged", PlayModeStateChange.ExitingPlayMode);
+            Debug.Log("live " + token);
+            Store.Stop(); // stands in for the lost callback. 代替丢掉的回调。
+            Debug.Log("gap " + token);
+            Store.Start();
+            Call("OnPlayModeChanged", PlayModeStateChange.EnteredEditMode);
+            Debug.Log("after " + token);
+            Store.Pump();
+            Call("ScanNativeRows");
+            Store.Pump();
+            CollectionAssert.AreEquivalent(new[] { "before", "live", "gap", "after" }, Enumerable.Range(0, Store.Buffer.Count)
+                .Select(i => Store.Buffer[i].PlainText).Where(t => t.EndsWith(token)).Select(t => t.Split(' ')[0]));
         }
 
         [Test]
