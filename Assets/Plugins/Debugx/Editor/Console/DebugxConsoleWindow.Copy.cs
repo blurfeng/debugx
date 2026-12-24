@@ -50,6 +50,9 @@ namespace DebugxLog.Console.Editor
         // The next error row in that direction from the selected one, around the ends. 从选中行起该方向上的下一条错误，到头绕回。
         private void SelectError(int step)
         {
+            // Catch up first: a list that is held still ends before the newest log, and JumpTo counts everything up to that as seen.
+            // 先跟上最新：停着不动的列表末尾不是最新的日志，而 JumpTo 会把到最新为止的都算成看过。
+            if (_store.TryRebuildView()) RefreshView();
             int count = _rows.Count, from = _selectedIndex >= 0 ? _selectedIndex : step > 0 ? -1 : count;
             for (int k = 1; k <= count; k++)
             {

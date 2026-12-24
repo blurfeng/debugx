@@ -530,6 +530,30 @@ namespace DebugxLog.Tests
             Assert.IsTrue(Shown(button), "the ones below are still to come");
         }
 
+        // A full buffer holds the list still while scrolled up, so the list ends before the newest log.
+        // 缓冲满了且往上翻着时列表停着不动，它的末尾不是最新的日志。
+        [Test]
+        public void F8_WithAFullBuffer_GoesToAnErrorNotListedYet()
+        {
+            Open();
+            Store.Capacity = 200;
+            for (int i = 0; i < 200; i++) AddBlur("log " + i, i == 199 ? LogType.Error : LogType.Log);
+            Refresh();
+            Field<ScrollView>("_listScroll").scrollOffset = Vector2.zero;
+            Layout();
+            for (int i = 0; i < 20; i++) AddBlur("new " + i, i == 19 ? LogType.Error : LogType.Log);
+            Call("UpdateCounts"); // what the window does while it holds the list still. 窗口停住列表时做的就是这些。
+            Call("UpdateNewLogs");
+            Layout();
+            Button button = Root.Q<Button>("new-logs");
+            Assert.AreEqual("↓ 20 new", button.text);
+            Key(List, KeyCode.F8, EventModifiers.Shift);
+            Layout();
+            Assert.AreEqual("new 19", Field<DebugxLogEntry>("_detailEntry").PlainText);
+            Assert.IsTrue(InView(List.selectedIndex));
+            Assert.IsFalse(Shown(button), "the newest one is in view");
+        }
+
         [Test]
         public void FewerLinesPerRow_ThatEndTheListInView_FollowNewLogsAgain()
         {
