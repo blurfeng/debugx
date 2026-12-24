@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [3.1.0] - 2026-12-25
 ### Added
 - **Log file output**: each log file starts with the app version, Unity version, device model, OS, memory and resolution. The header is written together with the first log, so a run that logs nothing (such as with `Debugx.enableLog` off) still leaves no file. (`DebugxLog.dll` 2.5.0.0)
 - **Log file output**: a log file that reaches 20 MB is archived and a new one started, also in the middle of a run. These files count towards the 20 archived logs kept, so a folder holds at most about 420 MB. If the full file can't be renamed (such as when another program holds it), the recording keeps writing it and reports that once. (`DebugxLog.dll` 2.5.0.0)
