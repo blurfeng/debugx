@@ -427,6 +427,52 @@ namespace DebugxLog.Tests
             Assert.IsFalse(Shown(Root.Q<Button>("new-logs")));
         }
 
+        // Unity 2022.3 logs an error when a layout doesn't settle within a few passes, and that error shows up in this very list.
+        // It takes a few hundred rows to go. Unity 2022.3 布局几轮还定不下来时会报错，而这条报错正好出现在这个列表里。要少掉几百行才会触发。
+        [Test]
+        public void LongList_ThatGetsShorter_SettlesWithoutLayoutErrors()
+        {
+            Open();
+            for (int i = 0; i < 2000; i++) AddBlur(i % 20 == 0 ? "keep" : "drop");
+            Refresh();
+            var scroll = Field<ScrollView>("_listScroll");
+            void AtNewest(string when)
+            {
+                Assert.IsTrue(Field<bool>("_stickToBottom"), when);
+                Assert.Greater(scroll.verticalScroller.highValue, 100f, when + ": more than a screenful");
+                Assert.AreEqual(scroll.verticalScroller.highValue, scroll.scrollOffset.y, 1f, when);
+            }
+            var errors = new List<string>();
+            void OnLog(string message, string stack, LogType type)
+            {
+                if (message.StartsWith("Layout update is struggling", StringComparison.Ordinal)) errors.Add(message);
+            }
+
+            Application.logMessageReceived += OnLog;
+            try
+            {
+                Field<LogFilterCriteria>("_criteria").Search.Text = "keep";
+                Call("OnCriteriaChanged");
+                Layout();
+                AtNewest("after a search");
+
+                Field<LogFilterCriteria>("_criteria").Search.Text = "";
+                Call("OnCriteriaChanged");
+                Layout();
+                AtNewest("after clearing the search");
+
+                Store.Clear();
+                for (int i = 0; i < 100; i++) AddBlur("new");
+                Refresh();
+                AtNewest("after a clear");
+            }
+            finally
+            {
+                Application.logMessageReceived -= OnLog;
+            }
+            Assert.IsEmpty(errors);
+        }
+
         [Test]
         public void ListThatFits_StartsAtTheTop()
         {

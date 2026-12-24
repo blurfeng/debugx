@@ -1120,7 +1120,12 @@ namespace DebugxLog.Console.Editor
                 _stickToBottom = true;
                 UpdateNewLogs();
             }
-            if (_stickToBottom && _rows.Count > 0) ScrollToNewest();
+            if (!_stickToBottom || _rows.Count == 0) return;
+            // All the way only for a resized view. Unity 2022.3 lays the content out again each time that is done while the content
+            // itself gets much shorter, and logs an error after a few rounds.
+            // 只有视口变了才补到底。内容自己大幅变短时每补一次，Unity 2022.3 就再布局一次，几轮后会报错。
+            if (evt.target == _listScroll.contentViewport) ScrollToNewest();
+            else _listView.ScrollToItem(_rows.Count - 1);
         }
 
         // On Unity 2022.3 ScrollToItem goes by the list's old height right after a resize. It stops a little short then, which
