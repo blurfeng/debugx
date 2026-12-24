@@ -4,12 +4,32 @@
 - 需求单号：无
 - 档位：〔High〕
 - 分支 / 提交：`dev`；“【Console】 P4-2 四处界面统一语言、名称与配色”
-- 完成日期：待用户验收
+- 完成日期：2026-12-24
 - 上线状态：未发布，记在 CHANGELOG 的 `## [Unreleased]`；未改 DLL
 
 ## 计划（原文）
 
-待用户验收后移入。
+- **现状**：
+  - 语言有三套：Editor Console 有自己的开关，默认英文，放在 Editor 面板最下面；设置页跟随系统语言，但只翻译说明文字，字段名一直是英文；游戏内 Console 只有英文。
+  - 设置页有 11 条 tooltip 只有中文（9 个 `DebugxStaticData.ToolTip*`，加成员的 `Header` 与 `Color`），英文系统上看到的也是中文，README 却让用户靠 tooltip 了解字段。
+  - 名称不统一：菜单写 `DebugxConsole`，窗口标题写 `Debugx Console`；游戏内的 `Members` 弹层只管显示，`Settings` 弹层里的 `Members` 管真正的打印，都是一排勾选框，分不出来；最低级别在游戏内写 `Log+` ／ `Warn+` ／ `Error`，设置页写 `Log` ／ `Warning` ／ `Error`。
+  - 语言按钮只写 `EN`，分不清是当前语言，还是点了要切到的语言。
+  - 普通日志的图标是近白色，浅色皮肤下几乎看不见（P4-1 发现）。
+  - Editor Console 每次关窗都会存下语言，没选过的人也存着“英文”，分不清是不是用户选的（P4-1 发现）。
+- **前置**：无（P4-1 已通过）。
+- **改法**：
+  - **语言**：在编辑器程序集里加一个内部的语言设置（跟随系统 ／ 中文 ／ English），存在本机的偏好里，三处界面都读它，改了立即重画。`DebugxStaticData.IsChineseSimplified` 是公开的只读字段，留着不动，界面代码不再用它。
+  - **迁移**：读到旧键 `LangChinese` 为真时设成中文，否则跟随系统；只迁移一次，旧键留着。
+  - **文字表**：三处编辑器界面的文字集中到一个内部的双语表，照设计书第 6 节；每条中英文都要有。`DebugxStaticData.ToolTip*` 是公开常量，留着不再用。
+  - **配色**：共享层 `Runtime/Console/` 加一个公开的静态类放两个 Console 共用的颜色与成员颜色换算（设计书第 3 节）。两个 Console 与设置页的旧样式常量，能指过来的指过来。
+  - **语言入口**：Preferences 加“界面”一组。Console 现有的语言按钮先换成下拉，P4-4 再挪进齿轮。
+  - 这一项只换名称、语言与颜色，不动布局。工具栏固定宽度放不下新名称时，先加宽，P4-4 会换成按文字量宽度。
+- **文件**：新增语言与文字表（`Editor/`）、共用颜色（`Runtime/Console/`）；`DebugxConsoleWindow*.cs`、`DebugxConsoleStyle.cs`、`DebugxRuntimeConsoleStyle.cs`、`DebugxProjectSettingsProvider.cs`、`DebugxPreferencesProvider.cs`、`DebugxStaticDataEditor.cs`、`GUILayoutEx.cs`、`DebugxProjectSettingsAssetIns.cs`；CHANGELOG 与三语 README。
+- **测试**：
+  - 自动：文字表每条都有中英文；旧偏好的三种情况（真、假、没有）迁移正确且只迁移一次；成员颜色换算后的对比度，遍历全部色相，标签不低于 5、正文不低于 4.5。
+  - 要跟着改：`ConsoleSmallFeaturesTests`、`ConsoleSearchOptionsTests` 里调用 `ToggleLanguage` 与比较英文、中文字样的几条；`ConsoleWindowTestBase` 的偏好键列表。
+  - 手动：两种语言、两种皮肤下四处界面各看一遍，字段名不截断。
+- **开发时定**：普通日志图标调深用 `Image.tintColor`，两个版本都要看过。
 
 ## 实际做法
 
@@ -154,6 +174,8 @@ Unity 6000.3.28f1  （工程：F:\dbxv\6000.3.28f1）
 5. Play 中打开游戏内 Console 的 `Settings`：标题与开关是新名称。
 
 下拉框、确认框、右键菜单用真鼠标点一遍。
+
+**验收**：[P4 验收清单](../P4-验收清单.md)第 18、19 步通过，由 AI 用真的鼠标键盘操作；用户 2026-12-24 确认通过。
 
 ## 已知限制
 
