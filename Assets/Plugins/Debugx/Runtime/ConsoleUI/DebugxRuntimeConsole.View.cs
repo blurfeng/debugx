@@ -60,7 +60,7 @@ namespace DebugxLog.Console.Runtime
 
         private ScrollView _listScroll;
         private bool _stickToBottom = true; // auto-scroll to newest only while the list is at the bottom. 仅当列表贴底时自动滚到最新。
-        private float _lastScrollValue;
+        private float _lastScrollValue, _lastViewHeight;
         private bool _showTimestamp = true;  // optional timestamp column (default ON), switched in "More". 可选时间戳列（默认开启），在 “More” 里开关。
         private int _selectedIndex = -1;
 
@@ -744,6 +744,7 @@ namespace DebugxLog.Console.Runtime
             _countedVersion = _store.Buffer.Version;
             ReconcileSelection(); // before binding: selected rows look different. 在绑定之前：选中的行样子不同。
             _listView.RefreshItems();
+            HideListEmptyLabel();
             UpdateCounts();
             if (regexGivenUp) RefreshSelectedDetail(); // its highlight still follows the regex. 它的高亮还是按正则的。
 
@@ -844,7 +845,9 @@ namespace DebugxLog.Console.Runtime
         // 命中行则把选中交给 ListView。
         private void OnListPointerDown(PointerDownEvent evt)
         {
-            var el = evt.target as VisualElement;
+            // Not evt.target: on Unity 2022.3 it is the ListView itself, wherever inside it the press lands.
+            // 不用 evt.target：Unity 2022.3 里点在哪里，它都是 ListView 自己。
+            VisualElement el = _listView.panel.Pick(evt.position);
             while (el != null && el != _listView)
             {
                 // Clicked inside a data row → keep selection. Also keep it when the click lands on the ListView's own
@@ -874,8 +877,10 @@ namespace DebugxLog.Console.Runtime
             // Only scrolling up leaves the bottom. A shorter list (rotation, maximize, "More") moves the end away without the
             // user doing anything; FollowNewest catches up then.
             // 只有向上滚才算离开底部。列表变矮（旋转、最大化、“More”）时用户什么都没做、底部却跑远了，由 FollowNewest 追上。
+            // Nor does moving up in a frame that resizes the list: the detail pane settles after it, so the list may be too tall for a moment.
+            // 列表高度变化的那一帧里上移也不算：详情的高度晚一步定下来，列表会有一瞬间过高。
             if (value >= s.highValue - 1f) StickToBottom();
-            else if (value < _lastScrollValue) _stickToBottom = false;
+            else if (value < _lastScrollValue && _listScroll.contentViewport.layout.height == _lastViewHeight) _stickToBottom = false;
             _lastScrollValue = value;
             if (wasAtBottom && !_stickToBottom) RecountNewBelow(); // some may have arrived since the last refresh. 上次刷新后可能又来了几条。
         }
@@ -891,6 +896,7 @@ namespace DebugxLog.Console.Runtime
         // Once a frame: bring a following list back to the end after a resize. 每帧一次：尺寸变化后让追新中的列表回到末尾。
         private void FollowNewest()
         {
+            if (_listScroll != null) _lastViewHeight = _listScroll.contentViewport.layout.height;
             if (!_stickToBottom || !ListCanScroll()) return;
             Scroller s = _listScroll.verticalScroller;
             if (s.value < s.highValue - 1f) s.value = s.highValue;

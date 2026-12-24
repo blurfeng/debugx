@@ -378,30 +378,51 @@ namespace DebugxLog.Tests
         private IMGUIContainer _page;
         private Exception _thrown;
 
-        private void Open(Type page)
+        private void Open(Type page, EventType first = EventType.KeyUp)
         {
             LogAssert.ignoreFailingMessages = true; // batch mode logs errors for shown windows. 批处理模式下显示窗口会报错。
             var draw = (Action<string>)Delegate.CreateDelegate(typeof(Action<string>), page.GetMethod("Draw", Any));
+            var titleBar = (Action)Delegate.CreateDelegate(typeof(Action), page.GetMethod("DrawTitleBar", Any));
             _window = ScriptableObject.CreateInstance<PageWindow>();
             _window.Show();
             _page = new IMGUIContainer(() =>
             {
-                try { draw(""); }
+                try
+                {
+                    // One layout for both, as in the settings window. 与设置窗口一样，两者在同一次布局里。
+                    GUILayout.BeginHorizontal();
+                    titleBar();
+                    GUILayout.EndHorizontal();
+                    draw("");
+                }
                 catch (Exception e) when (!(e is ExitGUIException)) { _thrown = e; }
             });
             _window.rootVisualElement.Add(_page);
-            Draw();
+            Draw(first);
         }
 
         // Without a graphics device a window never calls OnGUI, so the page's container is handed an event: a key nobody
         // handles. Clicks don't work this way; Tools~/ui-shots checks those.
         // 没有图形设备时窗口不会调用 OnGUI，所以直接给页面的容器一个事件：一个没人处理的按键。点击不能这样测，由 Tools~/ui-shots 检查。
-        private void Draw()
+        private void Draw(EventType type = EventType.KeyUp)
         {
             MethodInfo handle = typeof(IMGUIContainer).GetMethod("HandleIMGUIEvent", Any, null, new[] { typeof(Event), typeof(bool) }, null);
             Assert.IsNotNull(handle, "IMGUIContainer.HandleIMGUIEvent not found in this Unity version.");
-            handle.Invoke(_page, new object[] { new Event { type = EventType.KeyUp, keyCode = KeyCode.F15 }, true });
+            handle.Invoke(_page, new object[] { new Event { type = type, keyCode = KeyCode.F15 }, true });
             Assert.IsNull(_thrown);
+        }
+
+        // The page's width is only known once the title bar has been drawn. Unity reports a mismatch only while repainting.
+        // 页面宽度要等标题栏画完才知道。对不上时，Unity 只在重绘时报错。
+        [Test]
+        public void FirstDrawAfterAReload_IsTheSameInEveryPass()
+        {
+            foreach (Type page in new[] { Project, Preferences })
+            {
+                Swap(page, "_width", Activator.CreateInstance(Field(page, "_width").FieldType));
+                Open(page, EventType.Repaint);
+                Close(_window);
+            }
         }
 
         // 3.0.0 wrote neither memberRules nor minLevelDefault. 3.0.0 的资源里没有 memberRules 与 minLevelDefault。

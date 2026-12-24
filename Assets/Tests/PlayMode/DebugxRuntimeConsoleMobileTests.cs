@@ -1154,6 +1154,89 @@ namespace DebugxLog.Tests
             }
         }
 
+        // Dragging the corner with the details open, a bit per frame: shorter, then taller again.
+        // 详情开着时拖右下角，每帧一点：先变矮，再变高。
+        [UnityTest]
+        public IEnumerator ResizedList_WithDetails_KeepsFollowingNewLogs()
+        {
+            yield return Open(1200, 800, maximized: false, logs: 300);
+            List.SetSelection(295);
+            yield return Settle();
+            ScrollView scroll = List.Q<ScrollView>();
+            scroll.verticalScroller.value = scroll.verticalScroller.highValue;
+            yield return Settle();
+            var seen = new List<string>();
+            scroll.verticalScroller.valueChanged += v => seen.Add($"{Time.frameCount}: {v} of {scroll.verticalScroller.highValue}, view {scroll.contentViewport.layout.height}, follows {Get<bool>("_stickToBottom")}");
+
+            VisualElement corner = Get<VisualElement>("_resizeCorner");
+            foreach (float step in new[] { -10f, 17f })
+            {
+                for (int i = 0; i < 20; i++)
+                {
+                    Drag(corner, new Vector2(step, step));
+                    yield return null;
+                }
+                yield return Settle();
+                Debug.Log("mobile-follow " + step);
+                yield return Settle();
+                Assert.AreEqual(scroll.verticalScroller.highValue, scroll.verticalScroller.value, 1f, string.Join("\n", seen));
+                Assert.IsFalse(IsShown(Root.Q<Button>("debugx-new-below")));
+            }
+
+            scroll.verticalScroller.value -= 60f;
+            yield return Settle();
+            Assert.IsFalse(Get<bool>("_stickToBottom"), "scrolling up still stops it");
+        }
+
+        [UnityTest]
+        public IEnumerator PressingARowOrTheScrollBar_KeepsTheSelection_AndTheEmptyAreaClearsIt()
+        {
+            yield return Open(900, 600, maximized: true, logs: 40);
+            List.SetSelection(new[] { 5, 6 });
+            yield return Settle();
+            Send<PointerDownEvent>(List, List.Q<ScrollView>().verticalScroller.worldBound.center);
+            CollectionAssert.AreEquivalent(new[] { 5, 6 }, List.selectedIndices, "the scroll bar");
+            Assert.IsTrue(Get<bool>("_hasDetail"));
+
+            // The row's own pick is the ListView's work, on release or on the press by version; ours must not empty it first.
+            // 选中哪行由 ListView 自己决定（按版本在按下或松开时）；我们不能先把选中清掉。
+            Vector2 row = List.Query("debugx-row").ToList().First(r => IsShown(r) && List.worldBound.Contains(r.worldBound.center)).worldBound.center;
+            using (var down = PointerEventBase<PointerDownEvent>.GetPooled(
+                       new Event { type = EventType.MouseDown, mousePosition = row, clickCount = 1 }))
+            {
+                down.target = List;
+                Call("OnListPointerDown", down);
+            }
+            CollectionAssert.AreEquivalent(new[] { 5, 6 }, List.selectedIndices, "a row");
+
+            Get<LogFilterCriteria>("_criteria").Search.Text = "mobile-row 12"; // one row. 只剩一行。
+            Call("OnCriteriaChanged");
+            List.SetSelection(0);
+            yield return Settle();
+            Rect list = List.worldBound;
+            Send<PointerDownEvent>(List, new Vector2(list.center.x, list.yMax - 10f));
+            Assert.IsEmpty(List.selectedIndices, "the empty area");
+        }
+
+        // The default limit of 4000 logs. 默认上限的 4000 条日志。
+        [UnityTest]
+        public IEnumerator ScrollBar_CanBeGrabbed_AndClearLeavesNoPlaceholder()
+        {
+            yield return Open(1200, 800, maximized: false);
+            for (int i = 0; i < 4000; i++) AddLog(1, "Blur", "mobile-many " + i);
+            Call("ForceRefresh");
+            yield return Settle();
+            VisualElement dragger = List.Q<ScrollView>().verticalScroller.Q("unity-dragger");
+            Assert.GreaterOrEqual(dragger.layout.height, 24f);
+            Rect bar = List.Q<ScrollView>().verticalScroller.worldBound;
+            Assert.LessOrEqual(dragger.worldBound.yMax, bar.yMax + 0.5f, "at the end, and inside the bar");
+
+            Call("ClearConsole");
+            yield return Settle();
+            VisualElement empty = List.Q(className: "unity-collection-view__empty-label") ?? List.Q(className: "unity-list-view__empty-label");
+            Assert.IsTrue(empty == null || !IsShown(empty), "List is empty");
+        }
+
         [UnityTest]
         public IEnumerator NewBelowButton_CountsWhatArrivedSinceTheListLeftTheBottom()
         {

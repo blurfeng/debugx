@@ -87,6 +87,11 @@
 - **Editor Console**: the search highlight is in the right place behind bold or resized text.
 - **Editor Console**: with a log selected, a domain reload no longer leaves part of its text in the detail pane while no row is selected.
 - **`DebugxLogger`**: reloading the scripts no longer generates methods for members that are changed but not saved (Auto save off, or a read-only settings asset). The code could get ahead of the settings asset, and be committed without it.
+- **Editor Console**: logs printed in Edit Mode show again after leaving Play Mode. Unity stops passing logs on when Play Mode ends, until something subscribes to them again, so the Console missed every log until the next script reload or run.
+- **Editor Console**: a list that was following new logs keeps following them after it gets shorter (Unity 2022.3).
+- **Runtime Console**: pressing the mouse on a row or on the scroll bar no longer clears the selection first. Scrolling with the bar closed the details, and Ctrl / Shift + click never selected more than one row.
+- **Runtime Console**: the scroll bar's handle stays tall enough to see and grab. With the default 4,000 logs it was about 2 pixels tall.
+- **Runtime Console**: clearing the list no longer leaves a faint `List is empty` in its corner.
 
 ## [3.0.0] - 2026-12-13
 ### Added

@@ -71,6 +71,7 @@ namespace DebugxLog.Console.Editor
         private GUIStyle _detailStyle;                     // lazily built "CN Message" (or fallback) clone. 惰性构建的 "CN Message"（或回退）克隆样式。
         private bool _detailStyleIsProSkin;                // editor skin the style was built under; rebuild when it flips (skin switch doesn't reload the domain). 构建样式时的编辑器皮肤；翻转时重建（切换皮肤不重载脚本域）。
         private ScrollView _listScroll;      // the ListView's internal scroll view, for tail (stick-to-bottom) detection. ListView 内部滚动视图，用于 tail(贴底)检测。
+        [NonSerialized] private float _lastScrollValue; // the list is built anew after a reload. 重载后列表是重建的。
         private bool _stickToBottom = true;  // auto-scroll to newest only while the list is at the bottom. 仅当列表贴底时自动滚到最新。
 
         private SearchError _shownSearchError; // the filter's state the search box was last updated for. 搜索框上次更新时过滤器的状态。
@@ -1093,7 +1094,11 @@ namespace DebugxLog.Console.Editor
         {
             if (_listScroll == null) return;
             Scroller s = _listScroll.verticalScroller;
-            _stickToBottom = value >= s.highValue - 1f; // at (or within 1px of) the bottom. 处于（或距）底部 1px 内。
+            // Only scrolling up leaves the bottom. A notice above the list makes it shorter, which moves the end away without the
+            // user doing anything. 只有向上滚才算离开底部。上方出现提示条时列表变矮，用户什么都没做，底部却跑远了。
+            if (value >= s.highValue - 1f) _stickToBottom = true; // within 1px of the bottom. 距底部 1px 内。
+            else if (value < _lastScrollValue) _stickToBottom = false;
+            _lastScrollValue = value;
             if (_stickToBottom) UpdateNewLogs();
         }
 
@@ -1272,6 +1277,7 @@ namespace DebugxLog.Console.Editor
             // 在那里清空会抹掉本次 Play 的启动日志（且经 LogEntries.Clear 连带抹掉状态栏的）。
             if (state == PlayModeStateChange.ExitingEditMode && _clearOnPlay)
                 ClearConsole();
+            if (state == PlayModeStateChange.EnteredEditMode) _store.Collector.Resubscribe();
 
             // The running game's switches and their notice only exist in Play mode. 运行中的开关与它的提示只在 Play 时有。
             _popup?.Rebuild();

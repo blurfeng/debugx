@@ -104,6 +104,18 @@ namespace DebugxLog.Console
         }
 
         /// <summary>
+        /// Subscribe to channel B again. The editor stops raising it for every subscriber when Play Mode ends, until any one
+        /// subscribes anew.
+        /// 重新订阅通道 B。编辑器退出 Play 后不再向任何订阅者触发它，直到有人重新订阅。
+        /// </summary>
+        internal void Resubscribe()
+        {
+            if (!_started) return;
+            Application.logMessageReceivedThreaded -= OnUnityLog;
+            Application.logMessageReceivedThreaded += OnUnityLog;
+        }
+
+        /// <summary>
         /// Drain produced entries on the main thread and raise <see cref="EntryProduced"/> for each. Call once per tick
         /// (Editor: EditorApplication.update; runtime: MonoBehaviour.Update).
         /// 在主线程排空成品条目并逐条触发 <see cref="EntryProduced"/>。每帧调用一次（Editor：EditorApplication.update；运行时：MonoBehaviour.Update）。

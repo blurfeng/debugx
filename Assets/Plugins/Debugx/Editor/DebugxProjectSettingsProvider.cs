@@ -100,8 +100,9 @@ namespace DebugxLog.Editor
             if (autoSave != DebugxStaticDataEditor.AutoSave) AfterCommit(() => DebugxStaticDataEditor.AutoSave = autoSave);
 
             bool unsaved = HasUnsavedChanges;
-            if (!TitleBarIsNarrow)
-                GUILayout.Label(unsaved ? EditorText.Unsaved : "", GUIStyleEx.RowTextSecondary, GUILayout.ExpandWidth(false), GUILayout.Height(20f));
+            // Always a label, if an empty one: the page measures its width after this, so it may differ between two passes.
+            // 总要画这个标签，哪怕是空的：页面在这之后才量宽度，两次绘制之间宽度可能不同。
+            GUILayout.Label(unsaved && !TitleBarIsNarrow ? EditorText.Unsaved : "", GUIStyleEx.RowTextSecondary, GUILayout.ExpandWidth(false), GUILayout.Height(20f));
 
             // Also with a name or key still being typed, which only counts as a change once it is committed.
             // 名称或 Key 还在输入时也能点：输入完成前它还不算改动。

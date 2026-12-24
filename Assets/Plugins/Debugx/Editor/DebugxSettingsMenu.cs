@@ -31,7 +31,10 @@ namespace DebugxLog.Editor
         {
             ConsolePopup popup = null;
             popup = new ConsolePopup(Width, () => Build(items, () => popup.editorWindow.Close()));
-            UnityEditor.PopupWindow.Show(button, popup);
+            // PopupWindow.Show ends the event with an ExitGUIException, which Unity 6's settings window logs as an error when it
+            // comes from the title bar. PopupWindow.Show 用 ExitGUIException 结束事件，在标题栏里会被 Unity 6 的设置窗口记成错误。
+            Rect screen = GUIUtility.GUIToScreenRect(button);
+            GUILayoutEx.NextTick(() => UnityEditor.PopupWindow.Show(GUIUtility.ScreenToGUIRect(screen), popup));
         }
 
         internal static VisualElement Build(Item[] items, Action close)

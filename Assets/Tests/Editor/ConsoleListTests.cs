@@ -374,6 +374,54 @@ namespace DebugxLog.Tests
 
         // ---------- Scrolling 滚动 ----------
 
+        // The notice takes its height from the list. 提示条的高度是从列表里让出来的。
+        [Test]
+        public void NoticeAboveTheList_LeavesItFollowingNewLogs()
+        {
+            Open();
+            Add("plain", "plain", key: DebugxLogEntry.UncategorizedKey, signature: null, category: LogEntryCategory.Uncategorized, isDebugx: false);
+            for (int i = 0; i < 200; i++) AddBlur("log " + i);
+            Refresh();
+            var scroll = Field<ScrollView>("_listScroll");
+            float view = scroll.contentViewport.layout.height;
+            foreach (bool notice in new[] { true, false, true })
+            {
+                Field<LogFilterCriteria>("_criteria").OnlyDebugx = notice;
+                Call("OnCriteriaChanged");
+                Layout();
+                if (notice) Assert.Less(scroll.contentViewport.layout.height, view, "the notice shows");
+                AddBlur("new");
+                Refresh();
+                Assert.IsTrue(Field<bool>("_stickToBottom"));
+                Assert.AreEqual(scroll.verticalScroller.highValue, scroll.scrollOffset.y, 1f, "at the newest");
+            }
+
+            scroll.scrollOffset -= new Vector2(0f, 40f);
+            Assert.IsFalse(Field<bool>("_stickToBottom"), "scrolling up still stops it");
+        }
+
+        // A short window squeezes the detail pane, which takes its height back as the window grows.
+        // 窗口矮时详情被压扁，窗口变高时它再把高度要回来。
+        [Test]
+        public void ResizedWindow_WithDetails_KeepsFollowingNewLogs()
+        {
+            Open();
+            for (int i = 0; i < 200; i++) AddBlur("log " + i, stack: Own);
+            Refresh();
+            List.SetSelection(198);
+            Layout();
+            var scroll = Field<ScrollView>("_listScroll");
+            for (int step = 0; step < 40; step++)
+            {
+                Root.style.height = step < 20 ? 498 - step * 17 : 175 + (step - 20) * 17;
+                Layout();
+                AddBlur("new");
+                Refresh();
+                Assert.IsTrue(Field<bool>("_stickToBottom"), "step " + step);
+                Assert.AreEqual(scroll.verticalScroller.highValue, scroll.scrollOffset.y, 1f, "step " + step);
+            }
+        }
+
         [Test]
         public void RowLines_KeepTheSelectedRowInView_AndNewLogsAreCounted()
         {
