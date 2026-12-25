@@ -281,6 +281,18 @@ namespace DebugxLog.Tests
             Assert.IsFalse(Field<bool>("_showInternalCalls"));
         }
 
+        // As after the editor theme was changed: Unity leaves a window the tab icon it was given.
+        // 与换了编辑器皮肤后一样：窗口的标签页图标，Unity 不会自己换。
+        [Test]
+        public void TabIcon_FollowsTheSkin()
+        {
+            Open();
+            _window.titleContent = new GUIContent("Debugx Console", Texture2D.whiteTexture);
+            typeof(DebugxConsoleWindow).GetField("_rowsProSkin", Any).SetValue(_window, !EditorGUIUtility.isProSkin);
+            Call("OnEditorUpdate");
+            StringAssert.StartsWith((EditorGUIUtility.isProSkin ? "d_" : "") + "UnityEditor.ConsoleWindow", _window.titleContent.image.name);
+        }
+
         // ---------- Keys 快捷键 ----------
 
         private void Key(VisualElement target, KeyCode key, EventModifiers modifiers = EventModifiers.None)
@@ -323,6 +335,67 @@ namespace DebugxLog.Tests
             Key(field, KeyCode.Escape);
             Assert.AreEqual("", Field<ToolbarSearchField>("_searchField").value);
             Assert.AreEqual(4, Store.Rows.Count);
+        }
+
+        // On Esc a text field puts back what it held when it got the focus. 按 Esc 时，文本框会放回它得到焦点时的文字。
+        [Test]
+        public void Escape_ClearsTheSearchForGood()
+        {
+            Open();
+            var search = Field<ToolbarSearchField>("_searchField");
+            search.value = "old";
+            search.Focus();
+            search.value = "new";
+            VisualElement text = search.Q<TextField>().Q<TextElement>(); // where real keys go. 真按键送到的地方。
+            for (int press = 1; press <= 3; press++)
+            {
+                Key(text, KeyCode.Escape);
+                Assert.AreEqual("", search.value, "press " + press);
+            }
+            Assert.AreSame(search, Root.panel.focusController.focusedElement, "ready for the next search");
+        }
+
+        // Unity takes the focus from a control that is hidden, and a window without a focused element gets no keys.
+        // 控件被隐藏后 Unity 会收走它的焦点，而窗口里没有元素得到焦点时收不到按键。
+        [Test]
+        public void HiddenButton_HandsTheFocusToTheList()
+        {
+            Open();
+            for (int i = 0; i < 200; i++) AddBlur("log " + i);
+            Refresh();
+            Field<ScrollView>("_listScroll").scrollOffset = Vector2.zero;
+            Layout();
+            AddBlur("new");
+            Refresh();
+            Button button = Root.Q<Button>("new-logs");
+            Assert.IsTrue(Shown(button));
+            button.Focus();
+            Assert.AreSame(button, Root.panel.focusController.focusedElement);
+            using (NavigationSubmitEvent press = NavigationSubmitEvent.GetPooled()) Send(button, press);
+            Layout();
+            Assert.IsFalse(Shown(button));
+            Assert.IsNull(Root.panel.focusController.focusedElement);
+            Type panel = Root.panel.GetType();
+            object scheduler = (panel.GetProperty("timerEventScheduler", Any) ?? panel.GetProperty("scheduler", Any)).GetValue(Root.panel); // 2022.3, Unity 6
+            scheduler.GetType().GetMethod("UpdateScheduledEvents", Any).Invoke(scheduler, null);
+            Assert.AreSame(List, Root.panel.focusController.focusedElement);
+        }
+
+        // As Unity does it: the window is told first, the control gets its focus back afterwards. 与 Unity 的顺序一样：先通知窗口，再把焦点还给控件。
+        [Test]
+        public void SearchBox_HasTheFocusAgain_AfterAnotherWindowHadIt()
+        {
+            Open();
+            Assert.AreSame(List, Root.panel.focusController.focusedElement, "at first");
+            var search = Field<ToolbarSearchField>("_searchField");
+            search.Focus();
+            void Panel(string method) => Root.panel.GetType().GetMethod(method, Any).Invoke(Root.panel, null);
+            Panel("Blur");
+            Assert.IsNull(Root.panel.focusController.focusedElement);
+            Call("OnFocus");
+            Panel("Focus");
+            Panel("ValidateFocus");
+            Assert.AreSame(search, Root.panel.focusController.focusedElement);
         }
 
         // Rows bound again without a change are left alone, so every option and the search have to count as one.
@@ -471,6 +544,38 @@ namespace DebugxLog.Tests
                 Application.logMessageReceived -= OnLog;
             }
             Assert.IsEmpty(errors);
+        }
+
+        // Five lines per row are taller than the list at its smallest. 每行 5 行时，一行比压到最矮的列表还高。
+        [Test]
+        public void RowTallerThanTheList_FollowsNewLogs()
+        {
+            Open();
+            Call("SetRowLines", 5);
+            Root.style.height = 200;
+            var scroll = Root.Q<ListView>().Q<ScrollView>();
+            for (int i = 0; i < 20; i++)
+            {
+                AddBlur("log " + i);
+                Refresh();
+                Assert.Less(scroll.contentViewport.layout.height, List.fixedItemHeight);
+                Assert.IsTrue(Field<bool>("_stickToBottom"), "log " + i);
+                Assert.AreEqual(scroll.verticalScroller.highValue, scroll.scrollOffset.y, 1f, "log " + i);
+            }
+        }
+
+        [Test]
+        public void ListThatFits_ShowsTheNewestWhenTheWindowGetsShorter()
+        {
+            Open();
+            for (int i = 0; i < 15; i++) AddBlur("log " + i);
+            Refresh();
+            var scroll = Field<ScrollView>("_listScroll");
+            Assert.Less(scroll.verticalScroller.highValue, 1f, "they fit");
+            Root.style.height = 400;
+            Layout();
+            Assert.Greater(scroll.verticalScroller.highValue, 20f, "they no longer do");
+            Assert.AreEqual(scroll.verticalScroller.highValue, scroll.scrollOffset.y, 1f, "at the newest");
         }
 
         [Test]

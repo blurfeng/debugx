@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+### Fixed
+- **Editor Console**: `Esc` in the search box clears it for good. The text the box held when it was clicked came back: at the first press on Unity 2022.3, at the second on Unity 6. The cursor now stays in the box, ready for the next search.
+- **Editor Console**: the shortcuts and arrow keys keep working after a click on a button that disappears with it, such as **↓ N new**, **Turn Back On** or the one that drops a filter. They did nothing until something else in the window was clicked. They also work right after a script reload now.
+- **Editor Console**: the search box still has the cursor after switching to another window and back. It went to the list.
+- **Editor Console**: the tab icon follows a change of the editor theme. It kept the color for the other theme, which made it nearly invisible, until the window was opened again.
+- **Editor Console**: the list keeps following new logs when a row is taller than the list, as with 5 **Lines per row** and the divider dragged all the way up.
+
 ## [3.1.0] - 2026-12-25
 ### Added
 - **Log file output**: each log file starts with the app version, Unity version, device model, OS, memory and resolution. The header is written together with the first log, so a run that logs nothing (such as with `Debugx.enableLog` off) still leaves no file. (`DebugxLog.dll` 2.5.0.0)

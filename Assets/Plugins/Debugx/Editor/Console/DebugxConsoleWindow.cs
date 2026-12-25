@@ -49,12 +49,15 @@ namespace DebugxLog.Console.Editor
         public static void Open()
         {
             var window = GetWindow<DebugxConsoleWindow>();
-            // Reuse Unity's native Console tab icon so the window reads as a console at a glance (IconContent auto-picks the light/dark skin variant).
-            // 复用原生 Console 的标签页图标，让窗口一眼可辨为控制台（IconContent 会自动匹配明/暗皮肤变体）。
-            var icon = EditorGUIUtility.IconContent("UnityEditor.ConsoleWindow").image;
-            window.titleContent = new GUIContent("Debugx Console", icon);
             window.minSize = DebugxConsoleStyle.MinWindowSize;
         }
+
+        // Reuses Unity's native Console tab icon so the window reads as a console at a glance, in the variant for the skin: a window keeps
+        // its title across a skin change. Not by IconContent, which gives the first one it loaded until the scripts reload.
+        // 复用原生 Console 的标签页图标，让窗口一眼可辨为控制台，并取当前皮肤的那一张：换皮肤后窗口仍带着原来的标题。不用 IconContent：
+        // 脚本重载之前，它一直给最先载入的那张。
+        private void UpdateTitle() =>
+            titleContent = new GUIContent("Debugx Console", EditorGUIUtility.FindTexture("UnityEditor.ConsoleWindow"));
 
         private DebugxLogStore _store;
         private readonly LogFilterCriteria _criteria = new LogFilterCriteria();
@@ -109,6 +112,7 @@ namespace DebugxLog.Console.Editor
 
         private void OnEnable()
         {
+            UpdateTitle();
             _store = new DebugxLogStore(BufferCapacityPref);
             // Unity carries private fields across a domain reload. The new store counts from 0, and nothing is selected in it.
             // 域重载会保留私有字段。新 store 从 0 计数，且没有选中项。
@@ -160,8 +164,24 @@ namespace DebugxLog.Console.Editor
         {
             _errorPauseToggle?.SetValueWithoutNotify(NativeConsoleRedirect.ErrorPause);
             UpdateGear();
-            // Without a focused element the window gets no key events. 没有元素得到焦点时，窗口收不到按键。
-            if (rootVisualElement.panel?.focusController.focusedElement == null) _listView?.Focus();
+        }
+
+        // Unity takes the focus from a control that gets hidden, such as a notice's button by its own click. Without a focused element
+        // the window gets no key events, so the list takes over. When the whole window loses the focus, Unity puts it back itself.
+        // 控件被隐藏时 Unity 会收走它的焦点，例如点了提示条上的按钮、提示条随之消失。没有元素得到焦点时窗口收不到按键，所以交给列表。
+        // 整个窗口失去焦点时不用管，Unity 会自己放回原处。
+        private void OnFocusOut(FocusOutEvent evt)
+        {
+            if (evt.relatedTarget != null) return;
+            for (var el = evt.target as VisualElement; el != null; el = el.hierarchy.parent)
+            {
+                if (el.resolvedStyle.display != DisplayStyle.None) continue;
+                rootVisualElement.schedule.Execute(() =>
+                {
+                    if (rootVisualElement.panel?.focusController.focusedElement == null) _listView.Focus();
+                });
+                return;
+            }
         }
 
         public void CreateGUI()
@@ -180,6 +200,7 @@ namespace DebugxLog.Console.Editor
             VisualElement root = rootVisualElement;
             root.focusable = true; // a click beside the controls keeps the keys coming. 点在控件以外时，按键仍送到这里。
             root.RegisterCallback<KeyDownEvent>(OnWindowKeyDown, TrickleDown.TrickleDown);
+            root.RegisterCallback<FocusOutEvent>(OnFocusOut);
             root.RegisterCallback<ValidateCommandEvent>(OnFindCommand, TrickleDown.TrickleDown);
             root.RegisterCallback<ExecuteCommandEvent>(OnFindCommand, TrickleDown.TrickleDown);
             root.Add(BuildToolbar());
@@ -213,6 +234,7 @@ namespace DebugxLog.Console.Editor
             ApplyLanguage();
             ApplyCriteriaToStore();
             ForceRefresh();
+            _listView.Focus(); // keys go to the list until a control is clicked. 点控件之前，按键送到列表。
         }
 
         // ---------- Toolbar parts (the toolbar itself is in the Toolbar partial) 工具栏部件（工具栏本身在 Toolbar partial）----------
@@ -851,6 +873,7 @@ namespace DebugxLog.Console.Editor
             // Rows and the detail text hold colours of the skin they were made with. 行与详情文字里存着当时皮肤的颜色。
             if (_rowsProSkin != EditorGUIUtility.isProSkin)
             {
+                UpdateTitle();
                 ForceRefresh();
                 UpdateDetailHeader();
                 RebuildDetailText();
@@ -1120,24 +1143,14 @@ namespace DebugxLog.Console.Editor
                 _stickToBottom = true;
                 UpdateNewLogs();
             }
-            if (!_stickToBottom || _rows.Count == 0) return;
-            // All the way only for a resized view. Unity 2022.3 lays the content out again each time that is done while the content
-            // itself gets much shorter, and logs an error after a few rounds.
-            // 只有视口变了才补到底。内容自己大幅变短时每补一次，Unity 2022.3 就再布局一次，几轮后会报错。
-            if (evt.target == _listScroll.contentViewport) ScrollToNewest();
-            else _listView.ScrollToItem(_rows.Count - 1);
+            if (_stickToBottom && _rows.Count > 0) ScrollToNewest();
         }
 
-        // On Unity 2022.3 ScrollToItem goes by the list's old height right after a resize. It stops a little short then, which
-        // OnListScrolled takes for the user scrolling up; going all the way puts that right.
-        // Unity 2022.3 上，列表刚改过高度时 ScrollToItem 仍按旧高度算，会差一点到底，被 OnListScrolled 当成用户往上滚；补到底就恢复了。
-        private void ScrollToNewest()
-        {
-            _listView.ScrollToItem(_rows.Count - 1);
-            // highValue is negative while the rows don't fill the view, and would push them down to its bottom.
-            // 行不满一屏时 highValue 是负数，照写会把行推到视图底部。
-            if (_listScroll != null) _listScroll.verticalScroller.value = Mathf.Max(0f, _listScroll.verticalScroller.highValue);
-        }
+        // -1 is the end of the list, whatever the heights. The last row's own index can stop short of it: Unity 2022.3 goes by the list's
+        // old height right after a resize, and a row taller than the list is put at its top. OnListScrolled takes that for the user
+        // scrolling up. -1 就是列表末尾，与高度无关。用最后一行的序号可能差一点到底：2022.3 在列表刚改过高度时仍按旧高度算；比列表还高的行
+        // 则停在行的顶部。OnListScrolled 会把这当成用户往上滚。
+        private void ScrollToNewest() => _listView.ScrollToItem(-1);
 
         // Within 1px of the bottom. 距底部 1px 内。
         private bool AtListEnd() => _listScroll.verticalScroller.value >= _listScroll.verticalScroller.highValue - 1f;

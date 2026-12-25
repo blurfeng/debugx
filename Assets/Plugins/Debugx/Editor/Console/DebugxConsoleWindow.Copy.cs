@@ -23,7 +23,15 @@ namespace DebugxLog.Console.Editor
         {
             if (evt.keyCode == KeyCode.F8) SelectError(evt.shiftKey ? -1 : 1);
             else if (evt.keyCode == KeyCode.F && evt.actionKey && !evt.shiftKey && !evt.altKey) FocusSearch();
-            else if (evt.keyCode == KeyCode.Escape && !_criteria.Search.IsEmpty) _searchField.value = string.Empty;
+            // In the search box also when that is empty: the text field would put back what it held when it got the focus.
+            // 在搜索框里时，空着也要处理：否则文本框会放回它得到焦点时的文字。
+            else if (evt.keyCode == KeyCode.Escape && (!_criteria.Search.IsEmpty || _searchField.Contains(evt.target as VisualElement)))
+            {
+                _searchField.value = string.Empty;
+#if !UNITY_2023_2_OR_NEWER // StopPropagation does this too from there on. 从这个版本起 StopPropagation 已包括它。
+                evt.PreventDefault();
+#endif
+            }
             // Nothing but the window itself has the focus: as in the list. 焦点只在窗口本身时：与在列表里一样。
             else if (evt.target == rootVisualElement && evt.keyCode == KeyCode.C) { OnListKeyDown(evt); return; }
             else if (evt.target == rootVisualElement && (evt.keyCode == KeyCode.Return || evt.keyCode == KeyCode.KeypadEnter))
