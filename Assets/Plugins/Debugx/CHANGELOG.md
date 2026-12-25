@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [3.1.1] - 2026-12-25
 ### Fixed
 - **Editor Console**: `Esc` in the search box clears it for good. The text the box held when it was clicked came back: at the first press on Unity 2022.3, at the second on Unity 6. The cursor now stays in the box, ready for the next search.
 - **Editor Console**: the shortcuts and arrow keys keep working after a click on a button that disappears with it, such as **↓ N new**, **Turn Back On** or the one that drops a filter. They did nothing until something else in the window was clicked. They also work right after a script reload now.
